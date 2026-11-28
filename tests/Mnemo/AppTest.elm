@@ -36,11 +36,11 @@ otherSession =
 runs : List Run
 runs =
     case D.decodeString Decode.runsDecoder Fixtures.runsJson of
-        Ok value ->
-            value
-
         Err _ ->
             []
+
+        Ok values ->
+            (Decode.decodeRuns values).runs
 
 
 initialModel : App.Model
@@ -117,6 +117,57 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
                         , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "/api/runs") updated.runsNotice)
+                        ]
+                        ()
+            , test "a malformed run keeps the others and names the one left out" <|
+                \_ ->
+                    let
+                        record =
+                            case D.decodeString Decode.runsDecoder Fixtures.runsMalformedJson of
+                                Err _ ->
+                                    { runs = [], skipped = 0, firstError = Nothing }
+
+                                Ok values ->
+                                    Decode.decodeRuns values
+
+                        updated =
+                            App.update (App.GotRuns (Ok record)) modelWithSession |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal 2 (List.length updated.runs)
+                        , \_ ->
+                            Expect.equal
+                                (Just True)
+                                (Maybe.map (String.contains "1 run left out") updated.runsNotice)
+                        ]
+                        ()
+            , test "a first read that fails says none could be loaded" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (App.GotRuns (Err (Api.BadStatus 503)))
+                                { modelWithSession | runs = [] }
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            Expect.equal
+                                (Just True)
+                                (Maybe.map (String.contains "No run could be loaded.") updated.runsNotice)
+                        ]
+                        ()
+            , test "a later read that fails keeps the last runs below" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (App.GotRuns (Err (Api.BadStatus 503))) modelWithSession |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal runs updated.runs
+                        , \_ ->
+                            Expect.equal
+                                (Just True)
+                                (Maybe.map (String.contains "stay below") updated.runsNotice)
                         ]
                         ()
             , test "no session leaves no run list and says the session expired" <|

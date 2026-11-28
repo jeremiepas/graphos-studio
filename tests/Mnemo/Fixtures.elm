@@ -5,8 +5,12 @@ module Mnemo.Fixtures exposing
     , orchestratorNeverJson
     , orchestratorWordsJson
     , runJson
+    , runNoTokensJson
     , runsJson
+    , runsMalformedJson
+    , runsNoTokensJson
     , sessionJson
+    , sessionMnemoJson
     , stepRunJson
     )
 
@@ -130,6 +134,152 @@ runJson =
     }
   ],
   "digest": "b14e6a02"
+}
+"""
+
+
+runNoTokensJson : String
+runNoTokensJson =
+    """
+{
+  "run": {
+    "key": "run|console|r1",
+    "workflow": "dev-plan",
+    "status": "running",
+    "started": "2026-11-26T09:00:00Z",
+    "ended": null,
+    "stopped_by": null,
+    "step_runs": 3,
+    "waiting": 1
+  },
+  "steps": [
+    {
+      "id": "plan",
+      "status": "passed",
+      "reason": null,
+      "step_runs": [
+        {
+          "key": "run|console|r1/plan/1",
+          "item": null,
+          "attempt": 1,
+          "status": "passed",
+          "reason": null,
+          "started": "2026-11-26T09:00:01Z",
+          "ended": "2026-11-26T09:04:12Z"
+        }
+      ]
+    },
+    {
+      "id": "code",
+      "status": "running",
+      "reason": null,
+      "step_runs": [
+        {
+          "key": "run|console|r1/code/1",
+          "item": 0,
+          "attempt": 2,
+          "status": "running",
+          "reason": null,
+          "started": "2026-11-26T09:04:20Z",
+          "ended": null
+        }
+      ]
+    },
+    {
+      "id": "gate",
+      "status": "waiting",
+      "reason": null,
+      "step_runs": []
+    }
+  ],
+  "digest": "b14e6a02"
+}
+"""
+
+
+runsNoTokensJson : String
+runsNoTokensJson =
+    """
+{
+  "runs": [
+    {
+      "key": "run|console|c1",
+      "workflow": "dev-plan",
+      "status": "running",
+      "started": "2026-11-26T14:00:00Z",
+      "ended": null,
+      "stopped_by": null,
+      "step_runs": 3,
+      "waiting": 1
+    },
+    {
+      "key": "run|console|c2",
+      "workflow": "dev-plan",
+      "status": "passed",
+      "started": "2026-11-26T13:00:00Z",
+      "ended": "2026-11-26T13:24:00Z",
+      "stopped_by": null,
+      "step_runs": 4,
+      "waiting": 0
+    }
+  ],
+  "digest": "9f2c1a7e"
+}
+"""
+
+
+runsMalformedJson : String
+runsMalformedJson =
+    """
+{
+  "runs": [
+    {
+      "key": "run|console|m1",
+      "workflow": "dev-plan",
+      "status": "running",
+      "started": "2026-11-26T14:00:00Z",
+      "ended": null,
+      "stopped_by": null,
+      "step_runs": 3,
+      "waiting": 1,
+      "tokens": { "card": 1200, "prompt": 3400 }
+    },
+    {
+      "key": "run|console|m2",
+      "workflow": "dev-plan",
+      "started": "2026-11-26T12:00:00Z",
+      "ended": "2026-11-26T12:24:00Z",
+      "stopped_by": null,
+      "step_runs": 4,
+      "waiting": 0,
+      "tokens": { "card": 800, "prompt": 2100 }
+    },
+    {
+      "key": "run|console|m3",
+      "workflow": "release",
+      "status": "waiting",
+      "started": "2026-11-26T11:30:00Z",
+      "ended": null,
+      "stopped_by": null,
+      "step_runs": 1,
+      "waiting": 1,
+      "tokens": { "card": 0, "prompt": 0 }
+    }
+  ],
+  "digest": "3b7d0c11"
+}
+"""
+
+
+sessionMnemoJson : String
+sessionMnemoJson =
+    """
+{
+  "space": "console",
+  "spaces": ["console", "graphos-studio"],
+  "csrf": "<csrf>",
+  "poll_interval": 2,
+  "digest": "<digest>"
 }
 """
 

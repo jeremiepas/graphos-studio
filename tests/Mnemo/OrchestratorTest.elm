@@ -30,6 +30,8 @@ session =
 runsFixture : List Run
 runsFixture =
     D.decodeString Decode.runsDecoder Fixtures.runsJson
+        |> Result.map (Decode.decodeRuns)
+        |> Result.map (.runs)
         |> Result.withDefault []
 
 

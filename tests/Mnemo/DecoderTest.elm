@@ -16,6 +16,35 @@ decode decoder raw =
     D.decodeString decoder raw |> Result.mapError D.errorToString
 
 
+{-| The `/api/runs` answer, decoded run by run: the error of the run list
+itself (missing or non-list `runs`) or the kept runs with what was left out.
+-}
+runsRecord : String -> Result String { runs : List Decode.Run, skipped : Int, firstError : Maybe String }
+runsRecord raw =
+    decode Decode.runsDecoder raw
+        |> Result.mapError (\list -> "runs list: " ++ list)
+        |> Result.map Decode.decodeRuns
+
+
+cardTotal : Decode.Run -> Maybe Int
+cardTotal run =
+    case run.tokens of
+        Just tokens ->
+            tokens.card
+
+        Nothing ->
+            Nothing
+
+promptTotal : Decode.Run -> Maybe Int
+promptTotal run =
+    case run.tokens of
+        Just tokens ->
+            tokens.prompt
+
+        Nothing ->
+            Nothing
+
+
 suite : Test
 suite =
     describe "Mnemo.Decode"
@@ -33,27 +62,78 @@ suite =
                             , csrf = "csrf-token-of-the-session"
                             }
                             session
-        , test "runs: workflow, status, times, counts and token totals" <|
+        , test "runs: three runs, the first with its token totals" <|
             \_ ->
-                case decode Decode.runsDecoder Fixtures.runsJson of
+                case runsRecord Fixtures.runsJson of
                     Err err ->
                         Expect.fail err
 
-                    Ok runs ->
-                        Expect.equal 3 (List.length runs)
-        , test "runs: the first run carries its token totals" <|
-            \_ ->
-                case decode Decode.runsDecoder Fixtures.runsJson of
-                    Err err ->
-                        Expect.fail err
-
-                    Ok runs ->
-                        case List.head runs of
+                    Ok record ->
+                        case List.head record.runs of
                             Nothing ->
                                 Expect.fail "the fixture holds no run"
 
                             Just run ->
-                                Expect.equal ( 1200, 3400 ) ( run.tokens.card, run.tokens.prompt )
+                                Expect.all
+                                    [ \_ -> Expect.equal 3 (List.length record.runs)
+                                    , \_ -> Expect.equal 0 record.skipped
+                                    , \_ -> Expect.equal ( Just 1200, Just 3400 ) ( cardTotal run, promptTotal run )
+                                    ]
+                                    ()
+        , test "runs: a console without token totals decodes every run with missing tokens" <|
+            \_ ->
+                case runsRecord Fixtures.runsNoTokensJson of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok record ->
+                        Expect.all
+                            [ \_ -> Expect.equal 2 (List.length record.runs)
+                            , \_ -> Expect.equal 0 record.skipped
+                            , \_ -> Expect.equal True (List.all (\run -> run.tokens == Nothing) record.runs)
+                            ]
+                            ()
+        , test "runs: one malformed run is left out, the others keep" <|
+            \_ ->
+                case runsRecord Fixtures.runsMalformedJson of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok record ->
+                        Expect.all
+                            [ \_ -> Expect.equal 2 (List.length record.runs)
+                            , \_ -> Expect.equal 1 record.skipped
+                            , \_ -> Expect.equal (Just True) (Maybe.map (\e -> String.contains "status" e) record.firstError)
+                            ]
+                            ()
+        , test "runs: an answer without a runs list fails the whole read" <|
+            \_ ->
+                case decode Decode.runsDecoder "{ \"foo\": 1 }" of
+                    Err _ ->
+                        Expect.pass
+
+                    Ok _ ->
+                        Expect.fail "an answer without a runs list still decoded"
+        , test "run detail: a run without token totals decodes with missing tokens" <|
+            \_ ->
+                case decode Decode.runDetailDecoder Fixtures.runNoTokensJson of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok detail ->
+                        Expect.equal Nothing detail.run.tokens
+        , test "session: mnemo's console sends poll_interval" <|
+            \_ ->
+                case decode Decode.sessionDecoder Fixtures.sessionMnemoJson of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok session ->
+                        Expect.all
+                            [ \_ -> Expect.equal [ "console", "graphos-studio" ] session.spaces
+                            , \_ -> Expect.equal 2 session.poll
+                            ]
+                            ()
         , test "run detail: the board and its step runs" <|
             \_ ->
                 case decode Decode.runDetailDecoder Fixtures.runJson of
@@ -90,18 +170,6 @@ suite =
                         Expect.equal
                             ( ( "running", 2 ), ( 1200, 3400 ) )
                             ( ( stepRun.status, stepRun.attempt ), ( stepRun.cardTokens, stepRun.promptTokens ) )
-        , test "a renamed field fails the decoder" <|
-            \_ ->
-                let
-                    renamed =
-                        String.replace "\"workflow\"" "\"workflw\"" Fixtures.runsJson
-                in
-                case decode Decode.runsDecoder renamed of
-                    Err _ ->
-                        Expect.pass
-
-                    Ok _ ->
-                        Expect.fail "a renamed workflow field still decoded"
         , describe "orchestrator"
             [ test "a live orchestrator: state, heartbeat, counts and causes" <|
                 \_ ->
