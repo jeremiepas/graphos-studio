@@ -11,11 +11,11 @@ import Test exposing (Test, describe, test)
 runs : List Decode.Run
 runs =
     case D.decodeString Decode.runsDecoder Fixtures.runsJson of
-        Ok value ->
-            value
-
         Err _ ->
             []
+
+        Ok values ->
+            Decode.decodeRuns values |> .runs
 
 
 suite : Test
@@ -37,9 +37,9 @@ suite =
             \_ ->
                 let
                     interleaved =
-                        [ Decode.Run "a|1" "one" "passed" "2026-11-26T09:00:00Z" Nothing 1 0 (Decode.Tokens 0 0)
-                        , Decode.Run "b|1" "two" "passed" "2026-11-26T08:00:00Z" Nothing 1 0 (Decode.Tokens 0 0)
-                        , Decode.Run "a|2" "one" "passed" "2026-11-26T07:00:00Z" Nothing 1 0 (Decode.Tokens 0 0)
+                        [ Decode.Run "a|1" "one" "passed" "2026-11-26T09:00:00Z" Nothing 1 0 Nothing
+                        , Decode.Run "b|1" "two" "passed" "2026-11-26T08:00:00Z" Nothing 1 0 Nothing
+                        , Decode.Run "a|2" "one" "passed" "2026-11-26T07:00:00Z" Nothing 1 0 Nothing
                         ]
                 in
                 Grouping.groupRuns interleaved

@@ -14,6 +14,7 @@ module Mnemo.Decode exposing
     , StepRunDetail
     , Tokens
     , cardItemDecoder
+    , decodeRuns
     , graphDecoder
     , orchestratorDecoder
     , runDecoder
@@ -26,15 +27,16 @@ module Mnemo.Decode exposing
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
 `console-spaces`). Every decoder is total: a missing or renamed field is an
-error, so the tests fail when the fixtures move.
+error, so the tests fail when the fixtures move. The run list decodes run by
+run, so one bad run leaves the others.
 -}
 
 import Json.Decode as D exposing (Decoder)
 
 
 type alias Tokens =
-    { card : Int
-    , prompt : Int
+    { card : Maybe Int
+    , prompt : Maybe Int
     }
 
 
@@ -63,7 +65,7 @@ type alias Run =
     , ended : Maybe String
     , stepRuns : Int
     , waiting : Int
-    , tokens : Tokens
+    , tokens : Maybe Tokens
     }
 
 
@@ -159,11 +161,13 @@ type alias OrchestratorRun =
     }
 
 
-tokensDecoder : Decoder Tokens
+tokensDecoder : Decoder (Maybe Tokens)
 tokensDecoder =
-    D.map2 Tokens
-        (D.field "card" D.int)
-        (D.field "prompt" D.int)
+    D.maybe
+        (D.map2 Tokens
+            (D.field "card" (D.maybe D.int))
+            (D.field "prompt" (D.maybe D.int))
+        )
 
 
 sessionDecoder : Decoder Session
@@ -171,7 +175,7 @@ sessionDecoder =
     D.map4 Session
         (D.field "space" D.string)
         (D.field "spaces" (D.list D.string))
-        (D.oneOf [ D.field "poll" D.int, D.field "poll_seconds" D.int ])
+        (D.oneOf [ D.field "poll" D.int, D.field "poll_seconds" D.int, D.field "poll_interval" D.int ])
         (D.oneOf [ D.field "csrf" D.string, D.field "csrf_token" D.string ])
 
 
@@ -194,12 +198,52 @@ runDecoder =
         (D.maybe (D.field "ended" D.string))
         (D.field "step_runs" D.int)
         (D.field "waiting" D.int)
-        (D.field "tokens" tokensDecoder)
+        (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
 
 
-runsDecoder : Decoder (List Run)
+runsDecoder : Decoder (List D.Value)
 runsDecoder =
-    D.field "runs" (D.list runDecoder)
+    D.field "runs" (D.list D.value)
+
+
+{-| The runs of a `/api/runs` answer, decoded run by run: a run that does not
+decode is left out, the others kept, the first decode error saved, and the
+count of the runs left out. It is pure, so it is tested without HTTP.
+-}
+decodeRuns : List D.Value -> { runs : List Run, skipped : Int, firstError : Maybe String }
+decodeRuns values =
+    let
+        results =
+            List.map (D.decodeValue runDecoder) values
+
+        kept =
+            List.concatMap
+                (\result ->
+                    case result of
+                        Ok run ->
+                            [ run ]
+
+                        Err _ ->
+                            []
+                )
+                results
+
+        errors =
+            List.concatMap
+                (\result ->
+                    case result of
+                        Ok _ ->
+                            []
+
+                        Err err ->
+                            [ D.errorToString err ]
+                )
+                results
+    in
+    { runs = kept
+    , skipped = List.length errors
+    , firstError = errors |> List.head
+    }
 
 
 stepRunDecoder : Decoder StepRun

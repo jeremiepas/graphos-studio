@@ -5,16 +5,21 @@ heartbeat is shown as an age and never changes a state.
 -}
 
 
-formatTokens : Int -> String
+formatTokens : Maybe Int -> String
 formatTokens value =
-    if value < 1000 then
-        String.fromInt value
+    case value of
+        Nothing ->
+            "—"
 
-    else if value < 1000000 then
-        compact (toFloat value / 1000) "k"
+        Just number ->
+            if number < 1000 then
+                String.fromInt number
 
-    else
-        compact (toFloat value / 1000000) "M"
+            else if number < 1000000 then
+                compact (toFloat number / 1000) "k"
+
+            else
+                compact (toFloat number / 1000000) "M"
 
 
 compact : Float -> String -> String

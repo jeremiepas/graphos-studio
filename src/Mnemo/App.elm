@@ -99,7 +99,7 @@ type Msg
     = GotSession (Result Api.Error Session)
     | GotSpace (Result Api.Error Session)
     | SelectSpace String
-    | GotRuns (Result Api.Error (List Run))
+    | GotRuns (Result Api.Error Api.RunList)
     | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
     | FetchOrchestrator Time.Posix
     | Poll Time.Posix
@@ -239,10 +239,26 @@ update msg model =
             , Cmd.none
             )
 
-        GotRuns (Ok runs) ->
+        GotRuns (Ok runList) ->
             ( { model
-                | runs = runs
-                , runsNotice = Nothing
+                | runs = runList.runs
+                , runsNotice =
+                    if runList.skipped > 0 then
+                        let
+                            count =
+                                String.fromInt runList.skipped
+
+                            noun =
+                                if runList.skipped == 1 then
+                                    "run"
+
+                                else
+                                    "runs"
+                        in
+                        Just (count ++ " " ++ noun ++ " left out: " ++ Maybe.withDefault "" runList.firstError)
+
+                    else
+                        Nothing
                 , runsLoading = False
                 , runsLoaded = True
               }
@@ -252,7 +268,7 @@ update msg model =
         GotRuns (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
-                , runsNotice = Just "401 from /api/runs: the session expired; the last runs stay below."
+                , runsNotice = Just ("401 from /api/runs: the session expired; " ++ runsLeft model)
                 , runsLoading = False
               }
             , Cmd.none
@@ -260,7 +276,7 @@ update msg model =
 
         GotRuns (Err err) ->
             ( { model
-                | runsNotice = Just (describeError "/api/runs" err ++ " The last runs stay below.")
+                | runsNotice = Just (describeError "/api/runs" err ++ " " ++ runsLeft model)
                 , runsLoading = False
               }
             , Cmd.none
@@ -512,6 +528,18 @@ describeError route err =
 
         Api.Network ->
             route ++ " is unreachable."
+
+
+{-| What to say after a failed run read. Earlier runs stay below only when the
+page holds earlier runs; on a first read that fails, none could be loaded.
+-}
+runsLeft : Model -> String
+runsLeft model =
+    if List.isEmpty model.runs then
+        "No run could be loaded."
+
+    else
+        "The last runs stay below."
 
 
 subscriptions : Model -> Sub Msg
@@ -822,6 +850,16 @@ viewOrchestratorRun model run =
         )
 
 
+tokenTotal : (Decode.Tokens -> Maybe Int) -> Run -> Maybe Int
+tokenTotal field run =
+    case run.tokens of
+        Nothing ->
+            Nothing
+
+        Just tokens ->
+            field tokens
+
+
 workflowFor : List Run -> String -> Maybe String
 workflowFor runs name =
     runs
@@ -958,10 +996,10 @@ viewRun selectedRun word run =
         , div [ A.class "mnemo-run-meta" ]
             [ text (String.fromInt run.stepRuns ++ " step runs · " ++ String.fromInt run.waiting ++ " waiting") ]
         , div [ A.class "mnemo-run-tokens" ]
-            [ span [ A.title (String.fromInt run.tokens.card ++ " card tokens") ]
-                [ text ("card " ++ Format.formatTokens run.tokens.card) ]
-            , span [ A.title (String.fromInt run.tokens.prompt ++ " prompt tokens") ]
-                [ text ("prompt " ++ Format.formatTokens run.tokens.prompt) ]
+            [ span [ A.title (String.fromInt (Maybe.withDefault 0 (tokenTotal .card run)) ++ " card tokens") ]
+                [ text ("card " ++ Format.formatTokens (tokenTotal .card run)) ]
+            , span [ A.title (String.fromInt (Maybe.withDefault 0 (tokenTotal .prompt run)) ++ " prompt tokens") ]
+                [ text ("prompt " ++ Format.formatTokens (tokenTotal .prompt run)) ]
             ]
         ]
 
@@ -1242,9 +1280,9 @@ viewStepRun model =
                             [ text ("attempt " ++ String.fromInt detail.attempt) ]
                         , div [ A.class "mnemo-run-tokens" ]
                             [ span [ A.title (String.fromInt detail.cardTokens ++ " card tokens") ]
-                                [ text ("card " ++ Format.formatTokens detail.cardTokens) ]
+                                [ text ("card " ++ Format.formatTokens (Just detail.cardTokens)) ]
                             , span [ A.title (String.fromInt detail.promptTokens ++ " prompt tokens") ]
-                                [ text ("prompt " ++ Format.formatTokens detail.promptTokens) ]
+                                [ text ("prompt " ++ Format.formatTokens (Just detail.promptTokens)) ]
                             ]
                         , case detail.reason of
                             Nothing ->

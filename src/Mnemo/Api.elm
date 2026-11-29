@@ -1,5 +1,6 @@
 module Mnemo.Api exposing
     ( Error(..)
+    , RunList
     , getGraph
     , getOrchestrator
     , getRun
@@ -29,6 +30,17 @@ type Error
     | BadStatus Int
     | BadBody String
     | Network
+
+
+{-| The runs of a `/api/runs` answer and what the read left out. A run that did
+not decode is left out of `runs`, counted in `skipped`, with the first decode
+error in `firstError`; a partial answer is still a run list.
+-}
+type alias RunList =
+    { runs : List Run
+    , skipped : Int
+    , firstError : Maybe String
+    }
 
 
 expectJson : D.Decoder a -> (Result Error a -> msg) -> Http.Expect msg
@@ -73,11 +85,19 @@ getSession toMsg =
         }
 
 
-getRuns : (Result Error (List Run) -> msg) -> Cmd msg
+getRuns : (Result Error RunList -> msg) -> Cmd msg
 getRuns toMsg =
     Http.get
         { url = "/api/runs"
-        , expect = expectJson Decode.runsDecoder toMsg
+        , expect =
+            expectJson Decode.runsDecoder
+                (\result ->
+                    toMsg
+                        (Result.map
+                            (\values -> Decode.decodeRuns values)
+                            result
+                        )
+                )
         }
 
 

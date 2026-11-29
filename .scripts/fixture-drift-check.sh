@@ -74,6 +74,10 @@ mnemo = [
     ("orchestrator/gone", "orchestratorGoneJson"),
     ("orchestrator/never", "orchestratorNeverJson"),
     ("orchestrator/words-derived", "orchestratorWordsJson"),
+    ("run-no-tokens", "runNoTokensJson"),
+    ("runs-malformed", "runsMalformedJson"),
+    ("runs-no-tokens", "runsNoTokensJson"),
+    ("session-mnemo", "sessionMnemoJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()
