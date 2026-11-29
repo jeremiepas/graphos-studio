@@ -11,6 +11,7 @@ import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
+import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
 import Test exposing (Test, describe, test)
@@ -63,7 +64,7 @@ suite =
         [ describe "update"
             [ test "the session fills the spaces, the selected space and the poll" <|
                 \_ ->
-                    App.update (App.GotSession (Ok session)) App.initialModel
+                    App.update (State.GotSession (Ok session)) App.initialModel
                         |> Tuple.first
                         |> .session
                         |> Expect.equal (Just session)
@@ -74,7 +75,7 @@ suite =
                             { modelWithSession | selectedRun = Just "run|console|r1" }
 
                         updated =
-                            App.update (App.GotSpace (Ok otherSession)) selected |> Tuple.first
+                            App.update (State.GotSpace (Ok otherSession)) selected |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just otherSession) updated.session
@@ -85,7 +86,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSpace (Err (Api.BadStatus 403))) modelWithSession
+                            App.update (State.GotSpace (Err (Api.BadStatus 403))) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -98,7 +99,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err Api.Unauthorized)) modelWithSession
+                            App.update (State.GotRuns (Err Api.Unauthorized)) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -111,7 +112,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503))) modelWithSession
+                            App.update (State.GotRuns (Err (Api.BadStatus 503))) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -131,7 +132,7 @@ suite =
                                     Decode.decodeRuns values
 
                         updated =
-                            App.update (App.GotRuns (Ok record)) modelWithSession |> Tuple.first
+                            App.update (State.GotRuns (Ok record)) modelWithSession |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal 2 (List.length updated.runs)
@@ -145,7 +146,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503)))
+                            App.update (State.GotRuns (Err (Api.BadStatus 503)))
                                 { modelWithSession | runs = [] }
                                 |> Tuple.first
                     in
@@ -160,7 +161,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503))) modelWithSession |> Tuple.first
+                            App.update (State.GotRuns (Err (Api.BadStatus 503))) modelWithSession |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
@@ -174,7 +175,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSession (Err Api.Unauthorized)) App.initialModel
+                            App.update (State.GotSession (Err Api.Unauthorized)) App.initialModel
                                 |> Tuple.first
                     in
                     Expect.all
@@ -186,7 +187,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.SelectNote "A note for the space." ["review", "draft"]) modelWithSession
+                            App.update (State.SelectNote "A note for the space." ["review", "draft"]) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -204,7 +205,7 @@ suite =
                             }
 
                         updated =
-                            App.update (App.GotSaveNote (Ok saved)) modelWithSession
+                            App.update (State.GotSaveNote (Ok saved)) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -217,7 +218,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSaveNote (Err (Api.BadStatus 403)))
+                            App.update (State.GotSaveNote (Err (Api.BadStatus 403)))
                                 ({ modelWithSession | note = Just "A note.", tags = ["review", "draft"] })
                                 |> Tuple.first
                     in
@@ -230,7 +231,7 @@ suite =
                         ()
             , test "an empty note with no session clears the note and sends nothing" <|
                 \_ ->
-                    App.update (App.SelectNote "" []) App.initialModel
+                    App.update (State.SelectNote "" []) App.initialModel
                         |> Tuple.first
                         |> .note
                         |> Expect.equal Nothing

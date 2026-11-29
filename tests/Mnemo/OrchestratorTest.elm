@@ -10,6 +10,7 @@ import Expect
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
+import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Orchestrator, Run, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Format as Format
@@ -163,7 +164,7 @@ suite =
                 \_ ->
                     let
                         selected =
-                            App.update (App.GotSpace (Ok { session | space = "graphos-studio" })) (model live)
+                            App.update (State.GotSpace (Ok { session | space = "graphos-studio" })) (model live)
                                 |> Tuple.first
                     in
                     Expect.equal Orchestrator.Loading selected.orchestrator
@@ -192,7 +193,7 @@ suite =
                             }
 
                         updated =
-                            App.update (App.GotOrchestrator now (Ok newer)) (model live)
+                            App.update (State.GotOrchestrator now (Ok newer)) (model live)
                                 |> Tuple.first
                     in
                     App.view updated
@@ -319,7 +320,7 @@ suite =
                         |> Query.find [ Selector.class "mnemo-orchestrator-open" ]
                         |> Query.find [ Selector.tag "button" ]
                         |> Event.simulate Event.click
-                        |> Event.expect (App.SelectRun "run|console|r1")
+                        |> Event.expect (State.SelectRun "run|console|r1")
             ]
         , describe "the word in the run list" <|
             [ test "a waiting run that will move shows waiting and moves" <|
@@ -428,7 +429,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotOrchestrator now (Err Api.NotFound)) (model live)
+                            App.update (State.GotOrchestrator now (Err Api.NotFound)) (model live)
                                 |> Tuple.first
 
                         html =
@@ -444,7 +445,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotOrchestrator now (Err (Api.BadStatus 503))) (model live)
+                            App.update (State.GotOrchestrator now (Err (Api.BadStatus 503))) (model live)
                                 |> Tuple.first
 
                         html =
@@ -461,7 +462,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotOrchestrator now (Err Api.Unauthorized)) (model live)
+                            App.update (State.GotOrchestrator now (Err Api.Unauthorized)) (model live)
                                 |> Tuple.first
                     in
                     Expect.all

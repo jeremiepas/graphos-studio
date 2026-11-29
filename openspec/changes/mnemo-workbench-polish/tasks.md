@@ -1,7 +1,7 @@
 ## 1. Preparation
 
 - [x] 1.1 Rebase on `mnemo-runs-tolerant-decode` once it is merged. Verify: `Run.tokens` is a `Maybe`.
-- [ ] 1.2 Move the run list into `src/Mnemo/RunList.elm` and the graph view into
+- [x] 1.2 Move the run list into `src/Mnemo/RunList.elm` and the graph view into
   `src/Mnemo/GraphView.elm` with no change in behaviour. Verify: `elm-test` and `elm-review` pass,
   and the page looks the same.
 

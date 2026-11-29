@@ -7,9 +7,10 @@ ports. It is built to `public/mnemo/mnemo.js`; the console serves
 
 import Browser
 import Mnemo.App as App
+import Mnemo.State as State
 
 
-main : Program () App.Model App.Msg
+main : Program () App.Model State.Msg
 main =
     Browser.element
         { init = App.init
