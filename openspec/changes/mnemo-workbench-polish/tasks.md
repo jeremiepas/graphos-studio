@@ -1,15 +1,15 @@
 ## 1. Preparation
 
-- [ ] 1.1 Rebase on `mnemo-runs-tolerant-decode` once it is merged. Verify: `Run.tokens` is a `Maybe`.
+- [x] 1.1 Rebase on `mnemo-runs-tolerant-decode` once it is merged. Verify: `Run.tokens` is a `Maybe`.
 - [ ] 1.2 Move the run list into `src/Mnemo/RunList.elm` and the graph view into
   `src/Mnemo/GraphView.elm` with no change in behaviour. Verify: `elm-test` and `elm-review` pass,
   and the page looks the same.
 
 ## 2. Design-system components
 
-- [ ] 2.1 Add `banner`, `segmented`, `iconButton` and `copyButton` to `Components.elm`, and their
+- [x] 2.1 Add `banner`, `segmented`, `iconButton` and `copyButton` to `Components.elm`, and their
   classes to the token stylesheet. Verify: `elm make` compiles and the token lint passes.
-- [ ] 2.2 Add `tests/DesignSystem/ContrastTest.elm` for every status colour pair in both themes, and
+- [x] 2.2 Add `tests/DesignSystem/ContrastTest.elm` for every status colour pair in both themes, and
   fix the token values that fail. Verify: the test passes, and it fails when a pair is made
   low-contrast on purpose.
 
