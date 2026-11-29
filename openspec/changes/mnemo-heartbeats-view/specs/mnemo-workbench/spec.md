@@ -1,0 +1,31 @@
+## MODIFIED Requirements
+
+### Requirement: The page stays usable when the API fails
+
+When a read fails, the page SHALL keep the last data it showed, SHALL show a stale or error notice
+naming the route, and SHALL offer a retry. A `401` SHALL show the session-expired message. The page
+MUST NOT write anything except the space selection, a Start, a Stop or a Beat now of an orchestrator,
+MUST NOT carry a credential, a password or a model endpoint, and MUST NOT turn a failure into an
+empty space or an empty run list. A notice SHALL say that earlier data is kept only when the page
+holds earlier data; on a first read that fails, the notice SHALL say that no run could be loaded.
+
+#### Scenario: The API is unreachable
+
+- **WHEN** a poll of `/api/runs` fails
+- **THEN** the last groups stay, a notice names `/api/runs`, and a retry is offered
+
+#### Scenario: The session expires
+
+- **WHEN** a read answers `401`
+- **THEN** the page says the session expired and keeps the last data behind the message
+
+#### Scenario: A write of an orchestrator is refused
+
+- **WHEN** a Start, a Stop or a Beat now of an orchestrator answers `401`, `403` or `409`
+- **THEN** the page keeps the last state and shows the console's decision
+
+#### Scenario: The first read fails
+
+- **WHEN** the first read of `/api/runs` fails and no run was shown before
+- **THEN** the notice names `/api/runs`, says no run could be loaded, offers a retry, and does not
+  say that earlier runs stay below
