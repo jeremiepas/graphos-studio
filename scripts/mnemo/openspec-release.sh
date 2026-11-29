@@ -39,6 +39,14 @@ tree_of() {
   printf '%s/%s' "${WORKTREES}" "$1"
 }
 
+# The number of the OPEN pull request of a branch, or nothing. `gh pr view <branch>` also returns a merged
+# one: a change whose proposal was merged earlier from the same branch name (`openspec/<change>`) would be
+# released through that old pull request.
+open_pr_of() {
+  local tree="$1" branch="$2"
+  (cd "${tree}" && gh pr list --head "${branch}" --state open --json number --jq '.[0].number // empty')
+}
+
 branch_of() {
   printf 'openspec/%s' "$1"
 }
@@ -161,7 +169,7 @@ draft_pr() {
     git -C "${tree}" commit -q --allow-empty -m "chore: start ${change}"
   fi
   git -C "${tree}" push -q -u origin "${branch}"
-  pr="$(cd "${tree}" && gh pr view "${branch}" --json number --jq .number 2>/dev/null || true)"
+  pr="$(open_pr_of "${tree}" "${branch}" || true)"
   if [[ -z "${pr}" ]]; then
     (
       cd "${tree}"
@@ -169,7 +177,7 @@ draft_pr() {
         --title "openspec: ${change}" \
         --body "Draft proposal and development of \`${change}\`, opened by the mnemo \`openspec-release\` workflow. The proposal is in \`openspec/changes/${change}/\`."
     ) >/dev/null
-    pr="$(cd "${tree}" && gh pr view "${branch}" --json number --jq .number)"
+    pr="$(open_pr_of "${tree}" "${branch}")"
   fi
   url="$(cd "${tree}" && gh pr view "${pr}" --json url --jq .url)"
   printf '{"number":%s,"url":"%s"}\n' "${pr}" "$(json_str "${url}")"
@@ -266,7 +274,7 @@ review_gate() {
   local change="$1" tree branch pr head status reviewed
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
-  pr="$(cd "${tree}" && gh pr view "${branch}" --json number --jq .number)"
+  pr="$(open_pr_of "${tree}" "${branch}")"
   head="$(git -C "${tree}" rev-parse HEAD)"
   IFS=$'\t' read -r status reviewed < <(latest_status "${tree}" "${pr}") || true
   if [[ "${status:-}" != "CAN MERGE" ]] && [[ "${status:-}" != "IMPROVEMENT" ]]; then
@@ -351,7 +359,7 @@ merge() {
   local change="$1" tree branch pr version
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
-  pr="$(cd "${tree}" && gh pr view "${branch}" --json number --jq .number)"
+  pr="$(open_pr_of "${tree}" "${branch}")"
   (cd "${tree}" && gh pr ready "${pr}") >&2
   version="$(next_version)" || return $?
 
