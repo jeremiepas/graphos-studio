@@ -15,7 +15,7 @@
 
 ## 3. Run list
 
-- [ ] 3.1 Add `Format.shortRunId`, `Format.relative` and `Format.duration`, with tests for the
+- [x] 3.1 Add `Format.shortRunId`, `Format.relative` and `Format.duration`, with tests for the
   scenarios *A finished run* and *Short id*. Verify: `FormatTest` passes.
 - [ ] 3.2 Render the compact row (short id, relative start with tooltip, duration, copy key).
   Verify: an `AppTest` case on the `runs.json` fixture.
