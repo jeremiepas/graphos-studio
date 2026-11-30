@@ -1,26 +1,31 @@
 module Mnemo.Api exposing
     ( Error(..)
     , RunList
+    , beatOrchestrator
     , getGraph
     , getOrchestrator
+    , getOrchestrators
     , getRun
     , getRuns
     , getSession
     , getStepRun
     , saveNote
     , selectSpace
+    , startOrchestrator
+    , stopOrchestrator
     )
 
+
 {-| The console's `/api` client. Every read keeps the same-origin session
-cookie; the only write is the session's space selection, which carries the
-session's `X-CSRF-Token`. That same route also takes the note and its tags in
-the body and answers `200` with what it saved.
+cookie; the writes are the space selection, the note, and the Start, Stop and
+Beat now of an orchestrator. They all carry the session's `X-CSRF-Token` and no
+credential.
 -}
 
 import Http
 import Json.Decode as D
 import Json.Encode as E
-import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, SavedNote, Session, StepRunDetail)
+import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
 import Url
 
 
@@ -77,6 +82,46 @@ expectJson decoder toMsg =
                             Err (BadBody (D.errorToString err))
 
 
+{-| The console's answer to one of the orchestrator writes. A `200` records; a
+refusal (`403`, `409`, `422`) carries the console's decision and is decoded
+into `Refused`; a `401` is the session, as everywhere else. A write is never
+optimistic: the page sees only the console's answer.
+-}
+expectWrite : D.Decoder WriteOutcome -> (Result Error WriteOutcome -> msg) -> Http.Expect msg
+expectWrite decoder toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        case D.decodeString decoder body of
+                            Ok outcome ->
+                                Ok outcome
+
+                            Err err ->
+                                Err (BadBody (D.errorToString err))
+
+                Http.GoodStatus_ _ body ->
+                    case D.decodeString decoder body of
+                        Ok outcome ->
+                            Ok outcome
+
+                        Err err ->
+                            Err (BadBody (D.errorToString err))
+
+
 getSession : (Result Error Session -> msg) -> Cmd msg
 getSession toMsg =
     Http.get
@@ -110,6 +155,18 @@ getOrchestrator toMsg =
     Http.get
         { url = "/api/orchestrator"
         , expect = expectJson Decode.orchestratorDecoder toMsg
+        }
+
+
+{-| The console's one read of every configured orchestrator across the spaces
+it serves (`GET /api/orchestrators`). A console that does not serve it answers
+`404`, which the page shows as "not served".
+-}
+getOrchestrators : (Result Error Orchestrators -> msg) -> Cmd msg
+getOrchestrators toMsg =
+    Http.get
+        { url = "/api/orchestrators"
+        , expect = expectJson Decode.orchestratorsDecoder toMsg
         }
 
 
@@ -189,3 +246,39 @@ saveNote config toMsg =
         , timeout = Nothing
         , tracker = Nothing
         }
+
+
+{-| The three orchestrator writes share the route `POST
+/api/orchestrators/<name>/<action>`, the session's `X-CSRF-Token`, and the
+person's `by` in the body. A `200` records; a refusal is decoded into
+`Refused`; a `401` is the session, as everywhere else.
+-}
+writeOrchestrator : String -> String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+writeOrchestrator name action config toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = "/api/orchestrators/" ++ Url.percentEncode name ++ "/" ++ action
+        , body = Http.jsonBody (E.object [ ( "by", E.string config.by ) ])
+        , expect = expectWrite Decode.writeOutcomeDecoder toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+startOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+startOrchestrator name config toMsg =
+    writeOrchestrator name "start" config toMsg
+
+
+stopOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+stopOrchestrator name config toMsg =
+    writeOrchestrator name "stop" config toMsg
+
+
+beatOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+beatOrchestrator name config toMsg =
+    writeOrchestrator name "beat" config toMsg

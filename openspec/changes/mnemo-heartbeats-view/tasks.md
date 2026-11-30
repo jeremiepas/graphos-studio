@@ -24,10 +24,10 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 2. The decoders
 
-- [ ] 2.1 Checks first: one decoder test per fixture of 1.2, and a test that a renamed field fails the
+- [x] 2.1 Checks first: one decoder test per fixture of 1.2, and a test that a renamed field fails the
   decoder (scenario *A changed shape*). Record whether a new Elm dependency is needed (expected:
   none).
-- [ ] 2.2 Add the types and decoders of an orchestrator card and a held run to `src/Mnemo/Decode.elm`,
+- [x] 2.2 Add the types and decoders of an orchestrator card and a held run to `src/Mnemo/Decode.elm`,
   and the reads of `GET /api/orchestrators` and the answer of each write to `src/Mnemo/Api.elm`; make
   2.1 pass.
 

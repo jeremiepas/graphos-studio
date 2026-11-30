@@ -97,8 +97,13 @@ by this task.
 
 ## 2. The decoders
 
-**Tested on 2026-11-30 with `elm-test`.** Every provisional fixture decodes,
-and a renamed field fails the decoder.
+**Tested on 2026-11-30 with `elm-test` (198 tests, all passing).** Every
+provisional fixture decodes: the live-and-dead list, the empty list, the three
+`200` answers (start, stop, beat) and the four refusals (`401`, `403`, `409`,
+`422`). A renamed `live` field of a card, and a renamed `recorded` field of a
+write answer, fail the decoder. No new Elm dependency was needed: the card is
+decoded in three groups of fields with `Json.Decode.map3`/`map4`/`map6`/`map8`, so
+`elm.json` is unchanged.
 
 ## 3-8. The view, the table, the writes, the failure, the design system
 
