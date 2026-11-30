@@ -50,5 +50,5 @@
 ## 7. Gates
 
 - [x] 7.1 Run `elm-test`, `elm-review`, both optimized builds and the token lint. Verify: all pass.
-- [ ] 7.2 Run `devenv up`, open the Mnemo page in the `graphos-studio` space in both themes, and
+- [x] 7.2 Run `devenv up`, open the Mnemo page in the `graphos-studio` space in both themes, and
   record screenshots in the pull request. Verify: the screenshots are attached.
