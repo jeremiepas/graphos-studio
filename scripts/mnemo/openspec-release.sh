@@ -25,15 +25,10 @@ readonly ROOT
 readonly STATE_DIR="$(git rev-parse --absolute-git-dir)/mnemo"
 readonly STATE="${STATE_DIR}/openspec-release.state"
 readonly WORKTREES="${MNEMO_WORKTREES:-${ROOT}-worktrees}"
-readonly CI_WAIT_SECONDS="${MNEMO_CI_WAIT:-1800}"
 
-err() {
-  echo "openspec-release: $*" >&2
-}
-
-json_str() {
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
+SCRIPT_NAME="openspec-release"
+# shellcheck source=scripts/mnemo/lib.sh
+source "${ROOT}/scripts/mnemo/lib.sh"
 
 tree_of() {
   printf '%s/%s' "${WORKTREES}" "$1"
@@ -186,29 +181,8 @@ draft_pr() {
 # ---------------------------------------------------------------------------------------------------------------
 # the local CI of .github/workflows/studio.yml
 
-studio_ci() {
-  local tree="$1" violations
-  (
-    cd "${tree}"
-    if ! command -v elm >/dev/null || ! command -v elm-test >/dev/null || ! command -v elm-review >/dev/null; then
-      echo "openspec-release: elm is not on PATH; start the mnemo run inside 'devenv shell'" >&2
-      exit 2
-    fi
-    elm make src/Main.elm --optimize --output=public/studio.js
-    elm-test
-    elm-review
-    .scripts/fixture-drift-check.sh
-    violations="$(grep -rnE '#[0-9a-fA-F]{6}' src/ --include='*.elm' | grep -v 'DesignSystem/Tokens.elm' || true)"
-    if [[ -n "${violations}" ]]; then
-      echo "${violations}" >&2
-      echo "openspec-release: color literals outside Studio.DesignSystem.Tokens" >&2
-      exit 1
-    fi
-  )
-}
-
 check() {
-  local change="$1" tree branch head remote subject bad=0
+  local change="$1" tree branch head remote
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
 
@@ -227,19 +201,7 @@ check() {
     return 1
   fi
 
-  while IFS= read -r subject; do
-    [[ -z "${subject}" ]] && continue
-    if [[ "${subject}" =~ ^(fixup|squash)! ]]; then
-      err "fixup/squash commit found: ${subject}"
-      bad=1
-      continue
-    fi
-    if ! [[ "${subject}" =~ ^(feat|fix|refactor|test|docs|chore|build|ci|perf|style|openspec|release)(\(.+\))?:\ .+ ]]; then
-      err "the commit is not atomic or not conventional: ${subject}"
-      bad=1
-    fi
-  done < <(git -C "${tree}" log --format='%s' "origin/main..HEAD")
-  ((bad == 0)) || return 1
+  conventional_subjects "${tree}" || return 1
 
   (cd "${tree}" && openspec validate "${change}" --strict)
   studio_ci "${tree}"
@@ -248,16 +210,6 @@ check() {
 
 # ---------------------------------------------------------------------------------------------------------------
 # review and the GitHub checks
-
-checks_state() {
-  local tree="$1" pr="$2"
-  (cd "${tree}" && gh pr view "${pr}" --json statusCheckRollup --jq '
-    .statusCheckRollup as $c
-    | if ($c | length) == 0 then "none"
-      elif any($c[]; ((.status // "COMPLETED") != "COMPLETED") or ((.state // "") == "PENDING")) then "pending"
-      elif all($c[]; (.conclusion // .state // "") as $r | ["SUCCESS", "NEUTRAL", "SKIPPED"] | index($r)) then "passed"
-      else "failed" end')
-}
 
 latest_status() {
   local tree="$1" pr="$2"
@@ -289,17 +241,12 @@ review_gate() {
 }
 
 gate() {
-  local change="$1" tree pr state waited=0
+  local change="$1" tree pr state
   tree="$(require_tree "${change}")" || return $?
   pr="$(cd "${tree}" && gh pr view "$(branch_of "${change}")" --json number --jq .number)"
   check "${change}" >/dev/null
   review_gate "${change}" >/dev/null
-  state="$(checks_state "${tree}" "${pr}")"
-  while [[ "${state}" == "pending" ]] && ((waited < CI_WAIT_SECONDS)); do
-    sleep 30
-    waited=$((waited + 30))
-    state="$(checks_state "${tree}" "${pr}")"
-  done
+  state="$(wait_checks "${tree}" "${pr}")"
   case "${state}" in
     passed) ;;
     none) echo "gate: GitHub holds no check; the local suite stands for CI" ;;
@@ -338,28 +285,34 @@ archived() {
   echo "archived: ${change}"
 }
 
-next_version() {
-  local latest base
-  latest="$(git -C "${ROOT}" tag --list 'v*' --sort=-v:refname | head -1)"
-  if [[ -z "${latest}" ]]; then
-    base="$(sed -n 's/^version:[[:space:]]*//p' "${ROOT}/openspec-view/openspec-view.cabal" | head -1)"
-    if [[ -z "${base}" ]]; then
-      err "openspec-view.cabal carries no version line"
-      return 1
-    fi
-    printf '%s\n' "${base%.*}"
-    return 0
-  fi
-  local major minor patch
-  IFS=. read -r major minor patch <<<"${latest#v}"
-  printf '%s.%s.%s\n' "${major}" "${minor}" "$((patch + 1))"
-}
-
 merge() {
-  local change="$1" tree branch pr version
+  local change="$1" tree branch pr merged version state
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
   pr="$(open_pr_of "${tree}" "${branch}")"
+
+  if [[ -z "${pr}" ]]; then
+    # No open pull request: a person may have merged it by hand after the release commit was pushed. The
+    # release is then finished from what main holds; a merge without that commit is left to `studio-release`.
+    merged="$(cd "${tree}" && gh pr list --head "${branch}" --state merged --json number --jq '.[0].number // empty')"
+    if [[ -z "${merged}" ]]; then
+      err "no open pull request for ${branch}"
+      return 1
+    fi
+    git -C "${ROOT}" fetch -q origin main --tags
+    version="$(git -C "${ROOT}" show origin/main:openspec-view/openspec-view.cabal | sed -n 's/^version:[[:space:]]*//p' | head -1)"
+    version="${version%.*}"
+    if [[ -z "${version}" ]] || git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+      err "#${merged} was merged without its release commit (main is at v${version:-?}, already tagged); release it with the studio-release workflow"
+      return 1
+    fi
+    echo "merge: #${merged} was already merged; finishing the release of v${version}" >&2
+    release_main "${version}"
+    cleanup "${change}" >&2
+    printf '{"version":"%s","tag":"v%s"}\n' "${version}" "${version}"
+    return 0
+  fi
+
   (cd "${tree}" && gh pr ready "${pr}") >&2
   version="$(next_version)" || return $?
 
@@ -370,16 +323,16 @@ merge() {
     git -C "${tree}" push -q origin "${branch}"
   fi
 
-  (cd "${tree}" && gh pr checks "${pr}" --watch --fail-fast) >&2
+  # The release commit was just pushed: `gh pr checks --watch` fails with "no checks reported" until GitHub
+  # has registered the checks of the new head, so the state is polled, with a grace for that moment.
+  state="$(wait_checks "${tree}" "${pr}")"
+  case "${state}" in
+    passed) ;;
+    none) echo "merge: GitHub holds no check for #${pr}; the gate's local suite stands for CI" >&2 ;;
+    *) err "the checks of GitHub are ${state} on #${pr}; nothing was merged"; return 1 ;;
+  esac
   (cd "${tree}" && gh pr merge "${pr}" --squash) >&2
-  git -C "${ROOT}" fetch -q origin main --tags
-  if ! git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
-    git -C "${ROOT}" tag -a "v${version}" -m "Release v${version}" origin/main
-    git -C "${ROOT}" push -q origin "v${version}"
-  fi
-  if ! (cd "${ROOT}" && gh release view "v${version}" >/dev/null 2>&1); then
-    (cd "${ROOT}" && gh release create "v${version}" --title "v${version}" --generate-notes --verify-tag) >&2
-  fi
+  release_main "${version}"
 
   # Everything above is progress on stderr: the standard output of `merge` is
   # the one JSON object the step parses.

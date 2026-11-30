@@ -1,0 +1,172 @@
+# A small improvement of the frontend, from one sentence to a squash merge, driven by mnemo
+# (space `graphos-studio`).
+#
+# It leaves: a worktree on `tweak/<name>`, the change committed there, a pull request, and after
+# one approval a squash merge on main. The worktree and the branch are removed at the end. It
+# writes no OpenSpec change, holds no review by an agent, and bumps no version: a tweak is released
+# by the next `openspec-release` merge or by `studio-release`.
+#
+# What a tweak is, is checked by `scripts/mnemo/studio-tweak.sh scope`: only files under src/,
+# tests/, public/ and README.md, no fixture, no vendored file, at most 8 files and 300 changed
+# lines. Anything else is refused and belongs to `openspec-release`.
+#
+#   export MNEMO_CONFIG=$HOME/.config/mnemo/graphos-studio.yaml
+#   mnemo workflow import .mnemo/workflows/studio-tweak.yaml
+#   mnemo run studio-tweak --param name=run-list-spacing --param idea='more air between the rows of the run list'
+#   # exit 3 at `approve`; look at the page first:
+#   scripts/mnemo/studio-tweak.sh preview run-list-spacing
+#   mnemo approve RUN approve --by NAME && mnemo run --resume RUN
+#
+# Run it from the graphos-studio checkout, inside `devenv shell`. It needs the delegate target
+# `studio-tweak-agent` in the space config (README, "Tweaks"). One tweak at a time per checkout; a
+# tweak can run while an `openspec-release` run of the same checkout is in progress.
+#
+# The delegate instruction is static: the values it needs travel as card inputs.
+workflow: studio-tweak
+params: [name, idea]
+steps:
+
+  # The parameters as one JSON object, for the card of the development.
+  - id: context
+    executor: command
+    timeout_seconds: 60
+    argv: [jq, -n, --arg, name, "${name}", --arg, idea, "${idea}", '{name: $name, idea: $idea}']
+    parse: json
+    output:
+      type: object
+      required: [name, idea]
+      properties:
+        name: {type: string}
+        idea: {type: string}
+    evidence:
+      - field_present: name
+      - field_present: idea
+
+  # The name, no other tweak in progress, the tools. Nothing is written.
+  - id: prepare
+    executor: command
+    depends_on: [context]
+    timeout_seconds: 300
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, prepare, "${name}"]
+
+  # The worktree on `tweak/<name>`, from origin/main.
+  - id: worktree
+    executor: command
+    depends_on: [prepare]
+    timeout_seconds: 600
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, worktree, "${name}"]
+    parse: json
+    output:
+      type: object
+      required: [worktree, branch]
+      properties:
+        worktree: {type: string}
+        branch: {type: string}
+    evidence:
+      - field_present: worktree
+      - field_present: branch
+
+  # The development in the worktree. Its evidence is the rule of a tweak and the local CI: a
+  # change outside the rule fails the attempt, and the next attempt reads why on its card.
+  - id: develop
+    executor: delegate
+    target: studio-tweak-agent
+    depends_on: [worktree]
+    inputs:
+      request: context
+      worktree: worktree
+    timeout_seconds: 1800
+    max_attempts: 2
+    output:
+      type: object
+      required: [head, summary]
+      properties:
+        head: {type: string}
+        summary: {type: string}
+    instruction: |
+      You make one small improvement of the frontend of this repository. The card carries two
+      inputs: `request` is a JSON object whose `idea` field is what the person wants and whose
+      `name` field names the tweak; `worktree` holds the worktree path and its branch. The current
+      directory is already the worktree.
+
+      Read the idea, then only the files it concerns (the Elm sources are under `src/`, the Mnemo
+      page under `src/Mnemo/`, the design system under `src/Studio/DesignSystem/`).
+
+      Do exactly what the idea asks, and nothing else:
+      - Change only files under `src/`, `tests/`, `public/` and `README.md`. Never a file under
+        `tests/fixtures/`, `tests/Mnemo/fixtures/` or `public/vendor/`. At most 8 files and 300
+        changed lines. If the idea cannot be done within that, change nothing and say so in
+        your answer: it is not a tweak.
+      - Use the components and tokens of `Studio.DesignSystem`; no color literal outside
+        `src/Studio/DesignSystem/Tokens.elm`.
+      - When behaviour changes, change or add its test in `tests/`.
+      - Run what CI runs before you commit: `elm make src/Main.elm --optimize
+        --output=public/studio.js`, `elm make src/Mnemo/Main.elm --optimize
+        --output=public/mnemo/mnemo.js`, `elm-test`, `elm-review`.
+      - One commit, or a few, each with a conventional subject (`feat:`, `fix:`, `refactor:`,
+        `test:`, `docs:`, `style:`). The subject of the first commit becomes the title of the
+        pull request: make it say what a user sees. Never write `fixup!` or `squash!`.
+      - Leave the worktree clean and push: `git push -u origin HEAD`. Do not open a pull
+        request, do not merge.
+
+      Answer with one JSON object: {"head": "<pushed commit sha>", "summary": "<what changed, in one or two sentences>"}.
+      If the card shows that the previous attempt failed, read it and correct it.
+    evidence:
+      - field_present: head
+      - command_ok: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, check, "${name}"]
+
+  # The pull request, titled with the subject of the first commit.
+  - id: pr
+    executor: command
+    depends_on: [develop]
+    timeout_seconds: 600
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, pr, "${name}", "${idea}"]
+    parse: json
+    output:
+      type: object
+      required: [number, url]
+      properties:
+        number: {type: integer}
+        url: {type: string}
+    evidence:
+      - field_present: number
+      - field_present: url
+
+  # Clean, pushed, conventional, in scope, the local CI and the checks of GitHub green.
+  - id: gate
+    executor: command
+    depends_on: [pr]
+    timeout_seconds: 2400
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, gate, "${name}"]
+
+  # The one approval. A person looks at the page first.
+  - id: approve
+    executor: human
+    depends_on: [gate]
+    instruction: |
+      A tweak is ready: it is within the rule of a tweak (paths and size), and the local CI and
+      the checks of GitHub are green. Its pull request is the output of the step `pr` of this run
+      (number and url); its name is the run parameter `name`.
+
+      Look at the page before you approve:
+        scripts/mnemo/studio-tweak.sh preview <name>
+      It builds the tweak's worktree and serves it on http://127.0.0.1:8092/ (the graph Studio),
+      and prints the `mnemo web` command for the Mnemo page.
+
+      Approving squash-merges the pull request into main and removes the worktree and the
+      branch. It makes no release: no version, no tag. No agent reviewed this change; you are
+      its review.
+
+  # The gate once more, then the squash merge. No version, no tag, no release.
+  - id: merge
+    executor: command
+    depends_on: [approve]
+    timeout_seconds: 2400
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, merge, "${name}"]
+
+  # The worktree, the branch and the tweak state.
+  - id: cleanup
+    executor: command
+    depends_on: [merge]
+    timeout_seconds: 300
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, cleanup, "${name}"]

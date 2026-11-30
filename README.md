@@ -99,9 +99,110 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 ```
 
 `devenv` tasks mirror CI: `devenv tasks run studio:ci` (both Elm entries,
-tests, `elm-review`, fixture drift, the Mnemo entry check and token lint). The
-Haskell package tests with `devenv tasks run openspec-view:test` (or
-`cd openspec-view && cabal test`).
+tests, `elm-review`, fixture drift, the Mnemo entry check, the tweak lane
+checks and token lint). The Haskell package tests with
+`devenv tasks run openspec-view:test` (or `cd openspec-view && cabal test`).
+
+### Build on save
+
+```bash
+devenv shell -- studio-watch   # Ctrl-C stops it
+```
+
+It builds `public/studio.js` and `public/mnemo/mnemo.js` once, then again each
+time a file under `src/` or `elm.json` changes, and prints one line per bundle.
+The builds are not optimized: refresh the browser to see them. A compile error
+prints the compiler's output and leaves the last good bundle in place.
+`studio-watch` starts no server and is not part of `devenv up`, which still
+builds once, optimized, and refuses to serve on a compile error.
+
+## Changing the frontend: a tweak or an OpenSpec change
+
+Two mnemo workflows change this repository (space `graphos-studio`, run from
+the checkout inside `devenv shell`):
+
+| | `studio-tweak` | `openspec-release` |
+|---|---|---|
+| For | a small improvement asked in one sentence | everything else |
+| Before any code | nothing | the four OpenSpec artifacts, accepted by a person |
+| Review | the gate, then a person who looks at the page | an agent, the gate, then a person |
+| Approvals | one | two |
+| At the merge | a squash merge | a squash merge, a version, a tag, a GitHub release |
+
+A change is a tweak when `scripts/mnemo/studio-tweak.sh scope` says so:
+
+- every changed file is under `src/`, `tests/` or `public/`, or is `README.md`;
+- none is under `tests/fixtures/`, `tests/Mnemo/fixtures/` or `public/vendor/`;
+- at most 8 files and 300 added and removed lines (`STUDIO_TWEAK_MAX_FILES`,
+  `STUDIO_TWEAK_MAX_LINES` raise them for one run).
+
+So a tweak never changes how the repository is built, checked or released
+(`elm.json`, `devenv.*`, `.github/`, `.mnemo/`, `scripts/`, `openspec/`), nor a
+fixture copied from another repository. A change outside the rule is refused
+with the reason; use `openspec-release` for it.
+
+### A tweak, from one sentence to the merge
+
+```bash
+export MNEMO_CONFIG=$HOME/.config/mnemo/graphos-studio.yaml
+mnemo workflow import .mnemo/workflows/studio-tweak.yaml      # once
+
+mnemo run studio-tweak --param name=run-list-spacing \
+  --param idea='more air between the rows of the run list'
+# exit 3 at `approve`: the pull request is open, the gate passed.
+
+scripts/mnemo/studio-tweak.sh preview run-list-spacing        # look at the page
+mnemo approve RUN approve --by NAME && mnemo run --resume RUN  # squash merge, cleanup
+```
+
+The steps: `context`, `prepare`, `worktree` (on `tweak/<name>`, from
+`origin/main`), `develop` (an agent, 1,800 seconds, two attempts), `pr`,
+`gate`, `approve`, `merge`, `cleanup`. The gate is mechanical: the worktree is
+clean and pushed, the commits are conventional, the change is within the rule,
+the local CI passes (the commands of `studio:ci`) and the checks of GitHub
+passed. No agent reviews a tweak: the person who approves is its review, and
+approving merges into `main`.
+
+`preview <name> [port]` builds the tweak's worktree and serves its `public/`
+on <http://127.0.0.1:8092/> for the graph Studio. The Mnemo page needs the
+console's API on its own origin, so `preview` prints the `mnemo web` command
+that serves the worktree's `public/mnemo` on another port, and leaves starting
+it to you.
+
+One tweak at a time per checkout. A tweak keeps its own state
+(`.git/mnemo/studio-tweak.state`), so it runs while an `openspec-release` run
+of the same checkout is in progress. `scripts/mnemo/studio-tweak.sh cleanup
+<name>` removes a tweak that was abandoned.
+
+The development step uses its own delegate target. Add it once to the space
+configuration (`~/.config/mnemo/graphos-studio.yaml`, under `delegates:`):
+
+```yaml
+  studio-tweak-agent:
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/agent.sh" studio-tweak']
+    slots_dir: /tmp/opencode-run-slots
+    slots: 1
+    timeout_seconds: 1800
+```
+
+The model is the one `MNEMO_STUDIO_MODEL` names, as for a release.
+
+### Releasing what was merged without a version
+
+A tweak makes no release. The next `openspec-release` merge releases it with
+the rest, or, when there is none:
+
+```bash
+mnemo workflow import .mnemo/workflows/studio-release.yaml    # once
+mnemo run studio-release
+# `pending` lists the pull requests merged since the latest `v*` tag
+# (it fails with "nothing to release" when there is none); exit 3 at `approve`.
+mnemo approve RUN approve --by NAME && mnemo run --resume RUN
+```
+
+It bumps the version of `openspec-view` to the next patch version through a
+pull request titled `release: v<version>`, tags `main` and creates the GitHub
+release with generated notes.
 
 ## Mnemo page
 
