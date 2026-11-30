@@ -4,6 +4,7 @@ module Mnemo.Layout exposing
     , Size
     , Viewport
     , fit
+    , fitMinScale
     , layout
     , maxScale
     , minScale
@@ -61,6 +62,14 @@ type alias Viewport =
 minScale : Float
 minScale =
     0.25
+
+
+{-| Fit may go below the interactive zoom limit so a wide workflow still shows
+every node; the zoom controls and the wheel still stop at `minScale`.
+-}
+fitMinScale : Float
+fitMinScale =
+    0.05
 
 
 maxScale : Float
@@ -195,7 +204,7 @@ fit viewportSize box =
     else
         let
             scale =
-                clamp minScale maxScale
+                clamp fitMinScale maxScale
                     (min
                         (viewportSize.width / toFloat box.width)
                         (viewportSize.height / toFloat box.height)

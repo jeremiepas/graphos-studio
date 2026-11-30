@@ -161,7 +161,7 @@ suite =
                     [ \_ -> Expect.equal 16 (List.length result.nodes)
                     , \_ -> Expect.equal True (List.all inside result.nodes)
                     , \_ -> Expect.equal True (viewport.scale <= Layout.maxScale)
-                    , \_ -> Expect.equal True (viewport.scale >= Layout.minScale)
+                    , \_ -> Expect.equal True (viewport.scale >= Layout.fitMinScale)
                     , \_ -> Expect.equal True (viewport.x >= 0 && viewport.y >= 0)
                     ]
                     ()
