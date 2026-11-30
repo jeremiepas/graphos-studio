@@ -22,10 +22,12 @@ module Mnemo.Decode exposing
     , StepRunDetail
     , Tokens
     , WorkflowEntry
+    , Write
     , cardItemDecoder
     , decisionDecoder
     , decodeRuns
     , fieldsForSchema
+    , inboxDecoder
     , graphDecoder
     , orchestratorDecoder
     , refusalDecoder
@@ -39,6 +41,7 @@ module Mnemo.Decode exposing
     , stepRunDetailDecoder
     , workflowDecoder
     , workflowsDecoder
+    , writeDecoder
     )
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
@@ -136,22 +139,39 @@ type alias Launch =
     }
 
 
-{-| The `202` answer of `POST /api/runs`: the run object of `/api/runs/<run>`
-and its `launch`. -}
+{-| The `202` answer of `POST /api/runs`: the run object of `/api/runs/<run>`,
+its steps, and its `launch`. The steps let the thread open on the run the
+console accepted without a second read.
+-}
 type alias StartAnswer =
     { run : Run
+    , steps : List Step
     , launch : Launch
     }
 
 
 {-| A start refusal. Every status carries a `message` the page shows; a `409`
 also names the live run that won, as `key`, and a `503` keeps the stored run,
-still `queued`, as `run`. -}
+still `queued`, as `run`.
+-}
 type alias Refusal =
     { status : Int
     , message : String
     , key : Maybe String
     , run : Maybe Run
+    }
+
+
+{-| What a write of a question or a gate recorded: the status the console
+answered, its message when it says one, and the author and time it recorded.
+A `409` names the decision that won and its author; a `422` carries the
+console's message.
+-}
+type alias Write =
+    { status : Int
+    , message : String
+    , author : Maybe String
+    , time : Maybe String
     }
 
 
@@ -254,6 +274,7 @@ type alias StepRunDetail =
     , reason : Maybe String
     , cardTokens : Int
     , promptTokens : Int
+    , output : Maybe String
     }
 
 
@@ -433,13 +454,14 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map6 StepRunDetail
+    D.map7 StepRunDetail
         (D.field "key" D.string)
         (D.field "status" D.string)
         (D.field "attempt" D.int)
         (D.maybe (D.field "reason" D.string))
         (D.oneOf [ D.field "card_tokens" D.int, D.succeed 0 ])
         (D.oneOf [ D.field "prompt_tokens" D.int, D.succeed 0 ])
+        (D.oneOf [ D.map Just (D.field "output" D.string), D.succeed Nothing ])
 
 
 cardItemDecoder : Decoder CardItem
@@ -504,22 +526,27 @@ launchDecoder =
         (D.maybe (D.field "log" D.string))
 
 
-{-| The `202` answer of `POST /api/runs`: the run and its launch. -}
+{-| The `202` answer of `POST /api/runs`: the run, its steps and its launch.
+A console that omits `steps` still decodes the run and the launch.
+-}
 startAnswerDecoder : Decoder StartAnswer
 startAnswerDecoder =
-    D.map2 StartAnswer
+    D.map3 StartAnswer
         (D.field "run" runDecoder)
+        (D.oneOf [ D.field "steps" (D.list stepDecoder), D.succeed [] ])
         (D.field "launch" launchDecoder)
 
 
 {-| A start refusal, decoded from the body of any `4xx`/`5xx` answer: the
-`status` the page read, the `message` it shows, the live run that won on `409`
-as `key`, and the stored run still `queued` on `503` as `run`. -}
+`status` the page read, the `message` it shows (the console's `error` field),
+the live run that won on `409` as `key`, and the stored run still `queued` on
+`503` as `run`.
+-}
 refusalDecoder : Decoder Refusal
 refusalDecoder =
     D.map4 Refusal
         (D.oneOf [ D.field "status" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "message" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "error" D.string, D.field "message" D.string, D.succeed "" ])
         (D.maybe (D.field "key" D.string))
         (D.maybe (D.field "run" runDecoder))
 
@@ -554,12 +581,46 @@ decisionDecoder =
     D.map8 Decision
         kindDecoder
         (D.field "prompt" D.string)
-        (D.field "schema" (D.maybe schemaDecoder) |> D.map (Maybe.withDefault emptySchema))
+        (D.oneOf [ D.field "schema" (D.maybe schemaDecoder), D.succeed Nothing ]
+            |> D.map (Maybe.withDefault emptySchema)
+        )
         (D.field "step" D.string)
         (D.field "step_run" D.string)
         (D.maybe (D.field "item" D.int))
         (D.maybe (D.field "since" D.string))
         (D.field "run" D.string)
+
+
+{-| The waiting questions and approvals of the space, as `GET /api/inbox`
+gives them under `inbox`. The thread keeps the items whose `run` is the run it
+follows.
+-}
+inboxDecoder : Decoder (List Decision)
+inboxDecoder =
+    D.field "inbox" (D.list decisionDecoder)
+
+
+{-| The answer of a question or gate write: what it recorded. The console
+carries the refusal's text in `error`; a conflict also carries the decision
+that won under `recorded`.
+-}
+writeDecoder : Decoder Write
+writeDecoder =
+    D.map4 Write
+        (D.oneOf [ D.field "status" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "error" D.string, D.field "message" D.string, D.succeed "" ])
+        (D.oneOf
+            [ D.field "author" D.string |> D.map Just
+            , D.at [ "recorded", "author" ] D.string |> D.map Just
+            , D.succeed Nothing
+            ]
+        )
+        (D.oneOf
+            [ D.field "time" D.string |> D.map Just
+            , D.at [ "recorded", "time" ] D.string |> D.map Just
+            , D.succeed Nothing
+            ]
+        )
 
 
 kindDecoder : Decoder DecisionKind

@@ -4,9 +4,12 @@ module Mnemo.Api exposing
     , StartOutcome(..)
     , answerBody
     , answerQuestion
+    , answerRoute
     , approveBody
     , approveGate
+    , approveRoute
     , getGraph
+    , getInbox
     , getOrchestrator
     , getRun
     , getRuns
@@ -130,6 +133,17 @@ getRun key toMsg =
         }
 
 
+{-| The waiting questions and approvals of the selected space. The thread
+keeps the items of the run it follows.
+-}
+getInbox : (Result Error (List Decode.Decision) -> msg) -> Cmd msg
+getInbox toMsg =
+    Http.get
+        { url = "/api/inbox"
+        , expect = expectJson Decode.inboxDecoder toMsg
+        }
+
+
 getGraph : String -> (Result Error Graph -> msg) -> Cmd msg
 getGraph key toMsg =
     Http.get
@@ -201,15 +215,12 @@ saveNote config toMsg =
 
 
 {-| The result of a write of a question or gate: the status the console read,
-its message when it says one, and the author it recorded. A `200` records the
-author and the time; a `409` names the decision that won and its author; a
-`422` carries the console's message.
+its message when it says one, and the author and time it recorded. A `200`
+records the author and the time; a `409` names the decision that won and its
+author; a `422` carries the console's message.
 -}
 type alias WriteResult =
-    { status : Int
-    , message : String
-    , author : Maybe String
-    }
+    Decode.Write
 
 
 {-| The two answers a start of a run can take: the console accepted (`202`,
@@ -219,17 +230,18 @@ type StartOutcome
     | Refused Decode.Refusal
 
 
-{-| The routes are the console's own. An answer and an approval are written
-per step run, the identifier the `waiting` step carries in the thread, so
-`mnemo-decisions` and this page write the same decision at the same place. -}
-answerRoute : String -> String -> String
-answerRoute run stepRun =
-    "/api/runs/" ++ Url.percentEncode run ++ "/step-runs/" ++ Url.percentEncode stepRun ++ "/answer"
+{-| The routes are the console's own: the inbox writes its answer and its
+approval per step run, the identifier the `waiting` step carries in the thread,
+so `mnemo-decisions` and this page write the same decision at the same place.
+-}
+answerRoute : String -> String
+answerRoute stepRun =
+    "/inbox/" ++ Url.percentEncode stepRun ++ "/answer"
 
 
-approveRoute : String -> String -> String
-approveRoute run stepRun =
-    "/api/runs/" ++ Url.percentEncode run ++ "/step-runs/" ++ Url.percentEncode stepRun ++ "/approve"
+approveRoute : String -> String
+approveRoute stepRun =
+    "/inbox/" ++ Url.percentEncode stepRun ++ "/approve"
 
 
 {-| The start's body, no key beyond `workflow`, `params` and `by`: the body
@@ -243,30 +255,30 @@ startBody config =
         ]
 
 
+{-| A form field, URL-encoded: the console's write routes read a URL-encoded
+body, as its pages post it. -}
+formField : ( String, String ) -> String
+formField ( name, value ) =
+    Url.percentEncode name ++ "=" ++ Url.percentEncode value
+
+
 {-| The body an answer carries: the fields of the answer schema, filled, and
-the `by` of the person who signs it. -}
-answerBody : { answer : List ( String, String ), by : String } -> E.Value
+the `by` of the person who signs it, as the console's answer form posts them.
+-}
+answerBody : { answer : List ( String, String ), by : String } -> String
 answerBody config =
-    E.object
-        [ ( "answer", E.object (List.map (\( name, value ) -> ( name, E.string value )) config.answer) )
-        , ( "by", E.string config.by )
-        ]
+    String.join "&" (List.map formField (config.answer ++ [ ( "by", config.by ) ]))
 
 
 {-| The body an approval carries: the `by` of the person who approves. -}
-approveBody : { by : String } -> E.Value
+approveBody : { by : String } -> String
 approveBody config =
-    E.object
-        [ ( "by", E.string config.by )
-        ]
+    String.join "&" [ formField ( "by", config.by ) ]
 
 
 writeResultDecoder : D.Decoder WriteResult
 writeResultDecoder =
-    D.map3 WriteResult
-        (D.oneOf [ D.field "status" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "message" D.string, D.succeed "" ])
-        (D.maybe (D.field "author" D.string))
+    Decode.writeDecoder
 
 
 {-| The `GET /api/workflows` read: for the selected space, the startable
@@ -379,14 +391,14 @@ written status body =
             { result | status = status }
 
         Err _ ->
-            { status = status, message = "", author = Nothing }
+            { status = status, message = "", author = Nothing, time = Nothing }
 
 
 {-| The write of a question's answer, on the console's own route for the gate
 the run waits on, with the session's `X-CSRF-Token`. An item is answered only
 after the console answered `200`. -}
 answerQuestion :
-    { csrf : String, run : String, stepRun : String, answer : List ( String, String ), by : String }
+    { csrf : String, stepRun : String, answer : List ( String, String ), by : String }
     -> (Result Error WriteResult -> msg)
     -> Cmd msg
 answerQuestion config toMsg =
@@ -396,8 +408,8 @@ answerQuestion config toMsg =
             [ Http.header "X-CSRF-Token" config.csrf
             , Http.header "Accept" "application/json"
             ]
-        , url = answerRoute config.run config.stepRun
-        , body = Http.jsonBody (answerBody { answer = config.answer, by = config.by })
+        , url = answerRoute config.stepRun
+        , body = Http.stringBody "application/x-www-form-urlencoded" (answerBody { answer = config.answer, by = config.by })
         , expect = expectWrite toMsg
         , timeout = Nothing
         , tracker = Nothing
@@ -407,7 +419,7 @@ answerQuestion config toMsg =
 {-| The write of an approval, on the console's own route for the gate, with
 the session's `X-CSRF-Token`. -}
 approveGate :
-    { csrf : String, run : String, stepRun : String, by : String }
+    { csrf : String, stepRun : String, by : String }
     -> (Result Error WriteResult -> msg)
     -> Cmd msg
 approveGate config toMsg =
@@ -417,8 +429,8 @@ approveGate config toMsg =
             [ Http.header "X-CSRF-Token" config.csrf
             , Http.header "Accept" "application/json"
             ]
-        , url = approveRoute config.run config.stepRun
-        , body = Http.jsonBody (approveBody { by = config.by })
+        , url = approveRoute config.stepRun
+        , body = Http.stringBody "application/x-www-form-urlencoded" (approveBody { by = config.by })
         , expect = expectWrite toMsg
         , timeout = Nothing
         , tracker = Nothing

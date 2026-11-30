@@ -8,12 +8,12 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 1. The contract and the baseline
 
-- [ ] 1.1 Record in `verification.md` what the pinned Mnemo of the dev stack serves under `/api` and
+- [x] 1.1 Record in `verification.md` what the pinned Mnemo of the dev stack serves under `/api` and
   which write routes it has (from its source at the pin), and whether `mnemo/test/fixtures/console-api/`
   exists in `poc-graphos`, with which change. Record which of the routes is `console-start-run`'s
   (`GET /api/workflows`, `POST /api/runs`) and which is `mnemo-decisions`'s (the answer and approve
   writes).
-- [ ] 1.2 Once `console-start-run` is merged into `poc-graphos` origin/main, copy byte for byte into
+- [x] 1.2 Once `console-start-run` is merged into `poc-graphos` origin/main, copy byte for byte into
   `tests/Mnemo/fixtures/` its `mnemo/test/fixtures/console-api/` files that this page reads:
   `workflows.json`, the `202` answer of `POST /api/runs`, one file per refusal (`403`, `400`, `404`,
   `409`, `503`), and the answer of each question and gate write that `mnemo-decisions` emits. Add a
@@ -26,10 +26,10 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 2. The decoders
 
-- [ ] 2.1 Checks first: one decoder test per fixture of 1.2 (the workflows list, the `202` answer, each
+- [x] 2.1 Checks first: one decoder test per fixture of 1.2 (the workflows list, the `202` answer, each
   refusal), and a test that a renamed field fails the decoder (scenario *A changed shape*). Record
   whether a new Elm dependency is needed (expected: none).
-- [ ] 2.2 Add the types and decoders of a workflow entry, a start answer, a refusal and a question or
+- [x] 2.2 Add the types and decoders of a workflow entry, a start answer, a refusal and a question or
   gate item to `src/Mnemo/Decode.elm`, and the reads of `GET /api/workflows`, `POST /api/runs` and the
   run's thread to `src/Mnemo/Api.elm`; make 2.1 pass.
 
