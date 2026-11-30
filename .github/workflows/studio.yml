@@ -24,6 +24,8 @@ on:
       - "elm.json"
       - "review/**"
       - ".scripts/**"
+      - "scripts/mnemo/**"
+      - ".mnemo/workflows/**"
       - "devenv.nix"
       - "devenv.yaml"
       - ".github/workflows/studio.yml"
@@ -37,6 +39,8 @@ on:
       - "elm.json"
       - "review/**"
       - ".scripts/**"
+      - "scripts/mnemo/**"
+      - ".mnemo/workflows/**"
       - "devenv.nix"
       - "devenv.yaml"
       - ".github/workflows/studio.yml"
@@ -86,6 +90,11 @@ jobs:
 
       - name: Fixture drift check (graph.json vs Fixtures.fixtureJson)
         run: .scripts/fixture-drift-check.sh
+
+      # The tweak lane (`studio-tweak`): the rule that bounds a tweak, its state
+      # and its agent wrapper, in a scratch repository, without GitHub or Elm.
+      - name: Tweak lane checks
+        run: .scripts/studio-tweak-check.sh
 
       - name: Token lint (no literal colors outside Tokens.elm)
         run: |
