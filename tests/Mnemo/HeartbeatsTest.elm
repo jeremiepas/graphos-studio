@@ -606,6 +606,45 @@ suite =
                         |> Query.find [ Selector.class "mnemo-control-start" ]
                         |> Query.find [ Selector.tag "button" ]
                         |> Query.has [ Selector.attribute (A.disabled True) ]
+            , test "loading says it is loading before the first answer" <|
+                \_ ->
+                    let
+                        base =
+                            model listAnswer threeMinutesLater
+                    in
+                    App.view { base | heartbeats = Heartbeats.empty }
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "Loading the orchestrators…" ]
+            , test "every state has a text, so status is not colour alone" <|
+                \_ ->
+                    let
+                        never =
+                            { deadCard | lastHeartbeat = Nothing }
+
+                        answer =
+                            { listAnswer | cards = [ liveCard, deadCard, never ] }
+                    in
+                    App.view (model answer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "Live"
+                            , Selector.text "Not live (dead)"
+                            , Selector.text "Never started"
+                            ]
+            , test "keyboard: a card, a held row and its control are reachable" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.attribute (A.tabindex 0) ]
+                        |> Query.count (\count -> Expect.atLeast 3 count)
+            , test "keyboard: activating Start sends the Start write" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.class "mnemo-control-start" ]
+                        |> Query.find [ Selector.tag "button" ]
+                        |> Event.simulate Event.click
+                        |> Event.expect (App.StartOrchestrator "graphos-studio")
             , test "the session expiring keeps the last state behind the message" <|
                 \_ ->
                     let

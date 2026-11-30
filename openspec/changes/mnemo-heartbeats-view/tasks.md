@@ -67,10 +67,10 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 7. The view follows the design system and is tested
 
-- [ ] 7.1 Checks first: the scenarios *Keyboard* and *A colour literal* of *The view follows the
+- [x] 7.1 Checks first: the scenarios *Keyboard* and *A colour literal* of *The view follows the
   design system and is tested*, and that every state has a text and status is not colour alone. Then
   use the components of `Studio.DesignSystem` for the view and the controls, and make them pass.
-- [ ] 7.2 Check first: a grep of `README.md` for the Heartbeats view (none before the edit). Then the
+- [x] 7.2 Check first: a grep of `README.md` for the Heartbeats view (none before the edit). Then the
   README: the view, what it reads, what it writes, what it never writes, and the provisional
   fixtures.
 

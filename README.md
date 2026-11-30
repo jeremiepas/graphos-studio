@@ -125,12 +125,14 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 
 The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
-`/api/runs/<run>/graph`, `/api/step-runs/<step-run>` and `/api/orchestrator`.
-Its only write is `POST /api/session/space` with `X-CSRF-Token`; the selection
-lives in the console session, not in the browser. That same route also takes the
-note of a space and its tags in the body and answers `200` with what it saved.
-A failed read keeps the last data and offers a retry; a `403` refuses a note a
-space will not hold, and an empty note with no session clears.
+`/api/runs/<run>/graph`, `/api/step-runs/<step-run>`, `/api/orchestrator` and
+`/api/orchestrators`. Its writes are `POST /api/session/space` with
+`X-CSRF-Token`, and the Start, Stop and Beat now of an orchestrator described
+below; the selection lives in the console session, not in the browser. That
+same route also takes the note of a space and its tags in the body and answers
+`200` with what it saved. A failed read keeps the last data and offers a retry;
+a `403` refuses a note a space will not hold, and an empty note with no session
+clears.
 
 ### Orchestrator view
 
@@ -169,6 +171,45 @@ marked stale with its read time, names the route and offers a retry. The
 recorded answers the tests use, and the fields the command's JSON has and has
 not, are in
 `openspec/changes/mnemo-orchestrator-view/verification.md`.
+
+### Heartbeats view
+
+The Heartbeats view (`mnemo-heartbeats-view`) shows, on one page, every
+orchestrator the console configures across all the spaces it serves. It reads
+`GET /api/orchestrators` at the session's poll interval, in the same poll as the
+runs. One card per orchestrator gives its name, space, directory, workflows,
+whether it is live, its pid and host, its last heartbeat as the console's time
+and an age, its sequence, what it held, launched or left to a person, its
+causes, its restarts and its last exit, and the path of its log as copyable
+text. The page header shows the one-line summary "n live of m orchestrators",
+counting every orchestrator the console lists. A dead or never-started
+orchestrator is shown as such, never hidden; the age of a heartbeat is shown as
+an age and never changes the state.
+
+A table lists every run process an orchestrator holds now: run, workflow,
+space, pid, host, since and what. Each row selects its run in the runs view of
+its space. A failed poll keeps the last cards and table, marked stale with a
+retry; a console that does not serve the route (`404`) says this console does
+not serve the orchestrators and shows no state, heartbeat or summary.
+
+Each card offers **Start** for a not-live orchestrator, and **Stop** and
+**Beat now** for a live one, only when the console lists that control. A write
+is `POST /api/orchestrators/<name>/start|stop|beat` with the session's
+`X-CSRF-Token` and the person's `by`, typed in the view; the page sends no
+credential and shows the console's own origin. A control is disabled while it
+is posted, so one click sends one write, and the card changes only when the
+console answers: the recorded state on `200`, the console's decision on a
+refusal, or an error with a retry when there is no answer. The view never reads
+the log file, never schedules a beat, never configures an orchestrator, and
+never starts or stops one except through the three writes the console offers.
+
+The provisional fixtures of the contract, written before `console-orchestrators`
+is applied in `poc-graphos`, are in
+`tests/Mnemo/fixtures/provisional/orchestrators-list/` and
+`tests/Mnemo/fixtures/provisional/writes/`. `devenv tasks run studio:ci` prints
+their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
+is never taken for an emitted one; group 9 of the change replaces them when the
+console serves the route.
 
 ### Note
 
