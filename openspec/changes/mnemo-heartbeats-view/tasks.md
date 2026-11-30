@@ -51,12 +51,12 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 5. Start, Stop and Beat now are offered by state
 
-- [ ] 5.1 Checks first: the request of each write (its route, `X-CSRF-Token`, `by`, the answer) and
+- [x] 5.1 Checks first: the request of each write (its route, `X-CSRF-Token`, `by`, the answer) and
   the state of a control after each outcome (waiting, sending, recorded, refused, failed), for the
   scenarios of *Start, Stop and Beat now are offered by state* and *One click, one write*.
-- [ ] 5.2 Add the three writes to `Api.elm` and the control states to the model (decision 6), shown
+- [x] 5.2 Add the three writes to `Api.elm` and the control states to the model (decision 6), shown
   only when the orchestrator's state allows; make 5.1 pass.
-- [ ] 5.3 Check first: the scenario *A control the console does not offer* and *The session expires*
+- [x] 5.3 Check first: the scenario *A control the console does not offer* and *The session expires*
   of *Start, Stop and Beat now are offered by state*. Then make them pass.
 
 ## 6. The page stays usable when the API fails

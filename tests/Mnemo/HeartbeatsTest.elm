@@ -7,6 +7,7 @@ reaches a console.
 -}
 
 import Expect
+import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
@@ -81,6 +82,26 @@ deadCard =
         |> List.drop 1
         |> List.head
         |> Maybe.withDefault emptyCard
+
+
+writeOutcome : String -> Decode.WriteOutcome
+writeOutcome raw =
+    decode (Decode.Refused "") Decode.writeOutcomeDecoder raw
+
+
+startAnswer : Decode.WriteOutcome
+startAnswer =
+    writeOutcome Fixtures.writeStartSuccessJson
+
+
+stopAnswer : Decode.WriteOutcome
+stopAnswer =
+    writeOutcome Fixtures.writeStopSuccessJson
+
+
+beatAnswer : Decode.WriteOutcome
+beatAnswer =
+    writeOutcome Fixtures.writeBeatSuccessJson
 
 
 {-| 2026-11-26T22:25:08Z, the live card's heartbeat.
@@ -325,6 +346,140 @@ suite =
                         ]
                         ()
             ]
+        , describe "the writes"
+            [ test "start posts to /api/orchestrators/<name>/start with the CSRF header and by" <|
+                \_ ->
+                    Api.orchestratorWrite "console" "start" { csrf = "csrf-token", by = "alice" }
+                        |> Expect.equal
+                            { method = "POST"
+                            , url = "/api/orchestrators/console/start"
+                            , headers = [ ( "X-CSRF-Token", "csrf-token" ), ( "Accept", "application/json" ) ]
+                            , body = [ ( "by", "alice" ) ]
+                            }
+            , test "stop and beat post to their own route" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            Expect.equal "/api/orchestrators/console/stop"
+                                (Api.orchestratorWrite "console" "stop" { csrf = "c", by = "a" }).url
+                        , \_ ->
+                            Expect.equal "/api/orchestrators/console/beat"
+                                (Api.orchestratorWrite "console" "beat" { csrf = "c", by = "a" }).url
+                        ]
+                        ()
+            , test "the control waits before a click and is sending after one" <|
+                \_ ->
+                    let
+                        waiting =
+                            Heartbeats.empty
+
+                        sending =
+                            Heartbeats.begin "console" Heartbeats.Start waiting
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Heartbeats.Waiting (Heartbeats.controlFor "console" Heartbeats.Start waiting)
+                        , \_ -> Expect.equal Heartbeats.Sending (Heartbeats.controlFor "console" Heartbeats.Start sending)
+                        ]
+                        ()
+            , test "one click, one write: a sending control is not posted again" <|
+                \_ ->
+                    let
+                        once =
+                            Heartbeats.begin "console" Heartbeats.Start Heartbeats.empty
+
+                        twice =
+                            Heartbeats.begin "console" Heartbeats.Start once
+                    in
+                    Expect.equal once twice
+            , test "a recorded start replaces the dead card with the console's live one" <|
+                \_ ->
+                    let
+                        finished =
+                            Heartbeats.finish "graphos-studio" Heartbeats.Start (Ok startAnswer)
+                                (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
+                    in
+                    case List.filter (\card -> card.name == "graphos-studio") (Heartbeats.cards finished.state) of
+                        [ card ] ->
+                            Expect.all
+                                [ \_ -> Expect.equal True card.live
+                                , \_ ->
+                                    Expect.equal (Just "The graphos-studio orchestrator is now live")
+                                        (Heartbeats.controlText (Heartbeats.controlFor "graphos-studio" Heartbeats.Start finished))
+                                ]
+                                ()
+
+                        _ ->
+                            Expect.fail "the start answer did not replace the card"
+            , test "a recorded stop shows the stopped orchestrator" <|
+                \_ ->
+                    let
+                        finished =
+                            Heartbeats.finish "console" Heartbeats.Stop (Ok stopAnswer)
+                                (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
+                    in
+                    case List.head (Heartbeats.cards finished.state) of
+                        Nothing ->
+                            Expect.fail "no card"
+
+                        Just card ->
+                            Expect.equal ( False, "Not live (dead)" ) ( card.live, Heartbeats.liveText card )
+            , test "a recorded beat refreshes the heartbeat and the sequence" <|
+                \_ ->
+                    let
+                        finished =
+                            Heartbeats.finish "console" Heartbeats.Beat (Ok beatAnswer)
+                                (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
+                    in
+                    case List.head (Heartbeats.cards finished.state) of
+                        Nothing ->
+                            Expect.fail "no card"
+
+                        Just card ->
+                            Expect.equal ( Just "2026-11-26T22:27:08Z", Just 4 ) ( card.lastHeartbeat, card.sequence )
+            , test "a refused write shows the console's decision and keeps the last card" <|
+                \_ ->
+                    let
+                        finished =
+                            Heartbeats.finish "console" Heartbeats.Stop
+                                (Ok (Decode.Refused "the orchestrator is already running"))
+                                (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
+                    in
+                    Expect.all
+                        [ \_ ->
+                            Expect.equal (Just "Refused: the orchestrator is already running")
+                                (Heartbeats.controlText (Heartbeats.controlFor "console" Heartbeats.Stop finished))
+                        , \_ -> Expect.equal (Just listAnswer) (Heartbeats.data finished.state)
+                        ]
+                        ()
+            , test "no answer shows the error and offers to try again" <|
+                \_ ->
+                    let
+                        finished =
+                            Heartbeats.finish "console" Heartbeats.Stop (Err Api.Network)
+                                (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
+
+                        control =
+                            Heartbeats.controlFor "console" Heartbeats.Stop finished
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal False (Heartbeats.isSending control)
+                        , \_ ->
+                            Expect.equal (Just True)
+                                (Maybe.map (String.contains "/api/orchestrators/console/stop") (Heartbeats.controlText control))
+                        ]
+                        ()
+            , test "a control is offered only when the state and the console allow it" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> Expect.equal True (Heartbeats.canOffer deadCard Heartbeats.Start)
+                        , \_ -> Expect.equal False (Heartbeats.canOffer deadCard Heartbeats.Stop)
+                        , \_ -> Expect.equal False (Heartbeats.canOffer deadCard Heartbeats.Beat)
+                        , \_ -> Expect.equal True (Heartbeats.canOffer liveCard Heartbeats.Stop)
+                        , \_ -> Expect.equal True (Heartbeats.canOffer liveCard Heartbeats.Beat)
+                        , \_ -> Expect.equal False (Heartbeats.canOffer liveCard Heartbeats.Start)
+                        ]
+                        ()
+            ]
         , describe "the view"
             [ test "several spaces: both orchestrators are listed, each on its space" <|
                 \_ ->
@@ -412,6 +567,70 @@ suite =
                             , Selector.text "GET /api/orchestrators is unreachable. The last state stays."
                             , Selector.text "Retry"
                             ]
+            , test "a dead orchestrator is offered Start, the live one Stop and Beat now" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "Start"
+                            , Selector.text "Stop"
+                            , Selector.text "Beat now"
+                            ]
+            , test "a control the console does not list is not shown" <|
+                \_ ->
+                    let
+                        quiet =
+                            { liveCard | controls = { start = False, stop = False, beat = False } }
+
+                        base =
+                            model { listAnswer | cards = [ quiet ] } threeMinutesLater
+                    in
+                    App.view base
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.text "Stop" ]
+            , test "one click disables the control while the write is posted" <|
+                \_ ->
+                    let
+                        given =
+                            model listAnswer threeMinutesLater
+
+                        base =
+                            { given | by = "alice" }
+
+                        posted =
+                            App.update (App.StartOrchestrator "graphos-studio") base
+                                |> Tuple.first
+                    in
+                    App.view posted
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.class "mnemo-control-start" ]
+                        |> Query.find [ Selector.tag "button" ]
+                        |> Query.has [ Selector.attribute (A.disabled True) ]
+            , test "the session expiring keeps the last state behind the message" <|
+                \_ ->
+                    let
+                        base =
+                            model listAnswer threeMinutesLater
+
+                        expired =
+                            App.update
+                                (App.GotOrchestratorWrite "console" Heartbeats.Stop (Err Api.Unauthorized))
+                                base
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True expired.sessionExpired
+                        , \_ -> Expect.equal (Just listAnswer) (Heartbeats.data expired.heartbeats.state)
+                        , \_ ->
+                            App.view expired
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The session expired" ]
+                        , \_ ->
+                            App.view expired
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "console" ]
+                        ]
+                        ()
             ]
         , describe "update"
             [ test "a successful answer loads the cards and the summary" <|

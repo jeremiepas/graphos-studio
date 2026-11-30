@@ -63,6 +63,7 @@ type alias Model =
     , now : Time.Posix
     , orchestrator : Orchestrator.State
     , heartbeats : Heartbeats.Model
+    , by : String
     , pendingHeldRun : Maybe String
     }
 
@@ -92,6 +93,7 @@ initialModel =
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
     , heartbeats = Heartbeats.empty
+    , by = ""
     , pendingHeldRun = Nothing
     }
 
@@ -112,6 +114,11 @@ type Msg
     | Poll Time.Posix
     | SelectRun String
     | SelectHeldRun String String
+    | SetBy String
+    | StartOrchestrator String
+    | StopOrchestrator String
+    | BeatOrchestrator String
+    | GotOrchestratorWrite String Heartbeats.Action (Result Api.Error Decode.WriteOutcome)
     | GotRun (Result Api.Error RunDetail)
     | GotGraph (Result Api.Error Graph)
     | OpenStepRun String
@@ -439,6 +446,30 @@ update msg model =
                         , Api.selectSpace { csrf = session.csrf, space = space } GotSpace
                         )
 
+        SetBy value ->
+            ( { model | by = value }, Cmd.none )
+
+        StartOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Start name model
+
+        StopOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Stop name model
+
+        BeatOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Beat name model
+
+        GotOrchestratorWrite name action result ->
+            let
+                updated =
+                    { model | heartbeats = Heartbeats.finish name action result model.heartbeats }
+            in
+            case result of
+                Err Api.Unauthorized ->
+                    ( { updated | sessionExpired = True }, Cmd.none )
+
+                _ ->
+                    ( updated, Cmd.none )
+
         GotRun (Ok detail) ->
             ( { model | runDetail = Just detail, runDetailNotice = Nothing }
             , Cmd.none
@@ -560,6 +591,44 @@ update msg model =
             ( clearNotices model
             , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand)
             )
+
+
+{-| Send one Start, Stop or Beat now. The model takes the control only when it
+is not already being posted, so one click sends one write; the card changes
+only when the console answers.
+-}
+sendOrchestratorWrite : Heartbeats.Action -> String -> Model -> ( Model, Cmd Msg )
+sendOrchestratorWrite action name model =
+    case model.session of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just session ->
+            if Heartbeats.isSending (Heartbeats.controlFor name action model.heartbeats) then
+                ( model, Cmd.none )
+
+            else
+                let
+                    config =
+                        { csrf = session.csrf, by = model.by }
+
+                    toMsg =
+                        GotOrchestratorWrite name action
+
+                    command =
+                        case action of
+                            Heartbeats.Start ->
+                                Api.startOrchestrator name config toMsg
+
+                            Heartbeats.Stop ->
+                                Api.stopOrchestrator name config toMsg
+
+                            Heartbeats.Beat ->
+                                Api.beatOrchestrator name config toMsg
+                in
+                ( { model | heartbeats = Heartbeats.begin name action model.heartbeats }
+                , command
+                )
 
 
 {-| Select a run in the runs view and fetch what the detail needs. A graph the
@@ -982,11 +1051,28 @@ viewHeartbeatsBody model =
                             []
 
                         Just answer ->
-                            viewOrchestratorCards model answer ++ viewHeldRuns model
+                            viewByField model
+                                :: viewOrchestratorCards model answer
+                                ++ viewHeldRuns model
                    )
 
         Heartbeats.Loaded loaded ->
-            viewOrchestratorCards model loaded.data ++ viewHeldRuns model
+            viewByField model
+                :: viewOrchestratorCards model loaded.data
+                ++ viewHeldRuns model
+
+
+viewByField : Model -> Html Msg
+viewByField model =
+    div [ A.class "mnemo-heartbeat-by" ]
+        [ UI.field "Who sends the write (by)"
+            (UI.textInput
+                { value = model.by
+                , placeholder = "Your name"
+                , onInput = SetBy
+                }
+            )
+        ]
 
 
 viewOrchestratorCards : Model -> Decode.Orchestrators -> List (Html Msg)
@@ -1107,7 +1193,68 @@ viewHeartbeatCard model card =
                             ]
                         ]
                )
+            ++ [ viewOrchestratorControls model card ]
         )
+
+
+viewOrchestratorControls : Model -> Decode.Card -> Html Msg
+viewOrchestratorControls model card =
+    div [ A.class "mnemo-heartbeat-controls" ]
+        (List.filterMap (viewOrchestratorControl model card)
+            [ Heartbeats.Start, Heartbeats.Stop, Heartbeats.Beat ]
+        )
+
+
+viewOrchestratorControl : Model -> Decode.Card -> Heartbeats.Action -> Maybe (Html Msg)
+viewOrchestratorControl model card action =
+    if not (Heartbeats.canOffer card action) then
+        Nothing
+
+    else
+        let
+            control =
+                Heartbeats.controlFor card.name action model.heartbeats
+
+            sending =
+                Heartbeats.isSending control
+
+            onPress =
+                case action of
+                    Heartbeats.Start ->
+                        StartOrchestrator card.name
+
+                    Heartbeats.Stop ->
+                        StopOrchestrator card.name
+
+                    Heartbeats.Beat ->
+                        BeatOrchestrator card.name
+
+            actionClass =
+                case action of
+                    Heartbeats.Start ->
+                        "mnemo-control-start"
+
+                    Heartbeats.Stop ->
+                        "mnemo-control-stop"
+
+                    Heartbeats.Beat ->
+                        "mnemo-control-beat"
+        in
+        Just
+            (div [ A.class ("mnemo-heartbeat-control " ++ actionClass) ]
+                [ UI.btn
+                    { label = Heartbeats.actionLabel action
+                    , enabled = not sending
+                    , onPress = onPress
+                    }
+                , case Heartbeats.controlText control of
+                    Nothing ->
+                        text ""
+
+                    Just message ->
+                        div [ A.class "mnemo-run-meta" ] [ text message ]
+                ]
+            )
 
 
 tokenTotal : (Decode.Tokens -> Maybe Int) -> Run -> Maybe Int

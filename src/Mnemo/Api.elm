@@ -9,6 +9,8 @@ module Mnemo.Api exposing
     , getRuns
     , getSession
     , getStepRun
+    , orchestratorWrite
+    , OrchestratorWrite
     , saveNote
     , selectSpace
     , startOrchestrator
@@ -248,6 +250,29 @@ saveNote config toMsg =
         }
 
 
+{-| The request of one orchestrator write, as values a test can read: the
+route, the header the console checks the session with, and the person's `by`.
+-}
+type alias OrchestratorWrite =
+    { method : String
+    , url : String
+    , headers : List ( String, String )
+    , body : List ( String, String )
+    }
+
+
+orchestratorWrite : String -> String -> { csrf : String, by : String } -> OrchestratorWrite
+orchestratorWrite name action config =
+    { method = "POST"
+    , url = "/api/orchestrators/" ++ Url.percentEncode name ++ "/" ++ action
+    , headers =
+        [ ( "X-CSRF-Token", config.csrf )
+        , ( "Accept", "application/json" )
+        ]
+    , body = [ ( "by", config.by ) ]
+    }
+
+
 {-| The three orchestrator writes share the route `POST
 /api/orchestrators/<name>/<action>`, the session's `X-CSRF-Token`, and the
 person's `by` in the body. A `200` records; a refusal is decoded into
@@ -255,14 +280,17 @@ person's `by` in the body. A `200` records; a refusal is decoded into
 -}
 writeOrchestrator : String -> String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
 writeOrchestrator name action config toMsg =
+    let
+        request =
+            orchestratorWrite name action config
+    in
     Http.request
-        { method = "POST"
-        , headers =
-            [ Http.header "X-CSRF-Token" config.csrf
-            , Http.header "Accept" "application/json"
-            ]
-        , url = "/api/orchestrators/" ++ Url.percentEncode name ++ "/" ++ action
-        , body = Http.jsonBody (E.object [ ( "by", E.string config.by ) ])
+        { method = request.method
+        , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+        , url = request.url
+        , body =
+            Http.jsonBody
+                (E.object (List.map (\( key, value ) -> ( key, E.string value )) request.body))
         , expect = expectWrite Decode.writeOutcomeDecoder toMsg
         , timeout = Nothing
         , tracker = Nothing
