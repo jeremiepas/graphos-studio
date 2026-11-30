@@ -257,6 +257,65 @@ expect "cleanup: safe to run twice" 0
 tweak prepare t2
 expect "prepare: after a cleanup the next tweak passes the name and in-progress checks" 2 "gh is not on PATH"
 
+# --- waiting for the checks of GitHub ----------------------------------------------------------------------------
+# A stand-in `gh` answers `pr view --json statusCheckRollup --jq FILTER` from numbered files, one per call, so the
+# states GitHub goes through after a push are replayed: none, then pending, then a conclusion.
+GHBIN="${TMP}/ghbin"
+GHDIR="${TMP}/gh"
+mkdir -p "${GHBIN}"
+cat >"${GHBIN}/gh" <<'EOF_GH'
+#!/usr/bin/env bash
+filter=""
+while [[ $# -gt 0 ]]; do
+  if [[ "$1" == "--jq" ]]; then filter="$2"; shift; fi
+  shift
+done
+n="$(cat "${GH_STUB_DIR}/n" 2>/dev/null || echo 0)"
+n=$((n + 1))
+echo "${n}" >"${GH_STUB_DIR}/n"
+file="${GH_STUB_DIR}/${n}.json"
+[[ -f "${file}" ]] || file="${GH_STUB_DIR}/last.json"
+jq -r "${filter}" "${file}"
+EOF_GH
+chmod +x "${GHBIN}/gh"
+rollup() {
+  case "$1" in
+    none) echo '{"statusCheckRollup":[]}' ;;
+    pending) echo '{"statusCheckRollup":[{"status":"IN_PROGRESS"}]}' ;;
+    passed) echo '{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"SUCCESS"}]}' ;;
+    failed) echo '{"statusCheckRollup":[{"status":"COMPLETED","conclusion":"FAILURE"}]}' ;;
+  esac
+}
+# checks STATE... : what `wait_checks` prints when GitHub answers these states in turn, the last one for ever.
+checks() {
+  local i=0 state
+  rm -rf "${GHDIR}"
+  mkdir -p "${GHDIR}"
+  for state in "$@"; do
+    i=$((i + 1))
+    rollup "${state}" >"${GHDIR}/${i}.json"
+    rollup "${state}" >"${GHDIR}/last.json"
+  done
+  OUT="$(cd "${WORK}" && GH_STUB_DIR="${GHDIR}" PATH="${GHBIN}:${BIN}" MNEMO_CI_POLL=1 MNEMO_CI_GRACE=3 MNEMO_CI_WAIT=4 \
+    bash -c 'set -euo pipefail; SCRIPT_NAME=check; ROOT="$PWD"; source scripts/mnemo/lib.sh; wait_checks . 1' 2>&1)"
+  CALLS="$(cat "${GHDIR}/n")"
+}
+checks none none passed
+[[ "${OUT}" == "passed" && "${CALLS}" == 3 ]] || fail "wait_checks: no check yet after a push, then passed" "${OUT} after ${CALLS} calls"
+ok "wait_checks: no check yet after a push is waited for, then passed"
+checks none
+[[ "${OUT}" == "none" && "${CALLS}" == 4 ]] || fail "wait_checks: a pull request with no check ends as none after the grace" "${OUT} after ${CALLS} calls"
+ok "wait_checks: a pull request with no check ends as none after the grace"
+checks pending pending failed
+[[ "${OUT}" == "failed" ]] || fail "wait_checks: pending, then failed" "${OUT}"
+ok "wait_checks: pending checks are waited for, then failed"
+checks pending
+[[ "${OUT}" == "pending" && "${CALLS}" == 5 ]] || fail "wait_checks: checks still pending at the limit" "${OUT} after ${CALLS} calls"
+ok "wait_checks: checks still pending at the limit are reported pending"
+checks passed
+[[ "${OUT}" == "passed" && "${CALLS}" == 1 ]] || fail "wait_checks: passed at once" "${OUT} after ${CALLS} calls"
+ok "wait_checks: passed checks are read once"
+
 # --- the workflow definitions -------------------------------------------------------------------------------------
 ids() {
   sed -n 's/^  - id: //p' "$1" | tr '\n' ' ' | sed 's/ $//'

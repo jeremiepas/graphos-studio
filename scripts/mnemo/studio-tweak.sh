@@ -32,7 +32,6 @@ readonly ROOT
 readonly STATE_DIR="$(git rev-parse --absolute-git-dir)/mnemo"
 readonly STATE="${STATE_DIR}/studio-tweak.state"
 readonly WORKTREES="${MNEMO_WORKTREES:-${ROOT}-worktrees}"
-readonly CI_WAIT_SECONDS="${MNEMO_CI_WAIT:-1800}"
 readonly PREVIEW_PORT=8092
 
 SCRIPT_NAME="studio-tweak"
@@ -253,17 +252,6 @@ pr() {
   fi
   url="$(cd "${tree}" && gh pr view "${number}" --json url --jq .url)"
   printf '{"number":%s,"url":"%s"}\n' "${number}" "$(json_str "${url}")"
-}
-
-wait_checks() {
-  local tree="$1" number="$2" state waited=0
-  state="$(checks_state "${tree}" "${number}")"
-  while [[ "${state}" == "pending" ]] && ((waited < CI_WAIT_SECONDS)); do
-    sleep 30
-    waited=$((waited + 30))
-    state="$(checks_state "${tree}" "${number}")"
-  done
-  printf '%s\n' "${state}"
 }
 
 gate() {
