@@ -5,14 +5,16 @@ with their runs. The graph view is its own module (`Mnemo.GraphView`); these
 functions only render, the state and messages live in `Mnemo.State`.
 -}
 
+import Dict
 import Html exposing (Html, button, code, div, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Mnemo.Decode as Decode exposing (Orchestrator, Run)
 import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
+import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
-import Mnemo.Parts exposing (inlineNotice, statusBadge, viewNotice)
+import Mnemo.Parts exposing (inlineNotice, noticeText, statusBadge, viewNotice)
 import Mnemo.State exposing (Model, Msg(..))
 import Studio.DesignSystem.Components as UI
 import Time
@@ -74,11 +76,203 @@ viewNoteBody model =
             ]
 
 
+viewNewProposal : Model -> Html Msg
+viewNewProposal model =
+    div [ A.class "mnemo-new-proposal" ]
+        [ UI.panel "New proposal" (viewNewProposalBody model) ]
+
+
+viewNewProposalBody : Model -> List (Html Msg)
+viewNewProposalBody model =
+    case model.session of
+        Nothing ->
+            [ text "" ]
+
+        Just _ ->
+            if model.sessionExpired then
+                [ text "" ]
+
+            else
+                viewNameField model.proposal
+                    :: (if model.proposal.notServed then
+                            [ div [ A.class "muted" ]
+                                [ text "This console does not list startable workflows (GET /api/workflows)." ]
+                            ]
+
+                        else
+                            let
+                                proposal =
+                                    model.proposal
+                            in
+                            (case proposal.notice of
+                                Nothing ->
+                                    []
+
+                                Just message ->
+                                    [ noticeText "mnemo-notice" message ]
+                            )
+                                ++ (if not proposal.loaded then
+                                        [ UI.emptyState "Loading the startable workflows…" ]
+
+                                    else if List.isEmpty proposal.workflows then
+                                        [ UI.emptyState "No workflow can be started from here." ]
+
+                                    else
+                                        viewProposalForm proposal
+                                   )
+                       )
+
+
+{-| The person's name is typed once, in the panel, for every start, answer and
+approval (design decision 9). It stays visible when the console does not list
+startable workflows, so a gate of a run can still be answered from the thread.
+-}
+viewNameField : NewProposal.State -> Html Msg
+viewNameField proposal =
+    UI.field "Your name" (UI.textInput
+        { value = proposal.by
+        , placeholder = "ana"
+        , onInput = SetBy
+        }
+    )
+
+
+viewProposalForm : NewProposal.State -> List (Html Msg)
+viewProposalForm proposal =
+    [ UI.field "The prompt" (UI.textInput
+        { value = proposal.prompt
+        , placeholder = "What should the run do?"
+        , onInput = SetPrompt
+        }
+      )
+    , div [ A.class "mnemo-workflow-list" ]
+        (List.map viewWorkflowChoice (NewProposal.orderedWorkflows proposal.workflows))
+    ]
+        ++ (case NewProposal.chosenEntry proposal of
+                Nothing ->
+                    []
+
+                Just entry ->
+                    List.map (viewParamField proposal) entry.params
+                        ++ [ div [ A.class "mnemo-proposal-actions" ]
+                                [ UI.btnPrimary
+                                    { label = "Start the run"
+                                    , enabled = NewProposal.startReady proposal
+                                    , onPress = StartRun
+                                    }
+                                ]
+                           ]
+                        ++ viewStartAnswer proposal.start
+           )
+
+
+viewWorkflowChoice : Decode.WorkflowEntry -> Html Msg
+viewWorkflowChoice entry =
+    if entry.available then
+        div [ A.class "mnemo-workflow-choice" ]
+            (UI.navItem
+                { label = entry.workflow
+                , selected = False
+                , onPress = PickWorkflow entry.workflow
+                }
+                :: (case entry.description of
+                        Nothing ->
+                            []
+
+                        Just description ->
+                            [ div [ A.class "mnemo-run-meta" ] [ text description ] ]
+                   )
+            )
+
+    else
+        div [ A.class "mnemo-workflow-choice mnemo-workflow-unavailable" ]
+            [ span [ A.class "mnemo-run-title" ] [ text entry.workflow ]
+            , UI.badge "muted" "not available"
+            , div [ A.class "mnemo-run-meta" ]
+                [ text (Maybe.withDefault "The console does not say why." entry.reason) ]
+            ]
+
+
+viewParamField : NewProposal.State -> String -> Html Msg
+viewParamField proposal name =
+    UI.field (name ++ " *") (UI.textInput
+        { value = Maybe.withDefault "" (Dict.get name proposal.params)
+        , placeholder = name
+        , onInput = SetParam name
+        }
+    )
+
+
+viewStartAnswer : NewProposal.StartState -> List (Html Msg)
+viewStartAnswer start =
+    case start of
+        NewProposal.Idle ->
+            []
+
+        NewProposal.Sending ->
+            [ div [ A.class "mnemo-notice" ] [ text "Starting the run…" ] ]
+
+        NewProposal.Accepted answer ->
+            [ div [ A.class "mnemo-notice" ]
+                [ text
+                    ("The console accepted the run "
+                        ++ answer.run.key
+                        ++ " ("
+                        ++ answer.run.status
+                        ++ ")."
+                    )
+                , text
+                    (" Launched by process "
+                        ++ String.fromInt answer.launch.pid
+                        ++ (case answer.launch.log of
+                                Nothing ->
+                                    "."
+
+                                Just log ->
+                                    ", writing " ++ log ++ "."
+                           )
+                    )
+                , text " The thread opens on it."
+                ]
+            ]
+
+        NewProposal.Refused refusal ->
+            noticeText "mnemo-notice-error"
+                ("The console refused the start (HTTP "
+                    ++ String.fromInt refusal.status
+                    ++ "): "
+                    ++ (if String.isEmpty refusal.message then
+                            "it gave no message."
+
+                        else
+                            refusal.message
+                       )
+                )
+                :: (case refusal.run of
+                        Nothing ->
+                            []
+
+                        Just stored ->
+                            [ div [ A.class "mnemo-notice" ]
+                                [ text
+                                    ("The run "
+                                        ++ stored.key
+                                        ++ " is stored and still queued; the console could not launch it."
+                                    )
+                                ]
+                            ]
+                   )
+
+        NewProposal.Failed message ->
+            [ noticeText "mnemo-notice-error" ("The start did not reach the console: " ++ message) ]
+
+
 viewRuns : Model -> Html Msg
 viewRuns model =
     div [ A.class "mnemo-runs" ] <|
         viewNote model
             :: viewOrchestrator model
+            :: viewNewProposal model
             :: (Maybe.map (viewNotice model) model.runsNotice
                     |> Maybe.withDefault (text "")
                )

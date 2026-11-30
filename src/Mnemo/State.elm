@@ -2,6 +2,8 @@ module Mnemo.State exposing
     ( Model
     , Msg(..)
     , Notice
+    , canWrite
+    , chosenEntryFor
     , graphViewportId
     , init
     , initialModel
@@ -16,11 +18,14 @@ model and messages, so App.elm does not sit in an import cycle with them.
 
 import Browser.Dom
 import Browser.Events
+import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Layout as Layout
+import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
+import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
 import Time
@@ -59,6 +64,8 @@ type alias Model =
     , graphViewport : Maybe Layout.Viewport
     , graphSize : Maybe Layout.Size
     , graphDrag : Maybe ( Float, Float )
+    , proposal : NewProposal.State
+    , thread : Thread.State
     }
 
 
@@ -88,6 +95,8 @@ initialModel =
     , runsNotice = Nothing
     , runsLoading = False
     , runsLoaded = False
+    , proposal = NewProposal.initial
+    , thread = Thread.initial
     , selectionNotice = Nothing
     , selectedRun = Nothing
     , runDetail = Nothing
@@ -144,6 +153,20 @@ type Msg
     | GraphKey String
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
+    | GotWorkflows (Result Api.Error (List Decode.WorkflowEntry))
+    | SetPrompt String
+    | PickWorkflow String
+    | SetParam String String
+    | SetBy String
+    | StartRun
+    | GotStart (Result Api.Error Api.StartOutcome)
+    | GotInbox (Result Api.Error (List Decode.Decision))
+    | GotThreadStepRun String (Result Api.Error Decode.StepRunDetail)
+    | SetAnswer String String String
+    | Answer String
+    | Approve String
+    | GotAnswer String (Result Api.Error Api.WriteResult)
+    | GotApprove String (Result Api.Error Api.WriteResult)
 
 
 
@@ -204,7 +227,12 @@ update msg model =
                 , runsLoading = True
                 , orchestrator = Orchestrator.Loading
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Api.getWorkflows GotWorkflows
+                , Api.getInbox GotInbox
+                , Task.perform FetchOrchestrator Time.now
+                ]
             )
 
         GotSession (Err Api.Unauthorized) ->
@@ -246,8 +274,15 @@ update msg model =
                 , stepRunKey = Nothing
                 , stepRunNotice = Nothing
                 , orchestrator = Orchestrator.Loading
+                , proposal = NewProposal.initial
+                , thread = Thread.initial
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Api.getWorkflows GotWorkflows
+                , Api.getInbox GotInbox
+                , Task.perform FetchOrchestrator Time.now
+                ]
             )
 
         GotSpace (Err Api.Unauthorized) ->
@@ -307,6 +342,377 @@ update msg model =
         GotSaveNote (Err err) ->
             ( { model
                 | noteNotice = Just (describeError "/api/session/space" err)
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Ok entries) ->
+            ( { model
+                | proposal =
+                    let
+                        proposal =
+                            model.proposal
+                    in
+                    { proposal
+                        | workflows = entries
+                        , loaded = True
+                        , notServed = False
+                        , notice = Nothing
+                        , chosen =
+                            case proposal.chosen of
+                                Nothing ->
+                                    Nothing
+
+                                Just name ->
+                                    if List.any (\entry -> entry.workflow == name) entries then
+                                        Just name
+
+                                    else
+                                        Nothing
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.NotFound) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal | workflows = [], loaded = False, notServed = True, notice = Nothing, chosen = Nothing }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | notice = Just "401 from /api/workflows: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal
+                        | notice =
+                            Just
+                                (describeError "/api/workflows" err
+                                    ++ (if List.isEmpty proposal.workflows then
+                                            ""
+
+                                        else
+                                            " The last workflows stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        SetPrompt value ->
+            ( { model | proposal = updatePrompt value model.proposal }, Cmd.none )
+
+        PickWorkflow name ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    case chosenEntryFor (Just name) proposal.workflows of
+                        Just entry ->
+                            if entry.available then
+                                { proposal
+                                    | chosen = Just name
+                                    , params = NewProposal.fieldsFor { params = entry.params, prompt = proposal.prompt }
+                                    , start = NewProposal.Idle
+                                }
+
+                            else
+                                proposal
+
+                        Nothing ->
+                            proposal
+              }
+            , Cmd.none
+            )
+
+        SetParam name value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | params = Dict.insert name value proposal.params } }
+            , Cmd.none
+            )
+
+        SetBy value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | by = value } }
+            , Cmd.none
+            )
+
+        StartRun ->
+            let
+                proposal =
+                    model.proposal
+            in
+            case ( model.session, proposal.chosen ) of
+                ( Just session, Just workflow ) ->
+                    if NewProposal.startReady proposal then
+                        ( { model | proposal = { proposal | start = NewProposal.Sending } }
+                        , Api.startRun
+                            { csrf = session.csrf
+                            , workflow = workflow
+                            , params = NewProposal.startParams proposal
+                            , by = proposal.by
+                            }
+                            GotStart
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotStart (Ok (Api.Accepted answer)) ->
+            let
+                proposal =
+                    model.proposal
+
+                thread =
+                    model.thread
+            in
+            ( { model
+                | proposal = { proposal | start = NewProposal.Accepted answer }
+                , selectedRun = Just answer.run.key
+                , runDetail = Just { run = answer.run, steps = answer.steps }
+                , runDetailNotice = Nothing
+                , graph = Nothing
+                , graphNotice = Nothing
+                , thread = { thread | notice = Nothing, stepRuns = Dict.empty }
+              }
+            , Cmd.batch
+                [ Api.getGraph answer.run.key GotGraph
+                , threadStepRunsCommand { model | thread = { thread | stepRuns = Dict.empty } } answer.steps
+                ]
+            )
+
+        GotStart (Ok (Api.Refused refusal)) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Refused refusal } }
+            , Cmd.none
+            )
+
+        GotStart (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | start = NewProposal.Failed "401 from /api/runs: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotStart (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Failed (describeError "/api/runs" err) } }
+            , Cmd.none
+            )
+
+        GotInbox (Ok items) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | inbox = items, notice = Nothing } }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.Unauthorized) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | sessionExpired = True
+                , thread = { thread | notice = Just "401 from /api/inbox: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.NotFound) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice = Just "This console does not serve the questions and gates of a run (GET /api/inbox)."
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err err) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice =
+                            Just
+                                (describeError "/api/inbox" err
+                                    ++ (if List.isEmpty thread.inbox then
+                                            ""
+
+                                        else
+                                            " The last decisions stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Ok detail) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | stepRuns = Dict.insert detail.key detail thread.stepRuns } }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Err _) ->
+            ( model, Cmd.none )
+
+        SetAnswer stepRun name value ->
+            ( { model | thread = Thread.setDraft stepRun name value model.thread }
+            , Cmd.none
+            )
+
+        Answer stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    let
+                        fields =
+                            Thread.answerFields decision
+
+                        draft =
+                            Thread.draftFor stepRun model.thread
+                    in
+                    if canWrite model fields draft then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.answerQuestion
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , answer = Thread.answerPairs fields draft
+                            , by = model.proposal.by
+                            }
+                            (GotAnswer stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Approve stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    if decision.kind == Decode.Approval && not (String.isEmpty model.proposal.by) then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.approveGate
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , by = model.proposal.by
+                            }
+                            (GotApprove stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotAnswer stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/answer: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/answer" err))
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/approve: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/approve" err))
+                        model.thread
               }
             , Cmd.none
             )
@@ -415,6 +821,8 @@ update msg model =
                     ( { model | now = posix }
                     , Cmd.batch
                         (Api.getRuns GotRuns
+                            :: Api.getWorkflows GotWorkflows
+                            :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: (case model.selectedRun of
                                     Just key ->
@@ -434,6 +842,9 @@ update msg model =
                 let
                     cached =
                         Maybe.map .run model.graph == Just key
+
+                    thread =
+                        model.thread
                 in
                 ( { model
                     | selectedRun = Just key
@@ -451,6 +862,7 @@ update msg model =
                     , stepRunNotice = Nothing
                     , graphViewport = Nothing
                     , graphDrag = Nothing
+                    , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
                   }
                 , Cmd.batch
                     (Api.getRun key GotRun
@@ -466,7 +878,7 @@ update msg model =
 
         GotRun (Ok detail) ->
             ( { model | runDetail = Just detail, runDetailNotice = Nothing }
-            , Cmd.none
+            , threadStepRunsCommand model detail.steps
             )
 
         GotRun (Err Api.Unauthorized) ->
@@ -545,7 +957,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -808,6 +1220,103 @@ noticeTitle route err =
 
         Api.Network ->
             route ++ " is unreachable"
+
+
+{-| The prompt is the one field every picker field derives from: `change` is
+suggested from it, `idea` or `topic` takes it whole. Editing the prompt again
+refills those three and leaves every other parameter to the person.
+-}
+updatePrompt : String -> NewProposal.State -> NewProposal.State
+updatePrompt value proposal =
+    { proposal
+        | prompt = value
+        , params =
+            case chosenEntryFor proposal.chosen proposal.workflows of
+                Just entry ->
+                    let
+                        derived =
+                            NewProposal.fieldsFor { params = entry.params, prompt = value }
+
+                        refill name filled params =
+                            if name == "change" || name == "idea" || name == "topic" then
+                                Dict.insert name filled params
+
+                            else
+                                params
+                    in
+                    Dict.foldl refill proposal.params derived
+
+                Nothing ->
+                    proposal.params
+    }
+
+
+chosenEntryFor : Maybe String -> List Decode.WorkflowEntry -> Maybe Decode.WorkflowEntry
+chosenEntryFor chosen workflows =
+    chosen
+        |> Maybe.andThen
+            (\name -> List.filter (\entry -> entry.workflow == name) workflows |> List.head)
+
+
+{-| Read the step runs the thread has not read yet, so a step output that names
+the brainstorm or the proposal can be shown. Only the selected run's steps are
+read, and a read already made is not repeated at the next poll. -}
+threadStepRunsCommand : Model -> List Decode.Step -> Cmd Msg
+threadStepRunsCommand model steps =
+    let
+        keys =
+            List.foldl
+                (\step found ->
+                    List.foldl
+                        (\stepRun seen ->
+                            if List.member stepRun.key seen then
+                                seen
+
+                            else
+                                seen ++ [ stepRun.key ]
+                        )
+                        found
+                        step.stepRuns
+                )
+                []
+                steps
+
+        missing =
+            List.filter (\key -> not (Dict.member key model.thread.stepRuns)) keys
+    in
+    Cmd.batch (List.map (\key -> Api.getStepRun key (GotThreadStepRun key)) missing)
+
+
+{-| An answer control sends only a whole answer signed with a name; one click
+sends one write, so a control in flight cannot send again.
+-}
+canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
+canWrite model fields draft =
+    not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| The state of a write after the console answered: done only on `200`, a
+decision that won on `409`, and the console's message otherwise.
+-}
+writeOutcome : Api.WriteResult -> Thread.WriteState
+writeOutcome write =
+    if write.status == 200 then
+        Thread.WriteDone write
+
+    else if write.status == 409 then
+        Thread.WriteRefused write
+
+    else
+        Thread.WriteFailed (writeMessage write)
+
+
+writeMessage : Api.WriteResult -> String
+writeMessage write =
+    if String.isEmpty write.message then
+        "The console answered HTTP " ++ String.fromInt write.status ++ " without a message."
+
+    else
+        write.message
 
 
 describeError : String -> Api.Error -> String

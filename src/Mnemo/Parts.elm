@@ -1,4 +1,4 @@
-module Mnemo.Parts exposing (inlineNotice, statusBadge, viewNotice)
+module Mnemo.Parts exposing (inlineNotice, noticeText, statusBadge, viewNotice)
 
 {-| The small parts the header, the run list and the graph view share: the badge
 of a status, the banner of a failed read, and the inline notice of the note.
@@ -48,3 +48,11 @@ inlineNotice level message =
         [ span [] [ text message ]
         , UI.btn { label = "Retry", enabled = True, onPress = Retry }
         ]
+
+
+{-| A plain status line with no control: what a write or a read of the proposal
+and thread views answered, where the control that retries is elsewhere.
+-}
+noticeText : String -> String -> Html Msg
+noticeText level message =
+    div [ A.class level ] [ span [] [ text message ] ]

@@ -232,4 +232,176 @@ suite =
                         Ok _ ->
                             Expect.fail "a renamed live field still decoded"
             ]
+        , describe "workflows, starts and decisions"
+            [ test "workflows: two entries, one available, in the console's order" <|
+                \_ ->
+                    case decode Decode.workflowsDecoder Fixtures.workflowsJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok entries ->
+                            case entries of
+                                [ first, second ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal "w-startable" first.workflow
+                                        , \_ -> Expect.equal True first.available
+                                        , \_ -> Expect.equal [ "change", "topic" ] first.params
+                                        , \_ -> Expect.equal (Just "Plan a change") first.description
+                                        , \_ -> Expect.equal "w-missing" second.workflow
+                                        , \_ -> Expect.equal False second.available
+                                        , \_ -> Expect.equal [] second.params
+                                        , \_ ->
+                                            Expect.equal
+                                                (Just "the workflow is not imported in the space poc")
+                                                second.reason
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the fixture holds two workflows"
+            , test "a renamed workflows field fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"workflows\"" "\"flows\"" Fixtures.workflowsJson
+                    in
+                    case decode Decode.workflowsDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed workflows field still decoded"
+            , test "start: a 202 answer with the run, its steps and its launch" <|
+                \_ ->
+                    case decode Decode.startAnswerDecoder Fixtures.startJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            Expect.all
+                                [ \_ -> Expect.equal "run|poc|r1" answer.run.key
+                                , \_ -> Expect.equal "stopped" answer.run.status
+                                , \_ -> Expect.equal "mnemo-plan" answer.run.workflow
+                                , \_ -> Expect.equal 4242 answer.launch.pid
+                                , \_ -> Expect.equal (Just "/log/r1.log") answer.launch.log
+                                , \_ -> Expect.equal [ ( "a", "pending" ) ] (List.map (\step -> ( step.id, step.status )) answer.steps)
+                                ]
+                                ()
+            , test "a start refusal names the console's message" <|
+                \_ ->
+                    case decode Decode.refusalDecoder Fixtures.startNoCsrfJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok refusal ->
+                            Expect.equal
+                                "forbidden: a CSRF token bound to the session is required"
+                                refusal.message
+            , test "a live run refusal names the run that won" <|
+                \_ ->
+                    case decode Decode.refusalDecoder Fixtures.startLiveRunJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok refusal ->
+                            Expect.all
+                                [ \_ -> Expect.equal True (String.contains "run|poc|r1" refusal.message)
+                                , \_ -> Expect.equal Nothing refusal.run
+                                ]
+                                ()
+            , test "a failed launch keeps the stored run, still queued" <|
+                \_ ->
+                    case decode Decode.refusalDecoder Fixtures.startLaunchFailedJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok refusal ->
+                            Expect.all
+                                [ \_ -> Expect.equal True (String.contains "no such program" refusal.message)
+                                , \_ -> Expect.equal (Just "run|poc|r1") (Maybe.map .key refusal.run)
+                                , \_ -> Expect.equal (Just "stopped") (Maybe.map .status refusal.run)
+                                ]
+                                ()
+            , test "inbox: a question with its schema and an approval with none" <|
+                \_ ->
+                    case decode Decode.inboxDecoder Fixtures.inboxJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok items ->
+                            case items of
+                                [ question, approval ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal Decode.Question question.kind
+                                        , \_ -> Expect.equal "run|poc|waiting-1" question.run
+                                        , \_ -> Expect.equal "steprun|poc|waiting-1/ask/-/1" question.stepRun
+                                        , \_ ->
+                                            Expect.equal
+                                                [ { name = "files", label = "Files", required = True } ]
+                                                (Decode.fieldsForSchema question.schema)
+                                        , \_ -> Expect.equal Decode.Approval approval.kind
+                                        , \_ -> Expect.equal [] (Decode.fieldsForSchema approval.schema)
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the fixture holds two decisions"
+            , test "a write records its author and its time; a conflict records the winner" <|
+                \_ ->
+                    let
+                        accepted =
+                            decode Decode.writeDecoder
+                                "{\"recorded\":\"approval\",\"author\":\"ana\",\"time\":\"2026-11-22T04:00:00Z\",\"status\":\"passed\"}"
+
+                        conflict =
+                            decode Decode.writeDecoder
+                                "{\"error\":\"someone decided first\",\"recorded\":{\"author\":\"bo\",\"time\":\"2026-11-22T03:00:00Z\"}}"
+
+                        invalid =
+                            decode Decode.writeDecoder "{\"error\":\"missing direction\"}"
+                    in
+                    Expect.all
+                        [ \_ ->
+                            case accepted of
+                                Err err ->
+                                    Expect.fail err
+
+                                Ok written ->
+                                    Expect.equal ( Just "ana", Just "2026-11-22T04:00:00Z", "" )
+                                        ( written.author, written.time, written.message )
+                        , \_ ->
+                            case conflict of
+                                Err err ->
+                                    Expect.fail err
+
+                                Ok written ->
+                                    Expect.equal ( Just "bo", True )
+                                        ( written.author, String.contains "decided first" written.message )
+                        , \_ ->
+                            case invalid of
+                                Err err ->
+                                    Expect.fail err
+
+                                Ok written ->
+                                    Expect.equal ( Nothing, "missing direction" ) ( written.author, written.message )
+                        ]
+                        ()
+            , test "a step run names the proposal file and its text" <|
+                \_ ->
+                    case decode Decode.stepRunDetailDecoder Fixtures.stepRunProposalJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok detail ->
+                            case detail.output of
+                                Nothing ->
+                                    Expect.fail "the step run names no output"
+
+                                Just output ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal True (String.contains "proposal.md" output)
+                                        , \_ -> Expect.equal True (String.contains "A person at an approval gate" output)
+                                        ]
+                                        ()
+            ]
         ]

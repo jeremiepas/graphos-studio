@@ -2,22 +2,35 @@ port module Mnemo.Api exposing
     ( Error(..)
     , RunList
     , copyString
+    , StartOutcome(..)
+    , WriteResult
+    , answerBody
+    , answerQuestion
+    , answerRoute
+    , approveBody
+    , approveGate
+    , approveRoute
     , getGraph
+    , getInbox
     , getOrchestrator
     , getRun
     , getRuns
     , getSession
     , getStepRun
+    , getWorkflows
     , saveNote
     , saveTheme
     , selectSpace
+    , startBody
+    , startRun
     )
 
 {-| The console's `/api` client. Every read keeps the same-origin session
-cookie; the only write is the session's space selection, which carries the
-session's `X-CSRF-Token`. That same route also takes the note and its tags in
-the body and answers `200` with what it saved.
--}
+cookie; the writes are the session's space selection (`X-CSRF-Token`), the
+note and its tags on the same route, and the writes of `mnemo-new-proposal`
+(`mnemo-workbench`): the start of a run through `POST /api/runs`, and the
+answer or approval of a question or gate through the console's own write
+route, each with the session's `X-CSRF-Token` and no credential. -}
 
 import Http
 import Json.Decode as D
@@ -123,6 +136,17 @@ getRun key toMsg =
         }
 
 
+{-| The waiting questions and approvals of the selected space. The thread
+keeps the items of the run it follows.
+-}
+getInbox : (Result Error (List Decode.Decision) -> msg) -> Cmd msg
+getInbox toMsg =
+    Http.get
+        { url = "/api/inbox"
+        , expect = expectJson Decode.inboxDecoder toMsg
+        }
+
+
 getGraph : String -> (Result Error Graph -> msg) -> Cmd msg
 getGraph key toMsg =
     Http.get
@@ -205,3 +229,224 @@ Studio already reads, so both pages open in the same theme. The boot glue wraps
 the write in try/catch: a browser without storage does not fail the page.
 -}
 port saveTheme : String -> Cmd msg
+{-| The result of a write of a question or gate: the status the console read,
+its message when it says one, and the author and time it recorded. A `200`
+records the author and the time; a `409` names the decision that won and its
+author; a `422` carries the console's message.
+-}
+type alias WriteResult =
+    Decode.Write
+
+
+{-| The two answers a start of a run can take: the console accepted (`202`,
+the run and its launch), or it refused with a status and what it said. -}
+type StartOutcome
+    = Accepted Decode.StartAnswer
+    | Refused Decode.Refusal
+
+
+{-| The routes are the console's own: the inbox writes its answer and its
+approval per step run, the identifier the `waiting` step carries in the thread,
+so `mnemo-decisions` and this page write the same decision at the same place.
+-}
+answerRoute : String -> String
+answerRoute stepRun =
+    "/inbox/" ++ Url.percentEncode stepRun ++ "/answer"
+
+
+approveRoute : String -> String
+approveRoute stepRun =
+    "/inbox/" ++ Url.percentEncode stepRun ++ "/approve"
+
+
+{-| The start's body, no key beyond `workflow`, `params` and `by`: the body
+`POST /api/runs` takes, the `by` the person typed. -}
+startBody : { workflow : String, params : List ( String, String ), by : String } -> E.Value
+startBody config =
+    E.object
+        [ ( "workflow", E.string config.workflow )
+        , ( "params", E.object (List.map (\( name, value ) -> ( name, E.string value )) config.params) )
+        , ( "by", E.string config.by )
+        ]
+
+
+{-| A form field, URL-encoded: the console's write routes read a URL-encoded
+body, as its pages post it. -}
+formField : ( String, String ) -> String
+formField ( name, value ) =
+    Url.percentEncode name ++ "=" ++ Url.percentEncode value
+
+
+{-| The body an answer carries: the fields of the answer schema, filled, and
+the `by` of the person who signs it, as the console's answer form posts them.
+-}
+answerBody : { answer : List ( String, String ), by : String } -> String
+answerBody config =
+    String.join "&" (List.map formField (config.answer ++ [ ( "by", config.by ) ]))
+
+
+{-| The body an approval carries: the `by` of the person who approves. -}
+approveBody : { by : String } -> String
+approveBody config =
+    String.join "&" [ formField ( "by", config.by ) ]
+
+
+writeResultDecoder : D.Decoder WriteResult
+writeResultDecoder =
+    Decode.writeDecoder
+
+
+{-| The `GET /api/workflows` read: for the selected space, the startable
+workflows in the order the console gives them. A console that does not serve
+the route answers `404`, which the page shows as "not served". -}
+getWorkflows : (Result Error (List Decode.WorkflowEntry) -> msg) -> Cmd msg
+getWorkflows toMsg =
+    Http.get
+        { url = "/api/workflows"
+        , expect = expectJson Decode.workflowsDecoder toMsg
+        }
+
+
+expectStart : (Result Error StartOutcome -> msg) -> Http.Expect msg
+expectStart toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    case metadata.statusCode of
+                        401 ->
+                            Err Unauthorized
+
+                        code ->
+                            Ok (Refused (refusalOf code body))
+
+                Http.GoodStatus_ _ body ->
+                    case D.decodeString Decode.startAnswerDecoder body of
+                        Ok answer ->
+                            Ok (Accepted answer)
+
+                        Err err ->
+                            Err (BadBody (D.errorToString err))
+
+
+{-| The refusal a start took, from the body when the console said one, from
+the status alone when it said nothing. -}
+refusalOf : Int -> String -> Decode.Refusal
+refusalOf status body =
+    case D.decodeString Decode.refusalDecoder body of
+        Ok refusal ->
+            { refusal | status = status }
+
+        Err _ ->
+            { status = status, message = "", key = Nothing, run = Nothing }
+
+
+{-| The write of a start of a run: `POST /api/runs` with the session's
+`X-CSRF-Token`, the workflow, its parameters and the `by`. A `202` answers the
+run and its launch; every refusal is a status and what the console said. -}
+startRun :
+    { csrf : String, workflow : String, params : List ( String, String ), by : String }
+    -> (Result Error StartOutcome -> msg)
+    -> Cmd msg
+startRun config toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = "/api/runs"
+        , body = Http.jsonBody (startBody { workflow = config.workflow, params = config.params, by = config.by })
+        , expect = expectStart toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+expectWrite : (Result Error WriteResult -> msg) -> Http.Expect msg
+expectWrite toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    case metadata.statusCode of
+                        401 ->
+                            Err Unauthorized
+
+                        code ->
+                            Ok (written code body)
+
+                Http.GoodStatus_ _ body ->
+                    Ok (written 200 body)
+
+
+{-| What a write recorded, from the body when the console said one. -}
+written : Int -> String -> WriteResult
+written status body =
+    case D.decodeString writeResultDecoder body of
+        Ok result ->
+            { result | status = status }
+
+        Err _ ->
+            { status = status, message = "", author = Nothing, time = Nothing }
+
+
+{-| The write of a question's answer, on the console's own route for the gate
+the run waits on, with the session's `X-CSRF-Token`. An item is answered only
+after the console answered `200`. -}
+answerQuestion :
+    { csrf : String, stepRun : String, answer : List ( String, String ), by : String }
+    -> (Result Error WriteResult -> msg)
+    -> Cmd msg
+answerQuestion config toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = answerRoute config.stepRun
+        , body = Http.stringBody "application/x-www-form-urlencoded" (answerBody { answer = config.answer, by = config.by })
+        , expect = expectWrite toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+{-| The write of an approval, on the console's own route for the gate, with
+the session's `X-CSRF-Token`. -}
+approveGate :
+    { csrf : String, stepRun : String, by : String }
+    -> (Result Error WriteResult -> msg)
+    -> Cmd msg
+approveGate config toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = approveRoute config.stepRun
+        , body = Http.stringBody "application/x-www-form-urlencoded" (approveBody { by = config.by })
+        , expect = expectWrite toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }

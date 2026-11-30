@@ -167,10 +167,13 @@ same rules as a run of `/api/runs`: a `run` without `tokens`, or with `tokens` l
 
 When a read fails, the page SHALL keep the last data it showed, SHALL show a stale or error notice
 naming the route, and SHALL offer a retry. A `401` SHALL show the session-expired message. The page
-MUST NOT write anything except the space selection, MUST NOT carry a credential, a password or a
-model endpoint, and MUST NOT turn a failure into an empty space or an empty run list. A notice
-SHALL say that earlier data is kept only when the page holds earlier data; on a first read that
-fails, the notice SHALL say that no run could be loaded.
+MUST NOT write anything except the space selection, the writes of the `mnemo-decisions` capability,
+the writes of the `mnemo-space-workflow` capability, and the writes of the `mnemo-new-proposal`
+capability: the start of a run through `POST /api/runs`, and the answer or approval of a question or
+gate, each through the console's own write route; it MUST NOT carry a credential, a password or a
+model endpoint, and MUST NOT turn a failure into an empty space or an empty run list. A notice SHALL
+say that earlier data is kept only when the page holds earlier data; on a first read that fails, the
+notice SHALL say that no run could be loaded.
 
 #### Scenario: The API is unreachable
 
@@ -181,6 +184,13 @@ fails, the notice SHALL say that no run could be loaded.
 
 - **WHEN** a read answers `401`
 - **THEN** the page says the session expired and keeps the last data behind the message
+
+#### Scenario: A start or an answer is refused
+
+- **WHEN** a start of a run answers `403`, `404` or `409`, or an answer of the thread answers `409`
+  or `422`
+- **THEN** the panel keeps what the person typed, shows the console's message, and offers no second
+  write
 
 #### Scenario: The first read fails
 

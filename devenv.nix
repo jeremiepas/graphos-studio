@@ -26,7 +26,15 @@ in
     pkgs.git
     pkgs.gh
     pkgs.pkg-config
+    # `studio-watch` rebuilds the two bundles when an Elm source changes.
+    pkgs.watchexec
   ];
+
+  # `devenv shell -- studio-watch`: build on save, for a browser refresh while
+  # editing. It is a command of the shell, not a process of `devenv up`: the
+  # studio process still builds once, optimized, and refuses to serve on a
+  # compile error.
+  scripts.studio-watch.exec = ''exec "$DEVENV_ROOT/scripts/dev-stack/watch.sh" "$@"'';
 
   # Fail fast if the pin ever drifts off Elm 0.19.2: elm.json rejects anything
   # else, and a silent 0.19.1 downgrade is what broke studio CI before.
@@ -144,7 +152,9 @@ in
         elm-test
         elm-review
         .scripts/fixture-drift-check.sh
+        .scripts/mnemo-fixture-check.sh
         .scripts/mnemo-entry-check.sh
+        .scripts/studio-tweak-check.sh
         violations=$(grep -rnE '#[0-9a-fA-F]{6}' src/ --include='*.elm' | grep -v 'DesignSystem/Tokens.elm' || true)
         if [ -n "$violations" ]; then
           echo "Color literals outside Studio.DesignSystem.Tokens:" >&2

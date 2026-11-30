@@ -510,4 +510,19 @@ stylesheet theme =
         , rule ".icon-button:disabled,.copy-button:disabled" "opacity:0.45;cursor:not-allowed"
 
         , rule ".mnemo-detail-title" ("font-size:" ++ px t.fontLg ++ ";font-weight:600;margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-thread" ("margin-top:" ++ px t.s4)
+        , rule ".mnemo-thread-steps" ("margin:" ++ px t.s2 ++ " 0")
+        , rule ".mnemo-thread-step"
+            ("border-left:2px solid " ++ t.border ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";margin-bottom:" ++ px t.s1)
+        , rule ".mnemo-thread-step-id" ("font-weight:600;font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-thread-status" ("color:" ++ t.textMuted ++ ";font-size:" ++ px t.fontXs)
+        , rule ".mnemo-thread-waiting" ("font-weight:600;color:" ++ t.text)
+        , rule ".mnemo-thread-ask"
+            ("margin-top:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.surfaceAlt)
+        , rule ".mnemo-thread-ask-text" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-thread-controls" ("margin-top:" ++ px t.s1)
+        , rule ".mnemo-thread-action" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-thread-text"
+            ("margin-top:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";background:" ++ t.canvasBg)
+        , rule ".mnemo-thread-body" ("font-size:" ++ px t.fontSm ++ ";margin-top:" ++ px t.s1 ++ ";white-space:pre-wrap")
         ]
