@@ -16,9 +16,9 @@ import Html exposing (Html, div, span, text)
 import Html.Attributes as A
 import Mnemo.GraphView exposing (viewDetail)
 import Mnemo.Orchestrator as Orchestrator
-import Mnemo.Parts exposing (notice)
+import Mnemo.Parts exposing (viewNotice)
 import Mnemo.RunList exposing (viewRuns)
-import Mnemo.State as State exposing (Msg(..))
+import Mnemo.State as State exposing (Msg(..), Notice)
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens
 
@@ -97,16 +97,28 @@ viewHeader model =
                         []
                )
             ++ (if model.sessionExpired then
-                    [ notice "mnemo-notice-error" "The session expired. Reopen the one-time URL the console printed to start a new one." ]
+                    [ viewNotice model sessionExpiredNotice ]
 
                 else
                     []
                )
             ++ List.filterMap identity
-                [ Maybe.map (notice "mnemo-notice-error") model.sessionNotice
-                , Maybe.map (notice "mnemo-notice") model.selectionNotice
+                [ Maybe.map (viewNotice model) model.sessionNotice
+                , Maybe.map (viewNotice model) model.selectionNotice
                 ]
         )
+
+
+{-| The session is not a failed read: the console answered, but the one-time
+session is gone. It still uses the banner so it can be dismissed and copied.
+-}
+sessionExpiredNotice : Notice
+sessionExpiredNotice =
+    { level = "error"
+    , route = "/api/session"
+    , title = "The session expired"
+    , detail = "Reopen the one-time URL the console printed to start a new one."
+    }
 
 
 viewSpaces : Model -> Html Msg

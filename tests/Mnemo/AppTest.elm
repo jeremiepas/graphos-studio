@@ -19,6 +19,16 @@ import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 
 
+detailOf : Maybe State.Notice -> String
+detailOf notice =
+    Maybe.map .detail notice |> Maybe.withDefault ""
+
+
+titleOf : Maybe State.Notice -> String
+titleOf notice =
+    Maybe.map .title notice |> Maybe.withDefault ""
+
+
 session : Session
 session =
     case D.decodeString Decode.sessionDecoder Fixtures.sessionJson of
@@ -115,7 +125,7 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal (Just session) updated.session
                         , \_ -> Expect.equal runs updated.runs
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "403") updated.selectionNotice)
+                        , \_ -> Expect.equal True (String.contains "403" (detailOf updated.selectionNotice))
                         ]
                         ()
             , test "a 401 keeps the last runs and says the session expired" <|
@@ -128,7 +138,7 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
                         , \_ -> Expect.equal True updated.sessionExpired
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "expired") updated.runsNotice)
+                        , \_ -> Expect.equal True (String.contains "expired" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a failed read keeps the last runs and names the route" <|
@@ -140,7 +150,7 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "/api/runs") updated.runsNotice)
+                        , \_ -> Expect.equal True (String.contains "/api/runs" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a malformed run keeps the others and names the one left out" <|
@@ -160,9 +170,8 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal 2 (List.length updated.runs)
                         , \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "1 run left out") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "1 run left out" (titleOf updated.runsNotice))
                         ]
                         ()
             , test "a first read that fails says none could be loaded" <|
@@ -175,9 +184,8 @@ suite =
                     in
                     Expect.all
                         [ \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "No run could be loaded.") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "No run could be loaded." (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a later read that fails keeps the last runs below" <|
@@ -189,9 +197,8 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
                         , \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "stay below") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "stay below" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "no session leaves no run list and says the session expired" <|
@@ -300,13 +307,84 @@ suite =
                 \_ ->
                     let
                         html =
-                            App.view { modelWithSession | runsNotice = Just "GET /api/runs is unreachable." }
+                            App.view
+                                { modelWithSession
+                                    | runsNotice =
+                                        Just
+                                            { level = "error"
+                                            , route = "/api/runs"
+                                            , title = "/api/runs is unreachable"
+                                            , detail = "GET /api/runs is unreachable."
+                                            }
+                                }
                                 |> Query.fromHtml
                     in
                     Expect.all
                         [ \_ -> html |> Query.has [ Selector.text "r1" ]
                         , \_ -> html |> Query.has [ Selector.attribute (A.attribute "title" "run|console|r1") ]
-                        , \_ -> html |> Query.has [ Selector.text "GET /api/runs is unreachable." ]
+                        , \_ -> html |> Query.has [ Selector.text "/api/runs is unreachable" ]
+                        ]
+                        ()
+            , test "a decode error is a banner with the route, the details and the runs below" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "Problem with the given value")))
+                                modelWithSession
+                                |> Tuple.first
+
+                        opened =
+                            App.update (State.ToggleNoticeDetails "/api/runs") updated
+                                |> Tuple.first
+
+                        html =
+                            App.view opened |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.class "banner", Selector.class "banner-error" ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "role" "alert") ]
+                        , \_ -> html |> Query.has [ Selector.text "/api/runs did not decode" ]
+                        , \_ -> html |> Query.has [ Selector.text "Problem with the given value" ]
+                        , \_ -> html |> Query.has [ Selector.text "r1" ]
+                        ]
+                        ()
+            , test "a dismissed banner stays hidden until the error text changes" <|
+                \_ ->
+                    let
+                        failed =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "boom")))
+                                modelWithSession
+                                |> Tuple.first
+
+                        dismissed =
+                            App.update
+                                (State.DismissNotice "/api/runs" (detailOf failed.runsNotice))
+                                failed
+                                |> Tuple.first
+
+                        sameAgain =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "boom")))
+                                dismissed
+                                |> Tuple.first
+
+                        different =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "another")) )
+                                dismissed
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            App.view sameAgain
+                                |> Query.fromHtml
+                                |> Query.hasNot [ Selector.class "banner-error" ]
+                        , \_ ->
+                            App.view different
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "/api/runs did not decode" ]
                         ]
                         ()
             , test "a filter shows only its status rows and keeps the label count" <|

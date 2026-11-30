@@ -12,7 +12,7 @@ import Mnemo.Decode as Decode exposing (Orchestrator, Run)
 import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
 import Mnemo.Orchestrator as Orchestrator
-import Mnemo.Parts exposing (notice, statusBadge)
+import Mnemo.Parts exposing (inlineNotice, statusBadge, viewNotice)
 import Mnemo.State exposing (Model, Msg(..))
 import Studio.DesignSystem.Components as UI
 import Time
@@ -69,7 +69,7 @@ viewNoteBody model =
                         }
                     ]
                 ]
-            , Maybe.map (notice "mnemo-notice") model.noteNotice
+            , Maybe.map (inlineNotice "mnemo-notice") model.noteNotice
                 |> Maybe.withDefault (text "")
             ]
 
@@ -79,7 +79,7 @@ viewRuns model =
     div [ A.class "mnemo-runs" ] <|
         viewNote model
             :: viewOrchestrator model
-            :: (Maybe.map (notice "mnemo-notice") model.runsNotice
+            :: (Maybe.map (viewNotice model) model.runsNotice
                     |> Maybe.withDefault (text "")
                )
             :: viewFilter model
@@ -200,7 +200,12 @@ viewOrchestratorBody model =
                         ]
 
                     Orchestrator.Stale stale ->
-                        notice "mnemo-notice" stale.notice
+                        viewNotice model
+                            { level = "warning"
+                            , route = "/api/orchestrator"
+                            , title = "/api/orchestrator could not be read"
+                            , detail = stale.notice
+                            }
                             :: (case stale.report of
                                     Nothing ->
                                         []

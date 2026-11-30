@@ -7,6 +7,7 @@ reaches a console or an orchestrator.
 -}
 
 import Expect
+import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
@@ -449,13 +450,16 @@ suite =
                                 |> Tuple.first
 
                         html =
-                            App.view updated |> Query.fromHtml
+                            App.update (State.ToggleNoticeDetails "/api/orchestrator") updated
+                                |> Tuple.first
+                                |> App.view
+                                |> Query.fromHtml
                     in
                     Expect.all
                         [ \_ -> html |> Query.has [ Selector.text "An orchestrator holds the space" ]
                         , \_ -> html |> Query.has [ Selector.text "Stale: last read 2026-11-26T22:25:08Z." ]
                         , \_ -> html |> Query.has [ Selector.text "HTTP 503 from /api/orchestrator." ]
-                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.text "Retry" ]
+                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.attribute (A.attribute "aria-label" "Retry") ]
                         ]
                         ()
             , test "a 401 shows the page's session-expired message" <|

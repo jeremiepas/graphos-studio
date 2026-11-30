@@ -12,7 +12,7 @@ import Json.Decode as D
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
 import Mnemo.Layout as Layout
-import Mnemo.Parts exposing (notice, statusBadge)
+import Mnemo.Parts exposing (statusBadge, viewNotice)
 import Mnemo.State exposing (Model, Msg(..))
 import Mnemo.Status as Status
 import Studio.DesignSystem.Components as UI
@@ -25,7 +25,7 @@ import Svg.Events as SE
 viewDetail : Model -> Html Msg
 viewDetail model =
     div [ A.class "mnemo-detail" ] <|
-        [ Maybe.map (notice "mnemo-notice") model.runDetailNotice
+        [ Maybe.map (viewNotice model) model.runDetailNotice
             |> Maybe.withDefault (text "")
         , case model.selectedRun of
             Nothing ->
@@ -39,8 +39,8 @@ viewDetail model =
 viewSelectedRun : Model -> Html Msg
 viewSelectedRun model =
     case model.graphNotice of
-        Just message ->
-            notice "mnemo-notice-error" message
+        Just notice ->
+            viewNotice model notice
 
         Nothing ->
             case model.graph of
@@ -279,8 +279,8 @@ viewLegend theme =
 viewStepRun : Model -> Html Msg
 viewStepRun model =
     case model.stepRunNotice of
-        Just message ->
-            notice "mnemo-notice-error" message
+        Just notice ->
+            viewNotice model notice
 
         Nothing ->
             case model.stepRun of

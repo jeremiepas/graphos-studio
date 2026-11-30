@@ -1,6 +1,7 @@
 module Mnemo.State exposing
     ( Model
     , Msg(..)
+    , Notice
     , init
     , initialModel
     , subscriptions
@@ -30,24 +31,39 @@ type alias Model =
     , note : Maybe String
     , tags : List String
     , noteNotice : Maybe String
-    , sessionNotice : Maybe String
+    , sessionNotice : Maybe Notice
     , sessionExpired : Bool
     , runs : List Run
-    , runsNotice : Maybe String
+    , runsNotice : Maybe Notice
     , runsLoading : Bool
     , runsLoaded : Bool
-    , selectionNotice : Maybe String
+    , selectionNotice : Maybe Notice
     , selectedRun : Maybe String
     , runDetail : Maybe RunDetail
-    , runDetailNotice : Maybe String
+    , runDetailNotice : Maybe Notice
     , graph : Maybe Graph
-    , graphNotice : Maybe String
+    , graphNotice : Maybe Notice
     , stepRun : Maybe StepRunDetail
     , stepRunKey : Maybe String
-    , stepRunNotice : Maybe String
+    , stepRunNotice : Maybe Notice
     , runFilter : String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
+    , noticeDetailsOpen : List String
+    , dismissed : List ( String, String )
+    }
+
+
+{-| A failed or partial read shown as a dismissible banner: the level picks the
+tone (info, warning or error), the title names the route and the failure kind,
+and the full error text is folded under the Details toggle. `(route, detail)`
+pairs live in `Model.dismissed`, so a banner only carries what to show.
+-}
+type alias Notice =
+    { level : String
+    , route : String
+    , title : String
+    , detail : String
     }
 
 
@@ -76,6 +92,8 @@ initialModel =
     , runFilter = "all"
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
+    , noticeDetailsOpen = []
+    , dismissed = []
     }
 
 
@@ -99,6 +117,9 @@ type Msg
     | CopyKey String
     | SelectFilter String
     | Retry
+    | CopyDetail String
+    | ToggleNoticeDetails String
+    | DismissNotice String String
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
 
@@ -132,7 +153,7 @@ update msg model =
             )
 
         GotSession (Err err) ->
-            ( { model | sessionNotice = Just (describeError "/api/session" err) }
+            ( { model | sessionNotice = Just (noticeFor "/api/session" err "") }
             , Cmd.none
             )
 
@@ -172,13 +193,13 @@ update msg model =
         GotSpace (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
-                , selectionNotice = Just "The session expired; the space did not change."
+                , selectionNotice = Nothing
               }
             , Cmd.none
             )
 
         GotSpace (Err err) ->
-            ( { model | selectionNotice = Just (describeError "/api/session/space" err) }
+            ( { model | selectionNotice = Just (noticeFor "/api/session/space" err "") }
             , Cmd.none
             )
 
@@ -246,7 +267,12 @@ update msg model =
                                 else
                                     "runs"
                         in
-                        Just (count ++ " " ++ noun ++ " left out: " ++ Maybe.withDefault "" runList.firstError)
+                        Just
+                            { level = "warning"
+                            , route = "/api/runs"
+                            , title = count ++ " " ++ noun ++ " left out by /api/runs"
+                            , detail = Maybe.withDefault "A run did not decode." runList.firstError
+                            }
 
                     else
                         Nothing
@@ -259,7 +285,7 @@ update msg model =
         GotRuns (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
-                , runsNotice = Just ("401 from /api/runs: the session expired; " ++ runsLeft model)
+                , runsNotice = Just (noticeFor "/api/runs" Api.Unauthorized (" " ++ runsLeft model))
                 , runsLoading = False
               }
             , Cmd.none
@@ -267,7 +293,7 @@ update msg model =
 
         GotRuns (Err err) ->
             ( { model
-                | runsNotice = Just (describeError "/api/runs" err ++ " " ++ runsLeft model)
+                | runsNotice = Just (noticeFor "/api/runs" err (" " ++ runsLeft model))
                 , runsLoading = False
               }
             , Cmd.none
@@ -383,13 +409,13 @@ update msg model =
         GotRun (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
-                , runDetailNotice = Just "401 from /api/runs/<run>: the session expired."
+                , runDetailNotice = Just (noticeFor "/api/runs/<run>" Api.Unauthorized "")
               }
             , Cmd.none
             )
 
         GotRun (Err err) ->
-            ( { model | runDetailNotice = Just (describeError "/api/runs/<run>" err) }
+            ( { model | runDetailNotice = Just (noticeFor "/api/runs/<run>" err "") }
             , Cmd.none
             )
 
@@ -402,7 +428,7 @@ update msg model =
             ( { model
                 | sessionExpired = True
                 , graph = Nothing
-                , graphNotice = Just "401 from /api/runs/<run>/graph: the session expired."
+                , graphNotice = Just (noticeFor "/api/runs/<run>/graph" Api.Unauthorized "")
               }
             , Cmd.none
             )
@@ -410,7 +436,7 @@ update msg model =
         GotGraph (Err err) ->
             ( { model
                 | graph = Nothing
-                , graphNotice = Just (describeError "/api/runs/<run>/graph" err)
+                , graphNotice = Just (noticeFor "/api/runs/<run>/graph" err "")
               }
             , Cmd.none
             )
@@ -428,13 +454,13 @@ update msg model =
         GotStepRun (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
-                , stepRunNotice = Just "401 from /api/step-runs/<step-run>: the session expired."
+                , stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" Api.Unauthorized "")
               }
             , Cmd.none
             )
 
         GotStepRun (Err err) ->
-            ( { model | stepRunNotice = Just (describeError "/api/step-runs/<step-run>" err) }
+            ( { model | stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" err "") }
             , Cmd.none
             )
 
@@ -500,6 +526,26 @@ update msg model =
             , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand)
             )
 
+        CopyDetail detail ->
+            ( model, Api.copyString detail )
+
+        ToggleNoticeDetails route ->
+            ( { model
+                | noticeDetailsOpen =
+                    if List.member route model.noticeDetailsOpen then
+                        List.filter ((/=) route) model.noticeDetailsOpen
+
+                    else
+                        route :: model.noticeDetailsOpen
+              }
+            , Cmd.none
+            )
+
+        DismissNotice route detail ->
+            ( { model | dismissed = ( route, detail ) :: model.dismissed }
+            , Cmd.none
+            )
+
 
 clearNotices : Model -> Model
 clearNotices model =
@@ -511,6 +557,38 @@ clearNotices model =
         , graphNotice = Nothing
         , stepRunNotice = Nothing
     }
+
+
+{-| The banner of a failed read: the title names the route and the kind of
+failure, and the detail is the full error text. The level decides the tone and
+the ARIA role (`alert` for an error, `status` otherwise).
+-}
+noticeFor : String -> Api.Error -> String -> Notice
+noticeFor route err suffix =
+    { level = "error"
+    , route = route
+    , title = noticeTitle route err
+    , detail = describeError route err ++ suffix
+    }
+
+
+noticeTitle : String -> Api.Error -> String
+noticeTitle route err =
+    case err of
+        Api.Unauthorized ->
+            route ++ " refused the session"
+
+        Api.NotFound ->
+            route ++ " was not found"
+
+        Api.BadStatus code ->
+            route ++ " answered HTTP " ++ String.fromInt code
+
+        Api.BadBody _ ->
+            route ++ " did not decode"
+
+        Api.Network ->
+            route ++ " is unreachable"
 
 
 describeError : String -> Api.Error -> String

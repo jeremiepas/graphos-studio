@@ -24,9 +24,9 @@
 
 ## 4. Notices
 
-- [ ] 4.1 Replace `App.notice` with `banner` (title, Details, copy, Retry, Dismiss, role). Verify:
+- [x] 4.1 Replace `App.notice` with `banner` (title, Details, copy, Retry, Dismiss, role). Verify:
   an `AppTest` case for *A decode error*.
-- [ ] 4.2 Keep the dismissed `(route, error)` pairs. Verify: an `AppTest` case for *Dismiss and fail
+- [x] 4.2 Keep the dismissed `(route, error)` pairs. Verify: an `AppTest` case for *Dismiss and fail
   again*.
 
 ## 5. Theme
