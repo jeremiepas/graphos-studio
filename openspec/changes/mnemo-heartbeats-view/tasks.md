@@ -76,7 +76,7 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 8. The open question is resolved
 
-- [ ] 8.1 Resolve the open question of `design.md`: the summary counts the number live of the number
+- [x] 8.1 Resolve the open question of `design.md`: the summary counts the number live of the number
   configured, the total counting every orchestrator the console lists, including the dead ones. Record
   the decision in `design.md` and make the scenario *Several spaces, several orchestrators* pass.
 

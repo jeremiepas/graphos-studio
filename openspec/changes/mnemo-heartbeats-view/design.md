@@ -171,7 +171,9 @@ is a revert of the merge: the page writes nothing the console does not record it
 
 ## Open Questions
 
-- Should the summary count a dead orchestrator in the total? The view shows the number live of the
-  number configured; the total counts every orchestrator the console lists, including the dead ones,
-  so a person sees how many of the configured orchestrators are moving. This is a summary, not a
-  requirement.
+None. **Resolved on 2026-11-30:** the summary counts the number live of the number configured, and
+the total counts every orchestrator the console lists, including the dead ones. A person therefore
+sees how many of the configured orchestrators are moving, and a dead orchestrator still counts in the
+denominator instead of disappearing from it. The scenario *Several spaces, several orchestrators* of
+`mnemo-heartbeats-view` verifies the one-of-two summary, and `tests/Mnemo/HeartbeatsTest.elm` tests a
+one-card list whose only orchestrator is dead as `0 live of 1`.
