@@ -286,24 +286,46 @@ archived() {
 }
 
 merge() {
-  local change="$1" tree branch pr merged version state
-  tree="$(require_tree "${change}")" || return $?
+  local change="$1" tree branch pr="" merged commit version main_version state
+  tree="$(tree_of "${change}")"
   branch="$(branch_of "${change}")"
-  pr="$(open_pr_of "${tree}" "${branch}")"
+  # A merge step that failed after the squash merge may have run its cleanup already: the worktree is then
+  # gone, and the merged pull request is looked up from the main checkout.
+  if [[ -d "${tree}" ]]; then
+    pr="$(open_pr_of "${tree}" "${branch}")"
+  fi
 
   if [[ -z "${pr}" ]]; then
-    # No open pull request: a person may have merged it by hand after the release commit was pushed. The
-    # release is then finished from what main holds; a merge without that commit is left to `studio-release`.
-    merged="$(cd "${tree}" && gh pr list --head "${branch}" --state merged --json number --jq '.[0].number // empty')"
+    # No open pull request: it was merged, by a person or by an earlier attempt of this step. The version is
+    # the one its own squash commit carries, not main's head, which later releases may have moved on.
+    merged="$(cd "${ROOT}" && gh pr list --head "${branch}" --state merged --json number,mergeCommit \
+      --jq '.[0] // empty | "\(.number) \(.mergeCommit.oid)"')"
     if [[ -z "${merged}" ]]; then
+      if [[ ! -d "${tree}" ]]; then
+        err "no worktree for ${change} at ${tree} and no merged pull request for ${branch}"
+        return 2
+      fi
       err "no open pull request for ${branch}"
       return 1
     fi
+    commit="${merged#* }"
+    merged="${merged%% *}"
     git -C "${ROOT}" fetch -q origin main --tags
-    version="$(git -C "${ROOT}" show origin/main:openspec-view/openspec-view.cabal | sed -n 's/^version:[[:space:]]*//p' | head -1)"
+    version="$(git -C "${ROOT}" show "${commit}:openspec-view/openspec-view.cabal" | sed -n 's/^version:[[:space:]]*//p' | head -1)"
     version="${version%.*}"
-    if [[ -z "${version}" ]] || git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
-      err "#${merged} was merged without its release commit (main is at v${version:-?}, already tagged); release it with the studio-release workflow"
+    if [[ -n "${version}" ]] && git -C "${ROOT}" merge-base --is-ancestor "${commit}" "v${version}" 2>/dev/null \
+      && (cd "${ROOT}" && gh release view "v${version}" >/dev/null 2>&1); then
+      # Already released: the tag holds the merge commit and the GitHub release exists. Nothing is redone.
+      echo "merge: #${merged} was already merged and released as v${version}" >&2
+      cleanup "${change}" >&2
+      printf '{"version":"%s","tag":"v%s"}\n' "${version}" "${version}"
+      return 0
+    fi
+    main_version="$(git -C "${ROOT}" show origin/main:openspec-view/openspec-view.cabal | sed -n 's/^version:[[:space:]]*//p' | head -1)"
+    main_version="${main_version%.*}"
+    if [[ -z "${version}" || "${version}" != "${main_version}" ]] \
+      || git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+      err "#${merged} was merged without its release commit (it carries v${version:-?}, main v${main_version:-?}); release it with the studio-release workflow"
       return 1
     fi
     echo "merge: #${merged} was already merged; finishing the release of v${version}" >&2
