@@ -10,6 +10,7 @@
 #   json_str TEXT                   TEXT escaped for a JSON string
 #   studio_ci TREE                  the local CI of .github/workflows/studio.yml, run in TREE
 #   checks_state TREE PR            none | pending | passed | failed, from the checks GitHub holds
+#   wait_checks TREE PR             the same, once pending checks ended and a fresh push had time to get its checks
 #   conventional_subjects TREE      every commit since origin/main has a conventional subject
 #   next_version                    the patch version after the latest `v*` tag
 #   release_main VERSION            tag origin/main `vVERSION` and create its GitHub release
@@ -51,6 +52,22 @@ checks_state() {
       elif any($c[]; ((.status // "COMPLETED") != "COMPLETED") or ((.state // "") == "PENDING")) then "pending"
       elif all($c[]; (.conclusion // .state // "") as $r | ["SUCCESS", "NEUTRAL", "SKIPPED"] | index($r)) then "passed"
       else "failed" end')
+}
+
+# The state of the checks of a pull request once there is something to read: pending checks are waited for, at
+# most MNEMO_CI_WAIT seconds (1800), and so is "none" for MNEMO_CI_GRACE seconds (90), because right after a push
+# GitHub holds no check for the new head yet. Asked every MNEMO_CI_POLL seconds (30). Prints the last state:
+# passed, failed, none (the repository runs no check on this pull request) or pending (still running at the limit).
+wait_checks() {
+  local tree="$1" pr="$2" state waited=0
+  local limit="${MNEMO_CI_WAIT:-1800}" grace="${MNEMO_CI_GRACE:-90}" step="${MNEMO_CI_POLL:-30}"
+  state="$(checks_state "${tree}" "${pr}")"
+  while { [[ "${state}" == "pending" ]] && ((waited < limit)); } || { [[ "${state}" == "none" ]] && ((waited < grace)); }; do
+    sleep "${step}"
+    waited=$((waited + step))
+    state="$(checks_state "${tree}" "${pr}")"
+  done
+  printf '%s\n' "${state}"
 }
 
 # Every commit of TREE since origin/main: no fixup, no squash, a conventional subject.

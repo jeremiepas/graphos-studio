@@ -25,7 +25,6 @@ readonly ROOT
 readonly STATE_DIR="$(git rev-parse --absolute-git-dir)/mnemo"
 readonly STATE="${STATE_DIR}/openspec-release.state"
 readonly WORKTREES="${MNEMO_WORKTREES:-${ROOT}-worktrees}"
-readonly CI_WAIT_SECONDS="${MNEMO_CI_WAIT:-1800}"
 
 SCRIPT_NAME="openspec-release"
 # shellcheck source=scripts/mnemo/lib.sh
@@ -242,17 +241,12 @@ review_gate() {
 }
 
 gate() {
-  local change="$1" tree pr state waited=0
+  local change="$1" tree pr state
   tree="$(require_tree "${change}")" || return $?
   pr="$(cd "${tree}" && gh pr view "$(branch_of "${change}")" --json number --jq .number)"
   check "${change}" >/dev/null
   review_gate "${change}" >/dev/null
-  state="$(checks_state "${tree}" "${pr}")"
-  while [[ "${state}" == "pending" ]] && ((waited < CI_WAIT_SECONDS)); do
-    sleep 30
-    waited=$((waited + 30))
-    state="$(checks_state "${tree}" "${pr}")"
-  done
+  state="$(wait_checks "${tree}" "${pr}")"
   case "${state}" in
     passed) ;;
     none) echo "gate: GitHub holds no check; the local suite stands for CI" ;;
@@ -292,10 +286,33 @@ archived() {
 }
 
 merge() {
-  local change="$1" tree branch pr version
+  local change="$1" tree branch pr merged version state
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
   pr="$(open_pr_of "${tree}" "${branch}")"
+
+  if [[ -z "${pr}" ]]; then
+    # No open pull request: a person may have merged it by hand after the release commit was pushed. The
+    # release is then finished from what main holds; a merge without that commit is left to `studio-release`.
+    merged="$(cd "${tree}" && gh pr list --head "${branch}" --state merged --json number --jq '.[0].number // empty')"
+    if [[ -z "${merged}" ]]; then
+      err "no open pull request for ${branch}"
+      return 1
+    fi
+    git -C "${ROOT}" fetch -q origin main --tags
+    version="$(git -C "${ROOT}" show origin/main:openspec-view/openspec-view.cabal | sed -n 's/^version:[[:space:]]*//p' | head -1)"
+    version="${version%.*}"
+    if [[ -z "${version}" ]] || git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
+      err "#${merged} was merged without its release commit (main is at v${version:-?}, already tagged); release it with the studio-release workflow"
+      return 1
+    fi
+    echo "merge: #${merged} was already merged; finishing the release of v${version}" >&2
+    release_main "${version}"
+    cleanup "${change}" >&2
+    printf '{"version":"%s","tag":"v%s"}\n' "${version}" "${version}"
+    return 0
+  fi
+
   (cd "${tree}" && gh pr ready "${pr}") >&2
   version="$(next_version)" || return $?
 
@@ -306,7 +323,14 @@ merge() {
     git -C "${tree}" push -q origin "${branch}"
   fi
 
-  (cd "${tree}" && gh pr checks "${pr}" --watch --fail-fast) >&2
+  # The release commit was just pushed: `gh pr checks --watch` fails with "no checks reported" until GitHub
+  # has registered the checks of the new head, so the state is polled, with a grace for that moment.
+  state="$(wait_checks "${tree}" "${pr}")"
+  case "${state}" in
+    passed) ;;
+    none) echo "merge: GitHub holds no check for #${pr}; the gate's local suite stands for CI" >&2 ;;
+    *) err "the checks of GitHub are ${state} on #${pr}; nothing was merged"; return 1 ;;
+  esac
   (cd "${tree}" && gh pr merge "${pr}" --squash) >&2
   release_main "${version}"
 
