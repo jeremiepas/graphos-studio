@@ -134,6 +134,7 @@ model answer now =
     in
     { base
         | session = Just session
+        , origin = "http://localhost:8080"
         , now = now
         , heartbeats = loadedAnswer answer now
     }
@@ -231,6 +232,13 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal (Just listAnswer) (Heartbeats.data stale.state)
                         , \_ -> Expect.equal (Just "1 live of 2") (Heartbeats.summary stale.state)
+                        , \_ ->
+                            case stale.state of
+                                Heartbeats.Stale value ->
+                                    Expect.equal atHeartbeat value.readAt
+
+                                _ ->
+                                    Expect.fail "a failed poll did not mark the state stale"
                         ]
                         ()
             , test "a console that does not serve the route has no state" <|
@@ -555,7 +563,7 @@ suite =
                     let
                         stale =
                             Heartbeats.fail threeMinutesLater "GET /api/orchestrators is unreachable. The last state stays."
-                                (loadedAnswer listAnswer threeMinutesLater)
+                                (loadedAnswer listAnswer atHeartbeat)
 
                         base =
                             model listAnswer threeMinutesLater
@@ -565,6 +573,7 @@ suite =
                         |> Query.has
                             [ Selector.text "console"
                             , Selector.text "GET /api/orchestrators is unreachable. The last state stays."
+                            , Selector.text "Stale: last read 2026-11-26T22:25:08Z."
                             , Selector.text "Retry"
                             ]
             , test "a dead orchestrator is offered Start, the live one Stop and Beat now" <|
@@ -575,6 +584,14 @@ suite =
                             [ Selector.text "Start"
                             , Selector.text "Stop"
                             , Selector.text "Beat now"
+                            ]
+            , test "the view shows the console's origin beside the writes" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.id "heartbeats-origin"
+                            , Selector.text "Writes go to the console at http://localhost:8080"
                             ]
             , test "a control the console does not list is not shown" <|
                 \_ ->
@@ -672,7 +689,13 @@ suite =
                         ()
             ]
         , describe "update"
-            [ test "a successful answer loads the cards and the summary" <|
+            [ test "the entry takes the page's origin as a flag" <|
+                \_ ->
+                    App.init "http://localhost:8080"
+                        |> Tuple.first
+                        |> .origin
+                        |> Expect.equal "http://localhost:8080"
+            , test "a successful answer loads the cards and the summary" <|
                 \_ ->
                     let
                         updated =

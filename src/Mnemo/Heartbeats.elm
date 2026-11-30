@@ -308,10 +308,34 @@ fail readAt notice model =
         | state =
             Stale
                 { data = data model.state
-                , readAt = readAt
+                , readAt = staleReadAt model.state readAt
                 , notice = notice
                 }
     }
+
+
+{-| A failed poll keeps the time its data was read. Only a state with no data
+yet, a first read that failed, uses the time of this failed read.
+-}
+staleReadAt : State -> Time.Posix -> Time.Posix
+staleReadAt state fallback =
+    case state of
+        Loaded loaded ->
+            loaded.readAt
+
+        Stale stale ->
+            case stale.data of
+                Just _ ->
+                    stale.readAt
+
+                Nothing ->
+                    fallback
+
+        Loading ->
+            fallback
+
+        NotServed ->
+            fallback
 
 
 notServed : Model -> Model

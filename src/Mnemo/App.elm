@@ -41,6 +41,7 @@ import Time
 
 type alias Model =
     { theme : Theme
+    , origin : String
     , session : Maybe Session
     , note : Maybe String
     , tags : List String
@@ -71,6 +72,7 @@ type alias Model =
 initialModel : Model
 initialModel =
     { theme = Light
+    , origin = ""
     , session = Nothing
     , note = Nothing
     , noteNotice = Nothing
@@ -132,9 +134,9 @@ type Msg
 -- INIT / UPDATE
 
 
-init : () -> ( Model, Cmd Msg )
-init _ =
-    ( initialModel, Api.getSession GotSession )
+init : String -> ( Model, Cmd Msg )
+init origin =
+    ( { initialModel | origin = origin }, Api.getSession GotSession )
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -1045,8 +1047,8 @@ viewHeartbeatsBody model =
             ]
 
         Heartbeats.Stale stale ->
-            notice "mnemo-notice" stale.notice
-                :: (case stale.data of
+            (notice "mnemo-notice" stale.notice :: staleLine (Just stale.readAt))
+                ++ (case stale.data of
                         Nothing ->
                             []
 
@@ -1072,7 +1074,21 @@ viewByField model =
                 , onInput = SetBy
                 }
             )
+        , viewOrigin model
         ]
+
+
+{-| The origin the writes go to: the console that serves this page. It is
+passed to the entry as a flag, so the view never asks for an origin and cannot
+write anywhere else. -}
+viewOrigin : Model -> Html Msg
+viewOrigin model =
+    if String.isEmpty model.origin then
+        text ""
+
+    else
+        div [ A.class "mnemo-run-meta", A.id "heartbeats-origin" ]
+            [ text ("Writes go to the console at " ++ model.origin) ]
 
 
 viewOrchestratorCards : Model -> Decode.Orchestrators -> List (Html Msg)

@@ -97,7 +97,7 @@ by this task.
 
 ## 2. The decoders
 
-**Tested on 2026-11-30 with `elm-test` (250 tests at the end of the change, all
+**Tested on 2026-11-30 with `elm-test` (252 tests at the end of the change, all
 passing).** Every
 provisional fixture decodes: the live-and-dead list, the empty list, the three
 `200` answers (start, stop, beat) and the four refusals (`401`, `403`, `409`,
@@ -108,7 +108,7 @@ decoded in three groups of fields with `Json.Decode.map3`/`map4`/`map6`/`map8`, 
 
 ## 3-8. The view, the table, the writes, the failure, the design system
 
-**Measured on 2026-11-30 with `elm-test` (250 tests, all passing) and
+**Measured on 2026-11-30 with `elm-test` (252 tests, all passing) and
 `elm-review` (no errors).** `tests/Mnemo/HeartbeatsTest.elm` drives the states
 from the provisional fixtures; `tests/Mnemo/AppTest.elm` covers the page-wide
 failure rules.
@@ -119,8 +119,9 @@ failure rules.
   The age is `3 minutes old` and then `1 hour old` without the card leaving
   `Live`. An unchanged `digest` leaves the model untouched. A `404` says the
   console does not serve the orchestrators and shows no card and no summary; a
-  failed poll keeps the last list as stale with a retry; an empty list says no
-  orchestrator is configured and the header says `0 live of 0`.
+  failed poll keeps the last list as stale with the time it was read and a
+  retry; an empty list says no orchestrator is configured and the header says
+  `0 live of 0`.
 - **The held-run table (4).** Both held rows are listed across two spaces with
   run, workflow, space, pid, host, since and what; no held process means no row;
   a row selects its run (`SelectHeldRun`); a row on another space changes the
@@ -132,7 +133,10 @@ failure rules.
   shows a failure with no answer and offers the control again, and a `401`
   shows the session expired with the last card behind it. Start is offered only
   for a not-live card the console lists, Stop and Beat now only for a live card.
-  A control the console does not list is not shown.
+  A control the console does not list is not shown. The view shows the
+  console's origin (`window.location.origin`, passed to the entry as a flag)
+  beside the `by` field, and a test asserts it; the page sends no credential
+  and never asks for an origin.
 - **The API fails (6).** `Api.writes` lists every non-GET request the page can
   send, and the page test compares it to the four documented writes. A `403`
   and a `409` keep the last state and show the decision. A first read of the

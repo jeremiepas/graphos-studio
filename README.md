@@ -188,9 +188,10 @@ an age and never changes the state.
 
 A table lists every run process an orchestrator holds now: run, workflow,
 space, pid, host, since and what. Each row selects its run in the runs view of
-its space. A failed poll keeps the last cards and table, marked stale with a
-retry; a console that does not serve the route (`404`) says this console does
-not serve the orchestrators and shows no state, heartbeat or summary.
+its space. A failed poll keeps the last cards and table, marked stale with the
+time it was read and a retry; a console that does not serve the route (`404`)
+says this console does not serve the orchestrators and shows no state, heartbeat
+or summary.
 
 Each card offers **Start** for a not-live orchestrator, and **Stop** and
 **Beat now** for a live one, only when the console lists that control. A write
