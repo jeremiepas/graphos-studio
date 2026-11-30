@@ -27,13 +27,9 @@ readonly STATE="${STATE_DIR}/openspec-release.state"
 readonly WORKTREES="${MNEMO_WORKTREES:-${ROOT}-worktrees}"
 readonly CI_WAIT_SECONDS="${MNEMO_CI_WAIT:-1800}"
 
-err() {
-  echo "openspec-release: $*" >&2
-}
-
-json_str() {
-  printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
-}
+SCRIPT_NAME="openspec-release"
+# shellcheck source=scripts/mnemo/lib.sh
+source "${ROOT}/scripts/mnemo/lib.sh"
 
 tree_of() {
   printf '%s/%s' "${WORKTREES}" "$1"
@@ -186,29 +182,8 @@ draft_pr() {
 # ---------------------------------------------------------------------------------------------------------------
 # the local CI of .github/workflows/studio.yml
 
-studio_ci() {
-  local tree="$1" violations
-  (
-    cd "${tree}"
-    if ! command -v elm >/dev/null || ! command -v elm-test >/dev/null || ! command -v elm-review >/dev/null; then
-      echo "openspec-release: elm is not on PATH; start the mnemo run inside 'devenv shell'" >&2
-      exit 2
-    fi
-    elm make src/Main.elm --optimize --output=public/studio.js
-    elm-test
-    elm-review
-    .scripts/fixture-drift-check.sh
-    violations="$(grep -rnE '#[0-9a-fA-F]{6}' src/ --include='*.elm' | grep -v 'DesignSystem/Tokens.elm' || true)"
-    if [[ -n "${violations}" ]]; then
-      echo "${violations}" >&2
-      echo "openspec-release: color literals outside Studio.DesignSystem.Tokens" >&2
-      exit 1
-    fi
-  )
-}
-
 check() {
-  local change="$1" tree branch head remote subject bad=0
+  local change="$1" tree branch head remote
   tree="$(require_tree "${change}")" || return $?
   branch="$(branch_of "${change}")"
 
@@ -227,19 +202,7 @@ check() {
     return 1
   fi
 
-  while IFS= read -r subject; do
-    [[ -z "${subject}" ]] && continue
-    if [[ "${subject}" =~ ^(fixup|squash)! ]]; then
-      err "fixup/squash commit found: ${subject}"
-      bad=1
-      continue
-    fi
-    if ! [[ "${subject}" =~ ^(feat|fix|refactor|test|docs|chore|build|ci|perf|style|openspec|release)(\(.+\))?:\ .+ ]]; then
-      err "the commit is not atomic or not conventional: ${subject}"
-      bad=1
-    fi
-  done < <(git -C "${tree}" log --format='%s' "origin/main..HEAD")
-  ((bad == 0)) || return 1
+  conventional_subjects "${tree}" || return 1
 
   (cd "${tree}" && openspec validate "${change}" --strict)
   studio_ci "${tree}"
@@ -248,16 +211,6 @@ check() {
 
 # ---------------------------------------------------------------------------------------------------------------
 # review and the GitHub checks
-
-checks_state() {
-  local tree="$1" pr="$2"
-  (cd "${tree}" && gh pr view "${pr}" --json statusCheckRollup --jq '
-    .statusCheckRollup as $c
-    | if ($c | length) == 0 then "none"
-      elif any($c[]; ((.status // "COMPLETED") != "COMPLETED") or ((.state // "") == "PENDING")) then "pending"
-      elif all($c[]; (.conclusion // .state // "") as $r | ["SUCCESS", "NEUTRAL", "SKIPPED"] | index($r)) then "passed"
-      else "failed" end')
-}
 
 latest_status() {
   local tree="$1" pr="$2"
@@ -338,23 +291,6 @@ archived() {
   echo "archived: ${change}"
 }
 
-next_version() {
-  local latest base
-  latest="$(git -C "${ROOT}" tag --list 'v*' --sort=-v:refname | head -1)"
-  if [[ -z "${latest}" ]]; then
-    base="$(sed -n 's/^version:[[:space:]]*//p' "${ROOT}/openspec-view/openspec-view.cabal" | head -1)"
-    if [[ -z "${base}" ]]; then
-      err "openspec-view.cabal carries no version line"
-      return 1
-    fi
-    printf '%s\n' "${base%.*}"
-    return 0
-  fi
-  local major minor patch
-  IFS=. read -r major minor patch <<<"${latest#v}"
-  printf '%s.%s.%s\n' "${major}" "${minor}" "$((patch + 1))"
-}
-
 merge() {
   local change="$1" tree branch pr version
   tree="$(require_tree "${change}")" || return $?
@@ -372,14 +308,7 @@ merge() {
 
   (cd "${tree}" && gh pr checks "${pr}" --watch --fail-fast) >&2
   (cd "${tree}" && gh pr merge "${pr}" --squash) >&2
-  git -C "${ROOT}" fetch -q origin main --tags
-  if ! git -C "${ROOT}" rev-parse -q --verify "refs/tags/v${version}" >/dev/null; then
-    git -C "${ROOT}" tag -a "v${version}" -m "Release v${version}" origin/main
-    git -C "${ROOT}" push -q origin "v${version}"
-  fi
-  if ! (cd "${ROOT}" && gh release view "v${version}" >/dev/null 2>&1); then
-    (cd "${ROOT}" && gh release create "v${version}" --title "v${version}" --generate-notes --verify-tag) >&2
-  fi
+  release_main "${version}"
 
   # Everything above is progress on stderr: the standard output of `merge` is
   # the one JSON object the step parses.
