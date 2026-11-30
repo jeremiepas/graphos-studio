@@ -97,7 +97,8 @@ by this task.
 
 ## 2. The decoders
 
-**Tested on 2026-11-30 with `elm-test` (198 tests, all passing).** Every
+**Tested on 2026-11-30 with `elm-test` (250 tests at the end of the change, all
+passing).** Every
 provisional fixture decodes: the live-and-dead list, the empty list, the three
 `200` answers (start, stop, beat) and the four refusals (`401`, `403`, `409`,
 `422`). A renamed `live` field of a card, and a renamed `recorded` field of a
@@ -107,11 +108,50 @@ decoded in three groups of fields with `Json.Decode.map3`/`map4`/`map6`/`map8`, 
 
 ## 3-8. The view, the table, the writes, the failure, the design system
 
-Each requirement is met by a test in `tests/Mnemo/` and shown green there.
+**Measured on 2026-11-30 with `elm-test` (250 tests, all passing) and
+`elm-review` (no errors).** `tests/Mnemo/HeartbeatsTest.elm` drives the states
+from the provisional fixtures; `tests/Mnemo/AppTest.elm` covers the page-wide
+failure rules.
+
+- **The orchestrator list (3).** The summary is `1 live of 2`, `0 live of 0`,
+  and `0 live of 1` when the only orchestrator is dead. Live, dead and
+  never-started cards have a text (`Live`, `Not live (dead)`, `Never started`).
+  The age is `3 minutes old` and then `1 hour old` without the card leaving
+  `Live`. An unchanged `digest` leaves the model untouched. A `404` says the
+  console does not serve the orchestrators and shows no card and no summary; a
+  failed poll keeps the last list as stale with a retry; an empty list says no
+  orchestrator is configured and the header says `0 live of 0`.
+- **The held-run table (4).** Both held rows are listed across two spaces with
+  run, workflow, space, pid, host, since and what; no held process means no row;
+  a row selects its run (`SelectHeldRun`); a row on another space changes the
+  console space and then selects the run.
+- **The writes (5).** `Api.orchestratorWrite` is tested as a value:
+  `POST /api/orchestrators/console/start`, `X-CSRF-Token` and `by`, plus the
+  stop and beat routes. The control waits, is sending after one click, is not
+  sent twice, records a `200` card, shows a refusal without changing the card,
+  shows a failure with no answer and offers the control again, and a `401`
+  shows the session expired with the last card behind it. Start is offered only
+  for a not-live card the console lists, Stop and Beat now only for a live card.
+  A control the console does not list is not shown.
+- **The API fails (6).** `Api.writes` lists every non-GET request the page can
+  send, and the page test compares it to the four documented writes. A `403`
+  and a `409` keep the last state and show the decision. A first read of the
+  orchestrators that fails claims no earlier state; the existing `/api/runs`
+  first-read test still passes.
+- **The design system (7).** The view uses `Studio.DesignSystem.Components`
+  (`panel`, `badge`, `btn`, `field`, `textInput`, `emptyState`) and the token
+  stylesheet. The card, the held row and the controls have `tabindex`, a role
+  and a label; a simulated click on Start sends `StartOrchestrator`. The token
+  lint finds no hex colour in `src/Mnemo`:
+  `grep -rnE '#[0-9a-fA-F]{6}' src/Mnemo --include='*.elm'` printed nothing.
+- **The summary question (8).** The design decision is recorded in
+  `design.md`; the one-of-two and zero-of-one tests are above.
 
 ## 9. The live check
 
-**Blocked.** Group 9 moves the provisional fixtures to the emitted ones and
-drives the view by keyboard against a console that serves several spaces. It
-waits for `console-orchestrators` in `poc-graphos` and the Mnemo pin of the dev
-stack, both absent on 2026-11-30.
+**Blocked on 2026-11-30.** `console-orchestrators` is not applied in
+`poc-graphos`, and the Mnemo pin of the dev stack has not moved (section 1.1).
+Group 9 replaces the provisional fixtures with the emitted ones and drives the
+view by keyboard against a console that serves several spaces. It runs when the
+companion change is merged and the pin moves; nothing here can tick it early
+without inventing the emitted shapes.
