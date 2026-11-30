@@ -912,6 +912,89 @@ suite =
                     App.view proposalModel
                         |> Query.fromHtml
                         |> Query.has [ Selector.attribute (A.attribute "value" "plan-a-change") ]
+            , test "the name field stays usable when the console does not list workflows" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | notServed = True, workflows = [] }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "Your name" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.text
+                                        "This console does not list startable workflows (GET /api/workflows)."
+                                    ]
+                        ]
+                        ()
+            , test "a launch that fails shows the stored run, still queued" <|
+                \_ ->
+                    case D.decodeString Decode.refusalDecoder Fixtures.startLaunchFailedJson of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok refusal ->
+                            let
+                                proposal =
+                                    proposalModel.proposal
+                            in
+                            App.view
+                                { proposalModel
+                                    | proposal =
+                                        { proposal | start = NewProposal.Refused { refusal | status = 503 } }
+                                }
+                                |> Query.fromHtml
+                                |> Query.has
+                                    [ Selector.text
+                                        "The run run|poc|r1 is stored and still queued; the console could not launch it."
+                                    ]
+            , test "editing the prompt keeps a parameter the person typed" <|
+                \_ ->
+                    let
+                        entry =
+                            { workflow = "w-extra"
+                            , description = Nothing
+                            , params = [ "change", "topic", "colour" ]
+                            , available = True
+                            , reason = Nothing
+                            }
+
+                        proposal =
+                            let
+                                base =
+                                    NewProposal.initial
+                            in
+                            { base
+                                | workflows = workflowEntries ++ [ entry ]
+                                , loaded = True
+                                , chosen = Just "w-extra"
+                                , prompt = "a plan"
+                                , params =
+                                    NewProposal.fieldsFor { params = entry.params, prompt = "a plan" }
+                                        |> Dict.insert "colour" "red"
+                                , by = "ana"
+                            }
+
+                        updated =
+                            App.update (App.SetPrompt "another plan")
+                                { proposalModel | proposal = proposal }
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just "red") (Dict.get "colour" updated.proposal.params)
+                        , \_ -> Expect.equal (Just "another-plan") (Dict.get "change" updated.proposal.params)
+                        , \_ -> Expect.equal (Just "another plan") (Dict.get "topic" updated.proposal.params)
+                        ]
+                        ()
             , test "the start is a labelled control, reachable by keyboard" <|
                 \_ ->
                     App.view proposalModel

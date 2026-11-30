@@ -931,7 +931,18 @@ updatePrompt value proposal =
         , params =
             case chosenEntryFor proposal.chosen proposal.workflows of
                 Just entry ->
-                    NewProposal.fieldsFor { params = entry.params, prompt = value }
+                    let
+                        derived =
+                            NewProposal.fieldsFor { params = entry.params, prompt = value }
+
+                        refill name filled params =
+                            if name == "change" || name == "idea" || name == "topic" then
+                                Dict.insert name filled params
+
+                            else
+                                params
+                    in
+                    Dict.foldl refill proposal.params derived
 
                 Nothing ->
                     proposal.params
@@ -1199,32 +1210,49 @@ viewNewProposalBody model =
             if model.sessionExpired then
                 [ text "" ]
 
-            else if model.proposal.notServed then
-                [ div [ A.class "muted" ]
-                    [ text "This console does not list startable workflows (GET /api/workflows)." ]
-                ]
-
             else
-                let
-                    proposal =
-                        model.proposal
-                in
-                (case proposal.notice of
-                    Nothing ->
-                        []
-
-                    Just message ->
-                        [ noticeText "mnemo-notice" message ]
-                )
-                    ++ (if not proposal.loaded then
-                            [ UI.emptyState "Loading the startable workflows…" ]
-
-                        else if List.isEmpty proposal.workflows then
-                            [ UI.emptyState "No workflow can be started from here." ]
+                viewNameField model.proposal
+                    :: (if model.proposal.notServed then
+                            [ div [ A.class "muted" ]
+                                [ text "This console does not list startable workflows (GET /api/workflows)." ]
+                            ]
 
                         else
-                            viewProposalForm proposal
+                            let
+                                proposal =
+                                    model.proposal
+                            in
+                            (case proposal.notice of
+                                Nothing ->
+                                    []
+
+                                Just message ->
+                                    [ noticeText "mnemo-notice" message ]
+                            )
+                                ++ (if not proposal.loaded then
+                                        [ UI.emptyState "Loading the startable workflows…" ]
+
+                                    else if List.isEmpty proposal.workflows then
+                                        [ UI.emptyState "No workflow can be started from here." ]
+
+                                    else
+                                        viewProposalForm proposal
+                                   )
                        )
+
+
+{-| The person's name is typed once, in the panel, for every start, answer and
+approval (design decision 9). It stays visible when the console does not list
+startable workflows, so a gate of a run can still be answered from the thread.
+-}
+viewNameField : NewProposal.State -> Html Msg
+viewNameField proposal =
+    UI.field "Your name" (UI.textInput
+        { value = proposal.by
+        , placeholder = "ana"
+        , onInput = SetBy
+        }
+    )
 
 
 viewProposalForm : NewProposal.State -> List (Html Msg)
@@ -1244,13 +1272,7 @@ viewProposalForm proposal =
 
                 Just entry ->
                     List.map (viewParamField proposal) entry.params
-                        ++ [ UI.field "Your name" (UI.textInput
-                                { value = proposal.by
-                                , placeholder = "ana"
-                                , onInput = SetBy
-                                }
-                           )
-                           , div [ A.class "mnemo-proposal-actions" ]
+                        ++ [ div [ A.class "mnemo-proposal-actions" ]
                                 [ UI.btnPrimary
                                     { label = "Start the run"
                                     , enabled = NewProposal.startReady proposal
@@ -1333,7 +1355,7 @@ viewStartAnswer start =
             ]
 
         NewProposal.Refused refusal ->
-            [ noticeText "mnemo-notice-error"
+            noticeText "mnemo-notice-error"
                 ("The console refused the start (HTTP "
                     ++ String.fromInt refusal.status
                     ++ "): "
@@ -1344,7 +1366,20 @@ viewStartAnswer start =
                             refusal.message
                        )
                 )
-            ]
+                :: (case refusal.run of
+                        Nothing ->
+                            []
+
+                        Just stored ->
+                            [ div [ A.class "mnemo-notice" ]
+                                [ text
+                                    ("The run "
+                                        ++ stored.key
+                                        ++ " is stored and still queued; the console could not launch it."
+                                    )
+                                ]
+                            ]
+                   )
 
         NewProposal.Failed message ->
             [ noticeText "mnemo-notice-error" ("The start did not reach the console: " ++ message) ]

@@ -217,8 +217,9 @@ The page never cancels, resumes or retries a run, never edits a file or a step
 output, and writes nothing except the space selection, the note, the start and
 the answer or approval. Until `console-start-run` is applied in `poc-graphos`
 the panel hides the workflow picker and says the console does not list startable
-workflows yet. The copied `console-api` fixtures, their provenance and the live
-checks are in `openspec/changes/mnemo-new-proposal/verification.md`.
+workflows yet; the name field stays, so a gate of an existing run is still
+answered from the thread. The copied `console-api` fixtures, their provenance
+and the live checks are in `openspec/changes/mnemo-new-proposal/verification.md`.
 
 ### Reruns
 
@@ -243,7 +244,7 @@ until it can reach them.**
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
 | `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
-| `tests/` | 254 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/` | 257 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |
