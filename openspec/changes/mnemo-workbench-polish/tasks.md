@@ -17,9 +17,9 @@
 
 - [x] 3.1 Add `Format.shortRunId`, `Format.relative` and `Format.duration`, with tests for the
   scenarios *A finished run* and *Short id*. Verify: `FormatTest` passes.
-- [ ] 3.2 Render the compact row (short id, relative start with tooltip, duration, copy key).
+- [x] 3.2 Render the compact row (short id, relative start with tooltip, duration, copy key).
   Verify: an `AppTest` case on the `runs.json` fixture.
-- [ ] 3.3 Add the status filter with counts and the workflow header totals. Verify: `AppTest`
+- [x] 3.3 Add the status filter with counts and the workflow header totals. Verify: `AppTest`
   cases for *Filter on failed* and *Workflow totals without reported tokens*.
 
 ## 4. Notices

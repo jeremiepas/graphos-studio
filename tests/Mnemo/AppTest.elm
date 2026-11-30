@@ -44,6 +44,29 @@ runs =
             (Decode.decodeRuns values).runs
 
 
+runsNoTokens : List Run
+runsNoTokens =
+    case D.decodeString Decode.runsDecoder Fixtures.runsNoTokensJson of
+        Err _ ->
+            []
+
+        Ok values ->
+            (Decode.decodeRuns values).runs
+
+
+makeRun : String -> String -> Maybe Decode.Tokens -> Run
+makeRun key status maybeTokens =
+    { key = key
+    , workflow = "workflow"
+    , status = status
+    , started = "2026-11-26T09:00:00Z"
+    , ended = Nothing
+    , stepRuns = 0
+    , waiting = 0
+    , tokens = maybeTokens
+    }
+
+
 initialModel : App.Model
 initialModel =
     App.initialModel
@@ -281,8 +304,54 @@ suite =
                                 |> Query.fromHtml
                     in
                     Expect.all
-                        [ \_ -> html |> Query.has [ Selector.text "run|console|r1" ]
+                        [ \_ -> html |> Query.has [ Selector.text "r1" ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "title" "run|console|r1") ]
                         , \_ -> html |> Query.has [ Selector.text "GET /api/runs is unreachable." ]
+                        ]
+                        ()
+            , test "a filter shows only its status rows and keeps the label count" <|
+                \_ ->
+                    let
+                        failed =
+                            [ makeRun "run|console|f1" "failed" Nothing
+                            , makeRun "run|console|f2" "failed" Nothing
+                            ]
+
+                        passed =
+                            List.map (\key -> makeRun key "passed" Nothing)
+                                [ "run|console|p1", "run|console|p2", "run|console|p3", "run|console|p4", "run|console|p5" ]
+
+                        model =
+                            { modelWithSession
+                                | runs = passed ++ failed
+                                , runFilter = "failed"
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "failed (2)" ]
+                        , \_ -> html |> Query.has [ Selector.text "f1" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-run" ]
+                                |> Query.count (\count -> Expect.equal 2 count)
+                        ]
+                        ()
+            , test "a workflow with no reported tokens shows the count and a dash" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession | runs = runsNoTokens }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "2 runs" ]
+                        , \_ -> html |> Query.has [ Selector.text "card —" ]
+                        , \_ -> html |> Query.has [ Selector.text "prompt —" ]
                         ]
                         ()
             , test "the session-expired message is shown" <|
