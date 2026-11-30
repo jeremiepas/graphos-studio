@@ -24,6 +24,7 @@ import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
 import Mnemo.Layout as Layout
 import Mnemo.Orchestrator as Orchestrator
+import Mnemo.Proposal as Proposal
 import Mnemo.Status as Status
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
@@ -61,6 +62,7 @@ type alias Model =
     , stepRunNotice : Maybe String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
+    , proposal : Proposal.State
     }
 
 
@@ -88,6 +90,7 @@ initialModel =
     , stepRunNotice = Nothing
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
+    , proposal = Proposal.Loading
     }
 
 
@@ -102,6 +105,7 @@ type Msg
     | GotRuns (Result Api.Error Api.RunList)
     | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
     | FetchOrchestrator Time.Posix
+    | GotProposal Time.Posix (Result Api.Error Decode.Proposal)
     | Poll Time.Posix
     | SelectRun String
     | GotRun (Result Api.Error RunDetail)
@@ -175,6 +179,7 @@ update msg model =
                 , stepRunKey = Nothing
                 , stepRunNotice = Nothing
                 , orchestrator = Orchestrator.Loading
+                , proposal = Proposal.Loading
               }
             , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
             )
@@ -329,6 +334,35 @@ update msg model =
             , Cmd.none
             )
 
+        GotProposal readAt (Ok proposal) ->
+            ( { model
+                | proposal = Proposal.Loaded { proposal = proposal, readAt = readAt }
+              }
+            , Cmd.none
+            )
+
+        GotProposal _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotProposal _ (Err Api.NotFound) ->
+            ( { model | proposal = Proposal.NotFound }
+            , Cmd.none
+            )
+
+        GotProposal readAt (Err err) ->
+            ( { model
+                | proposal =
+                    Proposal.Error
+                        { message = describeError "/api/runs/<run>/proposal" err
+                        , readAt = readAt
+                        , last = Proposal.last model.proposal
+                        }
+              }
+            , Cmd.none
+            )
+
         Poll posix ->
             case model.session of
                 Nothing ->
@@ -341,7 +375,14 @@ update msg model =
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: (case model.selectedRun of
                                     Just key ->
-                                        [ Api.getRun key GotRun ]
+                                        (Api.getRun key GotRun)
+                                            :: (case Proposal.active model.proposal of
+                                                    True ->
+                                                        [ Api.getProposal key (GotProposal posix) ]
+
+                                                    False ->
+                                                        []
+                                               )
 
                                     Nothing ->
                                         []
@@ -367,6 +408,7 @@ update msg model =
                     , stepRun = Nothing
                     , stepRunKey = Nothing
                     , stepRunNotice = Nothing
+                    , proposal = Proposal.Loading
                   }
                 , Cmd.batch
                     (Api.getRun key GotRun
@@ -376,6 +418,7 @@ update msg model =
                             else
                                 [ Api.getGraph key GotGraph ]
                            )
+                        ++ [ Api.getProposal key (GotProposal model.now) ]
                     )
                 )
 
@@ -493,9 +536,21 @@ update msg model =
 
                         Nothing ->
                             []
+
+                proposalCommand =
+                    case ( model.selectedRun, Proposal.active model.proposal ) of
+                        ( Just key, True ) ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getProposal key (GotProposal model.now) ]
+
+                        ( _, _ ) ->
+                            []
             in
             ( clearNotices model
-            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand)
+            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ proposalCommand)
             )
 
 
@@ -1020,6 +1075,13 @@ viewDetail model =
 
 viewSelectedRun : Model -> Html Msg
 viewSelectedRun model =
+    div [ A.class "mnemo-detail-grid" ] <|
+        viewGraphArea model
+            :: viewProposal model
+
+
+viewGraphArea : Model -> Html Msg
+viewGraphArea model =
     case model.graphNotice of
         Just message ->
             notice "mnemo-notice-error" message
@@ -1031,6 +1093,67 @@ viewSelectedRun model =
 
                 Just graph ->
                     viewGraph model graph
+
+
+{-| The proposal section of the run view. A `404` shows no section at all, an
+error shows the console's message, and a loaded proposal shows the summary, the
+Why, the What Changes, the new and modified capabilities, the task counts and
+the source path, as the console gave them. The section reads the proposal and
+writes nothing.
+-}
+viewProposal : Model -> List (Html Msg)
+viewProposal model =
+    case model.proposal of
+        Proposal.NotFound ->
+            []
+
+        Proposal.Loading ->
+            [ UI.panel "Proposal" [ UI.emptyState "Loading the proposal…" ] ]
+
+        Proposal.Error error ->
+            [ UI.panel "Proposal" [ notice "mnemo-notice-error" error.message ] ]
+
+        Proposal.Loaded loaded ->
+            [ UI.panel "Proposal" (viewProposalBody loaded.proposal) ]
+
+
+viewProposalBody : Decode.Proposal -> List (Html Msg)
+viewProposalBody proposal =
+    [ UI.field "Summary" (text proposal.summary)
+    , UI.field "Why" (text proposal.why)
+    , UI.field "What Changes" (viewChanges proposal.whatChanges)
+    , UI.field "New capabilities" (viewCaps proposal.newCapabilities)
+    , UI.field "Modified capabilities" (viewCaps proposal.modifiedCapabilities)
+    , UI.field "Tasks"
+        (text (String.fromInt proposal.tasksDone
+                ++ " done, "
+                ++ String.fromInt proposal.tasksOpen
+                ++ " open"))
+    , UI.field "Source"
+        (code [ A.class "mnemo-copy" ] [ text proposal.sourcePath ])
+    ]
+
+
+viewChanges : List String -> Html Msg
+viewChanges changes =
+    div [ A.class "mnemo-proposal-changes" ]
+        (List.map
+            (\change ->
+                div [ A.class "mnemo-proposal-change" ] [ text change ]
+            )
+            changes
+        )
+
+
+viewCaps : List String -> Html Msg
+viewCaps caps =
+    div [ A.class "mnemo-proposal-caps" ]
+        (List.map
+            (\cap ->
+                div [ A.class "mnemo-proposal-cap" ] [ text cap ]
+            )
+            caps
+        )
 
 
 viewGraph : Model -> Graph -> Html Msg

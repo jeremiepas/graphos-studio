@@ -1,7 +1,7 @@
 module Studio.DesignSystem.Tokens exposing
     ( Theme(..)
-    , defaultGroupColor
     , Tokens
+    , defaultGroupColor
     , harmonize
     , stylesheet
     , themeFromString
@@ -23,7 +23,8 @@ type Theme
     | Dark
 
 
-{-| Default color offered for a newly created group. -}
+{-| Default color offered for a newly created group.
+-}
 defaultGroupColor : String
 defaultGroupColor =
     "#e8833a"
@@ -466,4 +467,6 @@ stylesheet theme =
         , rule ".mnemo-node-clickable" "cursor:pointer"
         , rule ".mnemo-node:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
         , rule ".mnemo-detail-title" ("font-size:" ++ px t.fontLg ++ ";font-weight:600;margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-detail-grid"
+            ("display:grid;grid-template-columns:1fr 1fr;gap:" ++ px t.s4 ++ ";align-items:start")
         ]
