@@ -35,6 +35,7 @@
     flags: {
       storedTheme: readStoredTheme(),
       prefersDark: prefersDark(),
+      origin: window.location.origin || "",
     },
   });
 

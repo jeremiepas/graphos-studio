@@ -1,0 +1,24 @@
+{
+  "digest": "b2c3d4e5",
+  "recorded": "The graphos-studio orchestrator is now live",
+  "orchestrator": {
+    "name": "graphos-studio",
+    "space": "graphos-studio",
+    "directory": "/home/console/workspace/graphos-studio",
+    "live": true,
+    "pid": 4242,
+    "host": "console.local",
+    "last_heartbeat": "2026-11-26T22:26:08Z",
+    "sequence": 13,
+    "held": 0,
+    "launched": 6,
+    "left_to_person": 0,
+    "causes": [],
+    "restarts": 1,
+    "last_exit": null,
+    "log": "/xdg-state/mnemo/orchestrator/graphos-studio/graphos-studio.log",
+    "workflows": ["build"],
+    "controls": { "start": false, "stop": true, "beat": true },
+    "holding": []
+  }
+}

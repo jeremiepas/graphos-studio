@@ -90,6 +90,17 @@ mnemo = [
     ("start-parameter-missing", "startParameterMissingJson"),
     ("inbox", "inboxJson"),
     ("provisional/step-run-proposal", "stepRunProposalJson"),
+    # `mnemo-heartbeats-view`: provisional until `console-orchestrators` is
+    # applied. `.scripts/provisional-fixtures.sh` prints their names.
+    ("provisional/orchestrators-list/live-and-dead", "orchestratorsLiveAndDeadJson"),
+    ("provisional/orchestrators-list/none-configured", "orchestratorsNoneConfiguredJson"),
+    ("provisional/writes/start-success", "writeStartSuccessJson"),
+    ("provisional/writes/stop-success", "writeStopSuccessJson"),
+    ("provisional/writes/beat-success", "writeBeatSuccessJson"),
+    ("provisional/writes/unauthorized", "writeUnauthorizedJson"),
+    ("provisional/writes/forbidden", "writeForbiddenJson"),
+    ("provisional/writes/conflict", "writeConflictJson"),
+    ("provisional/writes/unprocessable", "writeUnprocessableJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()

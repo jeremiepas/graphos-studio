@@ -16,6 +16,7 @@ import Mnemo.App as App
 import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
+import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens
@@ -243,6 +244,24 @@ recordedWrite status message author =
     }
 
 
+heartbeatsAnswer : Decode.Orchestrators
+heartbeatsAnswer =
+    D.decodeString Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson
+        |> Result.withDefault { digest = Nothing, cards = [] }
+
+
+now : Time.Posix
+now =
+    Time.millisToPosix 1795731908000
+
+
+modelWithHeartbeats : App.Model
+modelWithHeartbeats =
+    { modelWithSession
+        | heartbeats = Heartbeats.accept now heartbeatsAnswer Heartbeats.empty
+    }
+
+
 suite : Test
 suite =
     describe "Mnemo.App"
@@ -448,6 +467,73 @@ suite =
                         |> Tuple.first
                         |> .note
                         |> Expect.equal Nothing
+            , test "every non-GET request the page can send is a documented write" <|
+                \_ ->
+                    Expect.equal
+                        [ "POST /api/session/space"
+                        , "POST /api/runs"
+                        , "POST /inbox/<step-run>/answer"
+                        , "POST /inbox/<step-run>/approve"
+                        , "POST /api/orchestrators/<name>/start"
+                        , "POST /api/orchestrators/<name>/stop"
+                        , "POST /api/orchestrators/<name>/beat"
+                        ]
+                        Api.writes
+            , test "a 403 refusal of a write keeps the last state and shows the decision" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotOrchestratorWrite "console" Heartbeats.Stop
+                                    (Ok (Decode.Refused "the console refuses to stop this orchestrator"))
+                                )
+                                modelWithHeartbeats
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just heartbeatsAnswer) (Heartbeats.data updated.heartbeats.state)
+                        , \_ ->
+                            Expect.equal (Just True)
+                                (Maybe.map
+                                    (String.contains "the console refuses to stop this orchestrator")
+                                    (Heartbeats.controlText (Heartbeats.controlFor "console" Heartbeats.Stop updated.heartbeats))
+                                )
+                        , \_ -> Expect.equal False updated.sessionExpired
+                        ]
+                        ()
+            , test "a 409 refusal of a write keeps the last state and shows the decision" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotOrchestratorWrite "graphos-studio" Heartbeats.Start
+                                    (Ok (Decode.Refused "the orchestrator is already running"))
+                                )
+                                modelWithHeartbeats
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just heartbeatsAnswer) (Heartbeats.data updated.heartbeats.state)
+                        , \_ ->
+                            Expect.equal (Just True)
+                                (Maybe.map
+                                    (String.contains "the orchestrator is already running")
+                                    (Heartbeats.controlText (Heartbeats.controlFor "graphos-studio" Heartbeats.Start updated.heartbeats))
+                                )
+                        ]
+                        ()
+            , test "a first read of the orchestrators that fails claims no earlier state" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.GotOrchestrators now (Err Api.Network)) modelWithSession
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Nothing (Heartbeats.data updated.heartbeats.state)
+                        , \_ -> Expect.equal [] (Heartbeats.cards updated.heartbeats.state)
+                        ]
+                        ()
             , test "the start's body carries the workflow, its params and the by, and no other key" <|
                 \_ ->
                     let

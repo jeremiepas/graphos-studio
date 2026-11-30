@@ -16,6 +16,7 @@ import Html exposing (Html, div, span, text)
 import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.GraphView exposing (viewDetail)
+import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (viewNotice)
 import Mnemo.RunList exposing (viewRuns)
@@ -92,6 +93,15 @@ viewHeader model =
                     Just _ ->
                         [ span [ A.class "muted", A.id "orchestrator-state" ]
                             [ text (" · " ++ Orchestrator.stateText model.orchestrator) ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
+            ++ (case Heartbeats.summary model.heartbeats.state of
+                    Just line ->
+                        [ span [ A.class "muted", A.id "heartbeats-summary" ]
+                            [ text (" · " ++ line ++ " orchestrators") ]
                         ]
 
                     Nothing ->

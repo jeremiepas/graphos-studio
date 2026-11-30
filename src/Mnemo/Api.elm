@@ -10,7 +10,14 @@ port module Mnemo.Api exposing
     , approveBody
     , approveGate
     , approveRoute
+    , OrchestratorWrite
+    , beatOrchestrator
     , getGraph
+    , getOrchestrators
+    , orchestratorWrite
+    , startOrchestrator
+    , stopOrchestrator
+    , writes
     , getInbox
     , getOrchestrator
     , getRun
@@ -35,7 +42,7 @@ route, each with the session's `X-CSRF-Token` and no credential. -}
 import Http
 import Json.Decode as D
 import Json.Encode as E
-import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, SavedNote, Session, StepRunDetail)
+import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Run, RunDetail, SavedNote, Session, StepRunDetail)
 import Url
 
 
@@ -56,6 +63,22 @@ type alias RunList =
     , skipped : Int
     , firstError : Maybe String
     }
+
+
+{-| Every request the page can send that is not a read. A test lists it, so a
+write added later without being named here fails that test. The note and the
+space selection share one route and one write.
+-}
+writes : List String
+writes =
+    [ "POST /api/session/space"
+    , "POST /api/runs"
+    , "POST /inbox/<step-run>/answer"
+    , "POST /inbox/<step-run>/approve"
+    , "POST /api/orchestrators/<name>/start"
+    , "POST /api/orchestrators/<name>/stop"
+    , "POST /api/orchestrators/<name>/beat"
+    ]
 
 
 expectJson : D.Decoder a -> (Result Error a -> msg) -> Http.Expect msg
@@ -87,6 +110,46 @@ expectJson decoder toMsg =
                     case D.decodeString decoder body of
                         Ok value ->
                             Ok value
+
+                        Err err ->
+                            Err (BadBody (D.errorToString err))
+
+
+{-| The console's answer to one of the orchestrator writes. A `200` records; a
+refusal (`403`, `409`, `422`) carries the console's decision and is decoded
+into `Refused`; a `401` is the session, as everywhere else. A write is never
+optimistic: the page sees only the console's answer.
+-}
+expectOrchestratorWrite : D.Decoder WriteOutcome -> (Result Error WriteOutcome -> msg) -> Http.Expect msg
+expectOrchestratorWrite decoder toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        case D.decodeString decoder body of
+                            Ok outcome ->
+                                Ok outcome
+
+                            Err err ->
+                                Err (BadBody (D.errorToString err))
+
+                Http.GoodStatus_ _ body ->
+                    case D.decodeString decoder body of
+                        Ok outcome ->
+                            Ok outcome
 
                         Err err ->
                             Err (BadBody (D.errorToString err))
@@ -125,6 +188,18 @@ getOrchestrator toMsg =
     Http.get
         { url = "/api/orchestrator"
         , expect = expectJson Decode.orchestratorDecoder toMsg
+        }
+
+
+{-| The console's one read of every configured orchestrator across the spaces
+it serves (`GET /api/orchestrators`). A console that does not serve it answers
+`404`, which the page shows as "not served".
+-}
+getOrchestrators : (Result Error Orchestrators -> msg) -> Cmd msg
+getOrchestrators toMsg =
+    Http.get
+        { url = "/api/orchestrators"
+        , expect = expectJson Decode.orchestratorsDecoder toMsg
         }
 
 
@@ -450,3 +525,65 @@ approveGate config toMsg =
         , timeout = Nothing
         , tracker = Nothing
         }
+
+
+{-| The request of one orchestrator write, as values a test can read: the
+route, the header the console checks the session with, and the person's `by`.
+-}
+type alias OrchestratorWrite =
+    { method : String
+    , url : String
+    , headers : List ( String, String )
+    , body : List ( String, String )
+    }
+
+
+orchestratorWrite : String -> String -> { csrf : String, by : String } -> OrchestratorWrite
+orchestratorWrite name action config =
+    { method = "POST"
+    , url = "/api/orchestrators/" ++ Url.percentEncode name ++ "/" ++ action
+    , headers =
+        [ ( "X-CSRF-Token", config.csrf )
+        , ( "Accept", "application/json" )
+        ]
+    , body = [ ( "by", config.by ) ]
+    }
+
+
+{-| The three orchestrator writes share the route `POST
+/api/orchestrators/<name>/<action>`, the session's `X-CSRF-Token`, and the
+person's `by` in the body. A `200` records; a refusal is decoded into
+`Refused`; a `401` is the session, as everywhere else.
+-}
+writeOrchestrator : String -> String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+writeOrchestrator name action config toMsg =
+    let
+        request =
+            orchestratorWrite name action config
+    in
+    Http.request
+        { method = request.method
+        , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+        , url = request.url
+        , body =
+            Http.jsonBody
+                (E.object (List.map (\( key, value ) -> ( key, E.string value )) request.body))
+        , expect = expectOrchestratorWrite Decode.writeOutcomeDecoder toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+startOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+startOrchestrator name config toMsg =
+    writeOrchestrator name "start" config toMsg
+
+
+stopOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+stopOrchestrator name config toMsg =
+    writeOrchestrator name "stop" config toMsg
+
+
+beatOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
+beatOrchestrator name config toMsg =
+    writeOrchestrator name "beat" config toMsg

@@ -404,4 +404,171 @@ suite =
                                         ]
                                         ()
             ]
+        , describe "heartbeats"
+            [ test "the orchestrator list: one live and one dead on two spaces" <|
+                \_ ->
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            case answer.cards of
+                                [ live, dead ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal (Just "a1b2c3d4") answer.digest
+                                        , \_ -> Expect.equal ( "console", "console" ) ( live.name, live.space )
+                                        , \_ ->
+                                            Expect.equal
+                                                ( "/home/console/workspace/console", True )
+                                                ( live.directory, live.live )
+                                        , \_ ->
+                                            Expect.equal
+                                                ( Just 4242, Just "console.local", Just "2026-11-26T22:25:08Z" )
+                                                ( live.pid, live.host, live.lastHeartbeat )
+                                        , \_ -> Expect.equal ( Just 3, Just 2 ) ( live.sequence, live.held )
+                                        , \_ -> Expect.equal ( Just 1, Just 4 ) ( live.launched, live.leftToPerson )
+                                        , \_ -> Expect.equal [ "decided", "granted" ] live.causes
+                                        , \_ -> Expect.equal ( Just 0, Nothing ) ( live.restarts, live.lastExit )
+                                        , \_ -> Expect.equal (Just "/xdg-state/mnemo/orchestrator/console/console.log") live.log
+                                        , \_ -> Expect.equal [ "dev-plan", "release" ] live.workflows
+                                        , \_ -> Expect.equal { start = False, stop = True, beat = True } live.controls
+                                        , \_ ->
+                                            Expect.equal
+                                                [ { run = "run|console|r1"
+                                                  , workflow = "dev-plan"
+                                                  , space = "console"
+                                                  , pid = Just 4300
+                                                  , host = Just "console.local"
+                                                  , since = "2026-11-26T22:20:00Z"
+                                                  , what = "the cause decided moves it"
+                                                  }
+                                                , { run = "run|graphos-studio|r2"
+                                                  , workflow = "build"
+                                                  , space = "graphos-studio"
+                                                  , pid = Just 4301
+                                                  , host = Just "console.local"
+                                                  , since = "2026-11-26T22:10:00Z"
+                                                  , what = "the next heartbeat launches it"
+                                                  }
+                                                ]
+                                                live.holding
+                                        , \_ -> Expect.equal ( "graphos-studio", "graphos-studio" ) ( dead.name, dead.space )
+                                        , \_ -> Expect.equal ( False, Just "2026-11-26T10:00:00Z" ) ( dead.live, dead.lastHeartbeat )
+                                        , \_ -> Expect.equal (Just "2026-11-26T21:00:00Z") dead.lastExit
+                                        ]
+                                        ()
+                                _ ->
+                                    Expect.fail "the list is not one live and one dead orchestrator"
+            , test "an orchestrator list with no orchestrator decodes empty" <|
+                \_ ->
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsNoneConfiguredJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            Expect.equal ( Just "00000000", [] ) ( answer.digest, answer.cards )
+            , test "a renamed field of a card fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"live\"" "\"alive\"" Fixtures.orchestratorsLiveAndDeadJson
+                    in
+                    case decode Decode.orchestratorsDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed live field still decoded"
+            , test "start's answer records the live orchestrator" <|
+                \_ ->
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeStartSuccessJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok outcome ->
+                            case outcome of
+                                Decode.Recorded card recorded ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal "graphos-studio" card.name
+                                        , \_ -> Expect.equal True card.live
+                                        , \_ -> Expect.equal "The graphos-studio orchestrator is now live" recorded
+                                        ]
+                                        ()
+
+                                Decode.Refused decision ->
+                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
+            , test "stop's answer records the stopped orchestrator" <|
+                \_ ->
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeStopSuccessJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok outcome ->
+                            case outcome of
+                                Decode.Recorded card recorded ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal False card.live
+                                        , \_ -> Expect.equal "The console orchestrator is stopped" recorded
+                                        ]
+                                        ()
+
+                                Decode.Refused decision ->
+                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
+            , test "beat's answer records the refreshed heartbeat" <|
+                \_ ->
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeBeatSuccessJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok outcome ->
+                            case outcome of
+                                Decode.Recorded card recorded ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal (Just "2026-11-26T22:27:08Z") card.lastHeartbeat
+                                        , \_ -> Expect.equal (Just 4) card.sequence
+                                        , \_ -> Expect.equal "A beat is recorded for the console orchestrator" recorded
+                                        ]
+                                        ()
+
+                                Decode.Refused decision ->
+                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
+            , test "a 401, 403, 409 and 422 answer carries the console's decision" <|
+                \_ ->
+                    let
+                        decisions =
+                            [ ( Fixtures.writeUnauthorizedJson, "the session expired" )
+                            , ( Fixtures.writeForbiddenJson, "the console refuses to stop this orchestrator" )
+                            , ( Fixtures.writeConflictJson, "the orchestrator is already running" )
+                            , ( Fixtures.writeUnprocessableJson, "there is no run to start on this orchestrator" )
+                            ]
+                    in
+                    decisions
+                        |> List.map
+                            (\( raw, expected ) ->
+                                case decode Decode.writeOutcomeDecoder raw of
+                                    Err err ->
+                                        Expect.fail err
+
+                                    Ok outcome ->
+                                        case outcome of
+                                            Decode.Refused decision ->
+                                                Expect.equal expected decision
+
+                                            Decode.Recorded _ recorded ->
+                                                Expect.fail ("a refusal was read as a record: " ++ recorded)
+                            )
+                        |> (\expectations -> Expect.all (List.map (\expectation _ -> expectation) expectations) ())
+            , test "a renamed field of a write answer fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"recorded\"" "\"said\"" Fixtures.writeStartSuccessJson
+                    in
+                    case decode Decode.writeOutcomeDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed recorded field still decoded"
+            ]
         ]

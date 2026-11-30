@@ -22,6 +22,7 @@ import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
+import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
@@ -37,6 +38,7 @@ import Time
 
 type alias Model =
     { theme : Theme
+    , origin : String
     , session : Maybe Session
     , note : Maybe String
     , tags : List String
@@ -66,6 +68,9 @@ type alias Model =
     , graphDrag : Maybe ( Float, Float )
     , proposal : NewProposal.State
     , thread : Thread.State
+    , heartbeats : Heartbeats.Model
+    , by : String
+    , pendingHeldRun : Maybe String
     }
 
 
@@ -85,6 +90,7 @@ type alias Notice =
 initialModel : Model
 initialModel =
     { theme = Light
+    , origin = ""
     , session = Nothing
     , note = Nothing
     , noteNotice = Nothing
@@ -97,6 +103,9 @@ initialModel =
     , runsLoaded = False
     , proposal = NewProposal.initial
     , thread = Thread.initial
+    , heartbeats = Heartbeats.empty
+    , by = ""
+    , pendingHeldRun = Nothing
     , selectionNotice = Nothing
     , selectedRun = Nothing
     , runDetail = Nothing
@@ -128,8 +137,16 @@ type Msg
     | GotRuns (Result Api.Error Api.RunList)
     | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
     | FetchOrchestrator Time.Posix
+    | GotOrchestrators Time.Posix (Result Api.Error Decode.Orchestrators)
+    | FetchOrchestrators Time.Posix
     | Poll Time.Posix
     | SelectRun String
+    | SelectHeldRun String String
+    | SetBy String
+    | StartOrchestrator String
+    | StopOrchestrator String
+    | BeatOrchestrator String
+    | GotOrchestratorWrite String Heartbeats.Action (Result Api.Error Decode.WriteOutcome)
     | GotRun (Result Api.Error RunDetail)
     | GotGraph (Result Api.Error Graph)
     | OpenStepRun String
@@ -157,7 +174,7 @@ type Msg
     | SetPrompt String
     | PickWorkflow String
     | SetParam String String
-    | SetBy String
+    | SetHeartbeatsBy String
     | StartRun
     | GotStart (Result Api.Error Api.StartOutcome)
     | GotInbox (Result Api.Error (List Decode.Decision))
@@ -180,14 +197,16 @@ type Msg
 type alias Flags =
     { storedTheme : Maybe String
     , prefersDark : Bool
+    , origin : String
     }
 
 
 flagsDecoder : D.Decoder Flags
 flagsDecoder =
-    D.map2 Flags
+    D.map3 Flags
         (D.oneOf [ D.field "storedTheme" (D.nullable D.string), D.succeed Nothing ])
         (D.oneOf [ D.field "prefersDark" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "origin" D.string, D.succeed "" ])
 
 
 init : D.Value -> ( Model, Cmd Msg )
@@ -195,9 +214,9 @@ init flagsValue =
     let
         flags =
             D.decodeValue flagsDecoder flagsValue
-                |> Result.withDefault { storedTheme = Nothing, prefersDark = False }
+                |> Result.withDefault { storedTheme = Nothing, prefersDark = False, origin = "" }
     in
-    ( { initialModel | theme = themeFromFlags flags }
+    ( { initialModel | theme = themeFromFlags flags, origin = flags.origin }
     , Api.getSession GotSession
     )
 
@@ -232,6 +251,7 @@ update msg model =
                 , Api.getWorkflows GotWorkflows
                 , Api.getInbox GotInbox
                 , Task.perform FetchOrchestrator Time.now
+                , Task.perform FetchOrchestrators Time.now
                 ]
             )
 
@@ -260,41 +280,60 @@ update msg model =
                         )
 
         GotSpace (Ok session) ->
-            ( { model
-                | session = Just session
-                , selectionNotice = Nothing
-                , runsLoading = True
-                , runsNotice = Nothing
-                , selectedRun = Nothing
-                , runDetail = Nothing
-                , runDetailNotice = Nothing
-                , graph = Nothing
-                , graphNotice = Nothing
-                , stepRun = Nothing
-                , stepRunKey = Nothing
-                , stepRunNotice = Nothing
-                , orchestrator = Orchestrator.Loading
-                , proposal = NewProposal.initial
-                , thread = Thread.initial
-              }
+            let
+                cleared =
+                    { model
+                        | session = Just session
+                        , selectionNotice = Nothing
+                        , runsLoading = True
+                        , runsNotice = Nothing
+                        , selectedRun = Nothing
+                        , runDetail = Nothing
+                        , runDetailNotice = Nothing
+                        , graph = Nothing
+                        , graphNotice = Nothing
+                        , stepRun = Nothing
+                        , stepRunKey = Nothing
+                        , stepRunNotice = Nothing
+                        , orchestrator = Orchestrator.Loading
+                        , proposal = NewProposal.initial
+                        , thread = Thread.initial
+                        , pendingHeldRun = Nothing
+                    }
+
+                ( selected, runCommands ) =
+                    case model.pendingHeldRun of
+                        Nothing ->
+                            ( cleared, [] )
+
+                        Just key ->
+                            ( { cleared | selectedRun = Just key }
+                            , [ Api.getRun key GotRun, Api.getGraph key GotGraph ]
+                            )
+            in
+            ( selected
             , Cmd.batch
-                [ Api.getRuns GotRuns
-                , Api.getWorkflows GotWorkflows
-                , Api.getInbox GotInbox
-                , Task.perform FetchOrchestrator Time.now
-                ]
+                ([ Api.getRuns GotRuns
+                 , Api.getWorkflows GotWorkflows
+                 , Api.getInbox GotInbox
+                 , Task.perform FetchOrchestrator Time.now
+                 , Task.perform FetchOrchestrators Time.now
+                 ]
+                    ++ runCommands
+                )
             )
 
         GotSpace (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
                 , selectionNotice = Nothing
+                , pendingHeldRun = Nothing
               }
             , Cmd.none
             )
 
         GotSpace (Err err) ->
-            ( { model | selectionNotice = Just (noticeFor "/api/session/space" err "") }
+            ( { model | selectionNotice = Just (noticeFor "/api/session/space" err ""), pendingHeldRun = Nothing }
             , Cmd.none
             )
 
@@ -812,6 +851,44 @@ update msg model =
             , Cmd.none
             )
 
+        FetchOrchestrators posix ->
+            ( { model | now = posix }
+            , Api.getOrchestrators (GotOrchestrators posix)
+            )
+
+        GotOrchestrators readAt (Ok answer) ->
+            ( { model
+                | now = readAt
+                , heartbeats = Heartbeats.accept readAt answer model.heartbeats
+              }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.NotFound) ->
+            ( { model | heartbeats = Heartbeats.notServed model.heartbeats }
+            , Cmd.none
+            )
+
+        GotOrchestrators readAt (Err err) ->
+            let
+                message =
+                    describeError "/api/orchestrators" err
+                        ++ (if Heartbeats.data model.heartbeats.state == Nothing then
+                                ""
+
+                            else
+                                " The last state stays."
+                           )
+            in
+            ( { model | heartbeats = Heartbeats.fail readAt message model.heartbeats }
+            , Cmd.none
+            )
+
         Poll posix ->
             case model.session of
                 Nothing ->
@@ -824,6 +901,7 @@ update msg model =
                             :: Api.getWorkflows GotWorkflows
                             :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
+                            :: Api.getOrchestrators (GotOrchestrators posix)
                             :: (case model.selectedRun of
                                     Just key ->
                                         [ Api.getRun key GotRun ]
@@ -835,46 +913,45 @@ update msg model =
                     )
 
         SelectRun key ->
-            if model.selectedRun == Just key then
-                ( model, Cmd.none )
+            selectRun key model
 
-            else
-                let
-                    cached =
-                        Maybe.map .run model.graph == Just key
+        SelectHeldRun space key ->
+            case model.session of
+                Nothing ->
+                    ( model, Cmd.none )
 
-                    thread =
-                        model.thread
-                in
-                ( { model
-                    | selectedRun = Just key
-                    , runDetail = Nothing
-                    , runDetailNotice = Nothing
-                    , graph =
-                        if cached then
-                            model.graph
+                Just session ->
+                    if session.space == space then
+                        selectRun key model
 
-                        else
-                            Nothing
-                    , graphNotice = Nothing
-                    , stepRun = Nothing
-                    , stepRunKey = Nothing
-                    , stepRunNotice = Nothing
-                    , graphViewport = Nothing
-                    , graphDrag = Nothing
-                    , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
-                  }
-                , Cmd.batch
-                    (Api.getRun key GotRun
-                        :: (if cached then
-                                []
+                    else
+                        ( { model | pendingHeldRun = Just key }
+                        , Api.selectSpace { csrf = session.csrf, space = space } GotSpace
+                        )
 
-                            else
-                                [ Api.getGraph key GotGraph ]
-                           )
-                        ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
-                    )
-                )
+        SetHeartbeatsBy value ->
+            ( { model | by = value }, Cmd.none )
+
+        StartOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Start name model
+
+        StopOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Stop name model
+
+        BeatOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Beat name model
+
+        GotOrchestratorWrite name action result ->
+            let
+                updated =
+                    { model | heartbeats = Heartbeats.finish name action result model.heartbeats }
+            in
+            case result of
+                Err Api.Unauthorized ->
+                    ( { updated | sessionExpired = True }, Cmd.none )
+
+                _ ->
+                    ( updated, Cmd.none )
 
         GotRun (Ok detail) ->
             ( { model | runDetail = Just detail, runDetailNotice = Nothing }
@@ -957,7 +1034,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -1137,6 +1214,91 @@ update msg model =
 
             else
                 update (PanBy dx dy) model
+
+
+{-| Send one Start, Stop or Beat now. The model takes the control only when it
+is not already being posted, so one click sends one write; the card changes
+only when the console answers.
+-}
+sendOrchestratorWrite : Heartbeats.Action -> String -> Model -> ( Model, Cmd Msg )
+sendOrchestratorWrite action name model =
+    case model.session of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just session ->
+            if Heartbeats.isSending (Heartbeats.controlFor name action model.heartbeats) then
+                ( model, Cmd.none )
+
+            else
+                let
+                    config =
+                        { csrf = session.csrf, by = model.by }
+
+                    toMsg =
+                        GotOrchestratorWrite name action
+
+                    command =
+                        case action of
+                            Heartbeats.Start ->
+                                Api.startOrchestrator name config toMsg
+
+                            Heartbeats.Stop ->
+                                Api.stopOrchestrator name config toMsg
+
+                            Heartbeats.Beat ->
+                                Api.beatOrchestrator name config toMsg
+                in
+                ( { model | heartbeats = Heartbeats.begin name action model.heartbeats }
+                , command
+                )
+
+
+{-| Select a run in the runs view and fetch what the detail needs. A graph the
+page already holds for the run is kept.
+-}
+selectRun : String -> Model -> ( Model, Cmd Msg )
+selectRun key model =
+    if model.selectedRun == Just key then
+        ( model, Cmd.none )
+
+    else
+        let
+            cached =
+                Maybe.map .run model.graph == Just key
+
+            thread =
+                model.thread
+        in
+        ( { model
+            | selectedRun = Just key
+            , runDetail = Nothing
+            , runDetailNotice = Nothing
+            , graph =
+                if cached then
+                    model.graph
+
+                else
+                    Nothing
+            , graphNotice = Nothing
+            , stepRun = Nothing
+            , stepRunKey = Nothing
+            , stepRunNotice = Nothing
+            , graphViewport = Nothing
+            , graphDrag = Nothing
+            , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
+          }
+        , Cmd.batch
+            (Api.getRun key GotRun
+                :: (if cached then
+                        []
+
+                    else
+                        [ Api.getGraph key GotGraph ]
+                   )
+                ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
+            )
+        )
 
 
 clearNotices : Model -> Model
