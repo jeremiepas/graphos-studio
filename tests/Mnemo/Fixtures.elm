@@ -4,6 +4,7 @@ module Mnemo.Fixtures exposing
     , orchestratorLiveJson
     , orchestratorNeverJson
     , orchestratorWordsJson
+    , proposalJson
     , runJson
     , runNoTokensJson
     , runsJson
@@ -435,4 +436,10 @@ orchestratorWordsJson =
     }
   ]
 }
+"""
+
+
+proposalJson : String
+proposalJson =
+    """{"capabilities":{"modified":[],"new":["fixture-summary"]},"change":"fixture-change","digest":"bc8284f17ba588648dac4b7414da1faf","paths":{"proposal":"openspec/changes/fixture-change/proposal.md","tasks":"openspec/changes/fixture-change/tasks.md"},"run":"run|poc|r1","source":"changes","summary":"Adds the proposal route","tasks":{"done":2,"open":3},"what_changes":["**A summary of a change, from its files.** A pure function turns the text of `proposal.md` into\\n  `why` and `what_changes`.\\n  - A sub-bullet stays with its bullet.","**One route.** `GET /api/runs/RUN/proposal` answers the summary."],"why":"A person at an approval gate cannot see what a run proposes without opening files."}
 """
