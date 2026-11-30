@@ -9,8 +9,10 @@ reaches a console.
 import Expect
 import Html.Attributes as A
 import Json.Decode as D
+import Json.Encode as E
 import Mnemo.Api as Api
 import Mnemo.App as App
+import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Card, Orchestrators, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Heartbeats as Heartbeats
@@ -306,7 +308,7 @@ suite =
                         |> Query.findAll [ Selector.class "mnemo-held-row" ]
                         |> Query.index 0
                         |> Event.simulate Event.click
-                        |> Event.expect (App.SelectHeldRun "console" "run|console|r1")
+                        |> Event.expect (State.SelectHeldRun "console" "run|console|r1")
             , test "no held run shows no table row" <|
                 \_ ->
                     let
@@ -328,7 +330,7 @@ suite =
                             model listAnswer threeMinutesLater
 
                         updated =
-                            App.update (App.SelectHeldRun "console" "run|console|r1") base
+                            App.update (State.SelectHeldRun "console" "run|console|r1") base
                                 |> Tuple.first
                     in
                     Expect.equal (Just "run|console|r1") updated.selectedRun
@@ -339,11 +341,11 @@ suite =
                             model listAnswer threeMinutesLater
 
                         pending =
-                            App.update (App.SelectHeldRun "graphos-studio" "run|graphos-studio|r2") base
+                            App.update (State.SelectHeldRun "graphos-studio" "run|graphos-studio|r2") base
                                 |> Tuple.first
 
                         selected =
-                            App.update (App.GotSpace (Ok otherSession)) pending
+                            App.update (State.GotSpace (Ok otherSession)) pending
                                 |> Tuple.first
                     in
                     Expect.all
@@ -615,7 +617,7 @@ suite =
                             { given | by = "alice" }
 
                         posted =
-                            App.update (App.StartOrchestrator "graphos-studio") base
+                            App.update (State.StartOrchestrator "graphos-studio") base
                                 |> Tuple.first
                     in
                     App.view posted
@@ -661,7 +663,7 @@ suite =
                         |> Query.find [ Selector.class "mnemo-control-start" ]
                         |> Query.find [ Selector.tag "button" ]
                         |> Event.simulate Event.click
-                        |> Event.expect (App.StartOrchestrator "graphos-studio")
+                        |> Event.expect (State.StartOrchestrator "graphos-studio")
             , test "the session expiring keeps the last state behind the message" <|
                 \_ ->
                     let
@@ -670,7 +672,7 @@ suite =
 
                         expired =
                             App.update
-                                (App.GotOrchestratorWrite "console" Heartbeats.Stop (Err Api.Unauthorized))
+                                (State.GotOrchestratorWrite "console" Heartbeats.Stop (Err Api.Unauthorized))
                                 base
                                 |> Tuple.first
                     in
@@ -691,7 +693,7 @@ suite =
         , describe "update"
             [ test "the entry takes the page's origin as a flag" <|
                 \_ ->
-                    App.init "http://localhost:8080"
+                    App.init (E.object [ ( "origin", E.string "http://localhost:8080" ) ])
                         |> Tuple.first
                         |> .origin
                         |> Expect.equal "http://localhost:8080"
@@ -699,7 +701,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotOrchestrators threeMinutesLater (Ok listAnswer)) App.initialModel
+                            App.update (State.GotOrchestrators threeMinutesLater (Ok listAnswer)) App.initialModel
                                 |> Tuple.first
                     in
                     Expect.all
@@ -714,7 +716,7 @@ suite =
                             App.initialModel
 
                         updated =
-                            App.update (App.GotOrchestrators threeMinutesLater (Err Api.NotFound))
+                            App.update (State.GotOrchestrators threeMinutesLater (Err Api.NotFound))
                                 { base | heartbeats = loadedAnswer listAnswer threeMinutesLater }
                                 |> Tuple.first
                     in
@@ -726,7 +728,7 @@ suite =
                             App.initialModel
 
                         updated =
-                            App.update (App.GotOrchestrators threeMinutesLater (Err (Api.BadStatus 503)))
+                            App.update (State.GotOrchestrators threeMinutesLater (Err (Api.BadStatus 503)))
                                 { base | heartbeats = loadedAnswer listAnswer threeMinutesLater }
                                 |> Tuple.first
                     in

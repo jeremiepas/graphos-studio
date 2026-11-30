@@ -121,4 +121,92 @@ suite =
                     (List.map (\status -> ( status, Status.tone status, Status.label status ))
                         [ "passed", "failed", "running", "waiting", "pending", "skipped" ]
                     )
+        , test "fitting a 16-node layout keeps every node in the viewport" <|
+            \_ ->
+                let
+                    graph =
+                        Graph "r" "w"
+                            (List.indexedMap
+                                (\index _ ->
+                                    GraphNode ("n" ++ String.fromInt index) "llm" (modBy 9 index) False
+                                )
+                                (List.range 0 15)
+                            )
+                            []
+
+                    result =
+                        Layout.layout graph
+
+                    size =
+                        { width = 1000, height = 600 }
+
+                    viewport =
+                        Layout.fit size result
+
+                    inside position =
+                        toFloat position.x * viewport.scale
+                            + viewport.x
+                            >= 0
+                            && toFloat position.y * viewport.scale
+                            + viewport.y
+                            >= 0
+                            && (toFloat position.x + toFloat Layout.nodeWidth) * viewport.scale
+                            + viewport.x
+                            <= size.width
+                            && (toFloat position.y + toFloat Layout.nodeHeight) * viewport.scale
+                            + viewport.y
+                            <= size.height
+                in
+                Expect.all
+                    [ \_ -> Expect.equal 16 (List.length result.nodes)
+                    , \_ -> Expect.equal True (List.all inside result.nodes)
+                    , \_ -> Expect.equal True (viewport.scale <= Layout.maxScale)
+                    , \_ -> Expect.equal True (viewport.scale >= Layout.fitMinScale)
+                    , \_ -> Expect.equal True (viewport.x >= 0 && viewport.y >= 0)
+                    ]
+                    ()
+        , test "zoom stays between 25% and 400%" <|
+            \_ ->
+                let
+                    start =
+                        { scale = 1, x = 0, y = 0 }
+
+                    zoomedIn =
+                        Layout.zoomAt 500 300 10 start
+
+                    zoomedOut =
+                        Layout.zoomAt 500 300 0.0001 start
+                in
+                Expect.all
+                    [ \_ -> Expect.within (Expect.Absolute 0.0001) Layout.maxScale zoomedIn.scale
+                    , \_ -> Expect.within (Expect.Absolute 0.0001) Layout.minScale zoomedOut.scale
+                    ]
+                    ()
+        , test "zooming out of a fitted view never zooms in" <|
+            \_ ->
+                let
+                    fitted =
+                        { scale = 0.09, x = 0, y = 0 }
+                in
+                Expect.all
+                    [ \_ -> Expect.atMost 0.09 (Layout.zoomAt 500 300 0.8 fitted).scale
+                    , \_ -> Expect.within (Expect.Absolute 0.0001) 0.1125 (Layout.zoomAt 500 300 1.25 fitted).scale
+                    ]
+                    ()
+        , test "panning by the step moves the view by that many pixels" <|
+            \_ ->
+                let
+                    moved =
+                        Layout.pan Layout.panStep 0 { scale = 1, x = 0, y = 0 }
+                in
+                Expect.all
+                    [ \_ -> Expect.within (Expect.Absolute 0.0001) Layout.panStep moved.x
+                    , \_ -> Expect.within (Expect.Absolute 0.0001) 0 moved.y
+                    , \_ -> Expect.within (Expect.Absolute 0.0001) 1 moved.scale
+                    ]
+                    ()
+        , test "the transform carries the translation and the scale" <|
+            \_ ->
+                Layout.transform { scale = 2, x = 10, y = 20 }
+                    |> Expect.equal "translate(10,20) scale(2)"
         ]

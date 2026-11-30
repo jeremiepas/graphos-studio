@@ -1,0 +1,51 @@
+# The release of what was merged into main without a version (tweaks, plain pull requests), driven
+# by mnemo (space `graphos-studio`).
+#
+# It leaves: the version of `openspec-view` bumped to the next patch version through a pull request
+# titled `release: v<version>`, a `v<version>` tag on main and a GitHub release with generated
+# notes, as `openspec-release` leaves at its merge. A run with nothing to release fails at its
+# first step and tags nothing.
+#
+#   export MNEMO_CONFIG=$HOME/.config/mnemo/graphos-studio.yaml
+#   mnemo workflow import .mnemo/workflows/studio-release.yaml
+#   mnemo run studio-release
+#   # exit 3 at `approve`:
+#   mnemo approve RUN approve --by NAME && mnemo run --resume RUN
+#
+# Run it from the graphos-studio checkout, inside `devenv shell`.
+workflow: studio-release
+steps:
+
+  # The pull requests merged since the latest `v*` tag; fails when there is none.
+  - id: pending
+    executor: command
+    timeout_seconds: 300
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, pending]
+
+  # A person reads what the release will hold.
+  - id: approve
+    executor: human
+    depends_on: [pending]
+    instruction: |
+      The step `pending` of this run lists the pull requests merged into main since the latest
+      `v*` tag. Approve to release them: the version of `openspec-view` is bumped to the next
+      patch version through a pull request titled `release: v<version>`, main is tagged, and a
+      GitHub release with generated notes is created. This cannot be undone: do not approve if
+      you do not want that release.
+
+  # The bump through a pull request, the tag, the GitHub release.
+  - id: release
+    executor: command
+    depends_on: [approve]
+    timeout_seconds: 2400
+    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/studio-tweak.sh" "$@"', tweak, release]
+    parse: json
+    output:
+      type: object
+      required: [version, tag]
+      properties:
+        version: {type: string}
+        tag: {type: string}
+    evidence:
+      - field_present: version
+      - field_present: tag

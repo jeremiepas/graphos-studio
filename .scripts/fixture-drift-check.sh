@@ -78,6 +78,18 @@ mnemo = [
     ("runs-malformed", "runsMalformedJson"),
     ("runs-no-tokens", "runsNoTokensJson"),
     ("session-mnemo", "sessionMnemoJson"),
+    ("workflows", "workflowsJson"),
+    ("start", "startJson"),
+    ("start-busy", "startBusyJson"),
+    ("start-launch-failed", "startLaunchFailedJson"),
+    ("start-live-run", "startLiveRunJson"),
+    ("start-malformed", "startMalformedJson"),
+    ("start-no-csrf", "startNoCsrfJson"),
+    ("start-not-imported", "startNotImportedJson"),
+    ("start-not-startable", "startNotStartableJson"),
+    ("start-parameter-missing", "startParameterMissingJson"),
+    ("inbox", "inboxJson"),
+    ("provisional/step-run-proposal", "stepRunProposalJson"),
     # `mnemo-heartbeats-view`: provisional until `console-orchestrators` is
     # applied. `.scripts/provisional-fixtures.sh` prints their names.
     ("provisional/orchestrators-list/live-and-dead", "orchestratorsLiveAndDeadJson"),
