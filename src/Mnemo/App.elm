@@ -26,6 +26,7 @@ import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Status as Status
+import Mnemo.Thread as Thread
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Svg
@@ -63,6 +64,7 @@ type alias Model =
     , now : Time.Posix
     , orchestrator : Orchestrator.State
     , proposal : NewProposal.State
+    , thread : Thread.State
     }
 
 
@@ -91,6 +93,7 @@ initialModel =
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
     , proposal = NewProposal.initial
+    , thread = Thread.initial
     }
 
 
@@ -121,6 +124,8 @@ type Msg
     | SetBy String
     | StartRun
     | GotStart (Result Api.Error Api.StartOutcome)
+    | GotInbox (Result Api.Error (List Decode.Decision))
+    | GotThreadStepRun String (Result Api.Error Decode.StepRunDetail)
 
 
 
@@ -143,7 +148,12 @@ update msg model =
                 , runsLoading = True
                 , orchestrator = Orchestrator.Loading
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Api.getWorkflows GotWorkflows
+                , Api.getInbox GotInbox
+                , Task.perform FetchOrchestrator Time.now
+                ]
             )
 
         GotSession (Err Api.Unauthorized) ->
@@ -186,8 +196,14 @@ update msg model =
                 , stepRunNotice = Nothing
                 , orchestrator = Orchestrator.Loading
                 , proposal = NewProposal.initial
+                , thread = Thread.initial
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Api.getWorkflows GotWorkflows
+                , Api.getInbox GotInbox
+                , Task.perform FetchOrchestrator Time.now
+                ]
             )
 
         GotSpace (Err Api.Unauthorized) ->
@@ -399,6 +415,9 @@ update msg model =
             let
                 proposal =
                     model.proposal
+
+                thread =
+                    model.thread
             in
             ( { model
                 | proposal = { proposal | start = NewProposal.Accepted answer }
@@ -407,8 +426,12 @@ update msg model =
                 , runDetailNotice = Nothing
                 , graph = Nothing
                 , graphNotice = Nothing
+                , thread = { thread | notice = Nothing, stepRuns = Dict.empty }
               }
-            , Api.getGraph answer.run.key GotGraph
+            , Cmd.batch
+                [ Api.getGraph answer.run.key GotGraph
+                , threadStepRunsCommand { model | thread = { thread | stepRuns = Dict.empty } } answer.steps
+                ]
             )
 
         GotStart (Ok (Api.Refused refusal)) ->
@@ -440,6 +463,76 @@ update msg model =
             ( { model | proposal = { proposal | start = NewProposal.Failed (describeError "/api/runs" err) } }
             , Cmd.none
             )
+
+        GotInbox (Ok items) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | inbox = items, notice = Nothing } }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.Unauthorized) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | sessionExpired = True
+                , thread = { thread | notice = Just "401 from /api/inbox: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.NotFound) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice = Just "This console does not serve the questions and gates of a run (GET /api/inbox)."
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err err) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice =
+                            Just
+                                (describeError "/api/inbox" err
+                                    ++ (if List.isEmpty thread.inbox then
+                                            ""
+
+                                        else
+                                            " The last decisions stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Ok detail) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | stepRuns = Dict.insert detail.key detail thread.stepRuns } }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Err _) ->
+            ( model, Cmd.none )
 
         GotRuns (Ok runList) ->
             ( { model
@@ -541,6 +634,7 @@ update msg model =
                     , Cmd.batch
                         (Api.getRuns GotRuns
                             :: Api.getWorkflows GotWorkflows
+                            :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: (case model.selectedRun of
                                     Just key ->
@@ -560,6 +654,9 @@ update msg model =
                 let
                     cached =
                         Maybe.map .run model.graph == Just key
+
+                    thread =
+                        model.thread
                 in
                 ( { model
                     | selectedRun = Just key
@@ -570,6 +667,7 @@ update msg model =
                     , stepRun = Nothing
                     , stepRunKey = Nothing
                     , stepRunNotice = Nothing
+                    , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
                   }
                 , Cmd.batch
                     (Api.getRun key GotRun
@@ -584,7 +682,7 @@ update msg model =
 
         GotRun (Ok detail) ->
             ( { model | runDetail = Just detail, runDetailNotice = Nothing }
-            , Cmd.none
+            , threadStepRunsCommand model detail.steps
             )
 
         GotRun (Err Api.Unauthorized) ->
@@ -652,7 +750,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -737,6 +835,35 @@ chosenEntryFor chosen workflows =
     chosen
         |> Maybe.andThen
             (\name -> List.filter (\entry -> entry.workflow == name) workflows |> List.head)
+
+
+{-| Read the step runs the thread has not read yet, so a step output that names
+the brainstorm or the proposal can be shown. Only the selected run's steps are
+read, and a read already made is not repeated at the next poll. -}
+threadStepRunsCommand : Model -> List Decode.Step -> Cmd Msg
+threadStepRunsCommand model steps =
+    let
+        keys =
+            List.foldl
+                (\step found ->
+                    List.foldl
+                        (\stepRun seen ->
+                            if List.member stepRun.key seen then
+                                seen
+
+                            else
+                                seen ++ [ stepRun.key ]
+                        )
+                        found
+                        step.stepRuns
+                )
+                []
+                steps
+
+        missing =
+            List.filter (\key -> not (Dict.member key model.thread.stepRuns)) keys
+    in
+    Cmd.batch (List.map (\key -> Api.getStepRun key (GotThreadStepRun key)) missing)
 
 
 describeError : String -> Api.Error -> String
@@ -1415,7 +1542,10 @@ viewDetail model =
                 UI.emptyState "Select a run to see its graph."
 
             Just _ ->
-                viewSelectedRun model
+                div []
+                    [ viewSelectedRun model
+                    , viewThread model
+                    ]
         ]
 
 
@@ -1432,6 +1562,119 @@ viewSelectedRun model =
 
                 Just graph ->
                     viewGraph model graph
+
+
+{-| The conversation of the selected run (design decisions 4 and 5): its steps
+in workflow order with their status, a text for the step that waits on a
+person, the question or gate of that step, and the brainstorm and proposal
+texts a step output names. The texts are read-only; the page never edits one.
+-}
+viewThread : Model -> Html Msg
+viewThread model =
+    div [ A.class "mnemo-thread" ]
+        [ div [ A.class "mnemo-detail-title" ] [ text "Conversation" ]
+        , case ( model.selectedRun, model.runDetail ) of
+            ( Just run, Just detail ) ->
+                div []
+                    ((case model.thread.notice of
+                        Nothing ->
+                            []
+
+                        Just message ->
+                            [ noticeText "mnemo-notice" message ]
+                     )
+                        ++ viewThreadSteps run detail.steps model.thread.inbox
+                        ++ viewThreadTexts model.thread.stepRuns
+                    )
+
+            ( Just _, Nothing ) ->
+                UI.emptyState "Loading the run's thread…"
+
+            ( Nothing, _ ) ->
+                text ""
+        ]
+
+
+viewThreadSteps : String -> List Decode.Step -> List Decode.Decision -> List (Html Msg)
+viewThreadSteps run steps inbox =
+    let
+        threadSteps =
+            Thread.stepsOf steps (Thread.inboxFor run inbox)
+    in
+    if List.isEmpty threadSteps then
+        [ UI.emptyState "The run has no step yet." ]
+
+    else
+        [ div [ A.class "mnemo-thread-steps" ]
+            (List.map viewThreadStep threadSteps)
+        ]
+
+
+viewThreadStep : Thread.ThreadStep -> Html Msg
+viewThreadStep item =
+    div [ A.class "mnemo-thread-step" ]
+        ([ span [ A.class "mnemo-thread-step-id" ] [ text item.id ]
+         , span [ A.class "mnemo-thread-status" ] [ text (" · " ++ item.status) ]
+         ]
+            ++ (if item.waiting then
+                    [ span [ A.class "mnemo-thread-waiting" ] [ text " · waiting for a person" ] ]
+
+                else
+                    []
+               )
+            ++ (case item.reason of
+                    Nothing ->
+                        []
+
+                    Just reason ->
+                        [ div [ A.class "mnemo-run-meta" ] [ text reason ] ]
+               )
+            ++ (case item.decision of
+                    Nothing ->
+                        []
+
+                    Just decision ->
+                        [ div [ A.class "mnemo-thread-ask" ]
+                            [ div [ A.class "mnemo-run-meta" ] [ text (Thread.decisionKindText decision.kind) ]
+                            , div [ A.class "mnemo-thread-ask-text" ] [ text decision.prompt ]
+                            ]
+                        ]
+               )
+        )
+
+
+viewThreadTexts : Dict.Dict String Decode.StepRunDetail -> List (Html Msg)
+viewThreadTexts stepRuns =
+    let
+        found =
+            Thread.texts stepRuns
+    in
+    [ viewThreadText "Brainstorm" "The brainstorm is not written yet." found.brainstorm
+    , viewThreadText "Proposal" "The proposal is not written yet." found.proposal
+    ]
+
+
+viewThreadText : String -> String -> Maybe Thread.TextItem -> Html Msg
+viewThreadText label missing item =
+    div [ A.class "mnemo-thread-text" ] <|
+        (div [ A.class "mnemo-run-title" ]
+            [ text
+                (case item of
+                    Nothing ->
+                        label
+
+                    Just found ->
+                        label ++ " · " ++ found.path
+                )
+            ]
+        )
+            :: (case item of
+                    Nothing ->
+                        [ div [ A.class "muted" ] [ text missing ] ]
+
+                    Just found ->
+                        [ div [ A.class "mnemo-thread-body" ] [ text found.body ] ]
+               )
 
 
 viewGraph : Model -> Graph -> Html Msg

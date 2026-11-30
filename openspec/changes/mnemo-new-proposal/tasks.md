@@ -56,11 +56,11 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 5. The conversation thread
 
-- [ ] 5.1 Checks first, on the run's thread: the order of the steps and each of their statuses (the
+- [x] 5.1 Checks first, on the run's thread: the order of the steps and each of their statuses (the
   scenarios of *The thread follows the run as it passes*), and the texts the thread shows when a step
   output or a file of the change names them (the scenarios of *The thread shows the brainstorm and the
   proposal texts*).
-- [ ] 5.2 Add the conversation thread to the Mnemo entry (decision 1, the run read from decision 4);
+- [x] 5.2 Add the conversation thread to the Mnemo entry (decision 1, the run read from decision 4);
   make 5.1 pass. A step that reaches a human gate is marked as waiting, with a text and not by colour
   alone.
 

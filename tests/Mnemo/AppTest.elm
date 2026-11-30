@@ -15,6 +15,7 @@ import Mnemo.App as App
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.NewProposal as NewProposal
+import Mnemo.Thread as Thread
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -101,6 +102,75 @@ startAnswer =
             , steps = []
             , launch = { pid = 0, log = Nothing }
             }
+
+
+threadStep : String -> String -> Decode.Step
+threadStep id status =
+    { id = id
+    , status = status
+    , reason = Nothing
+    , stepRuns = []
+    , gate = Nothing
+    }
+
+
+threadInbox : List Decode.Decision
+threadInbox =
+    D.decodeString Decode.inboxDecoder Fixtures.inboxJson
+        |> Result.withDefault []
+
+
+proposalStepRun : Decode.StepRunDetail
+proposalStepRun =
+    D.decodeString Decode.stepRunDetailDecoder Fixtures.stepRunProposalJson
+        |> Result.withDefault
+            { key = "run|poc|r1/proposal/-/1"
+            , status = "passed"
+            , attempt = 1
+            , reason = Nothing
+            , cardTokens = 0
+            , promptTokens = 0
+            , output = Nothing
+            }
+
+
+threadDetail : Decode.RunDetail
+threadDetail =
+    let
+        base =
+            D.decodeString Decode.runDetailDecoder Fixtures.runJson
+                |> Result.withDefault
+                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing) (List.head runs)
+                    , steps = []
+                    }
+
+        oldRun =
+            base.run
+
+        waitingRun =
+            { oldRun | key = "run|poc|waiting-1" }
+    in
+    { base
+        | run = waitingRun
+        , steps = [ threadStep "ask" "waiting", threadStep "gate" "waiting" ]
+    }
+
+
+threadModel : App.Model
+threadModel =
+    let
+        state =
+            Thread.initial
+    in
+    { modelWithSession
+        | selectedRun = Just "run|poc|waiting-1"
+        , runDetail = Just threadDetail
+        , thread =
+            { state
+                | inbox = threadInbox
+                , stepRuns = Dict.fromList [ ( proposalStepRun.key, proposalStepRun ) ]
+            }
+    }
 
 
 suite : Test
@@ -557,6 +627,46 @@ suite =
                     App.view { modelWithSession | note = Just "A note.", noteNotice = Just "Saving the note…" }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "Saving the note…" ]
+            , test "the thread shows its steps in order with their statuses" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "ask", Selector.text "waiting" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
+                                |> Query.index 1
+                                |> Query.has [ Selector.text "gate", Selector.text "waiting" ]
+                        ]
+                        ()
+            , test "a waiting step says so in words and shows its question" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "waiting for a person"
+                            , Selector.text "Which files hold the rules?"
+                            ]
+            , test "the thread shows the proposal text with its path" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "openspec/changes/fixture-change/proposal.md"
+                            , Selector.text "A person at an approval gate cannot see what a run proposes."
+                            ]
+            , test "the thread says the brainstorm is not written yet" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "The brainstorm is not written yet." ]
             , test "the panel lists an available and an unavailable workflow with its reason" <|
                 \_ ->
                     let
