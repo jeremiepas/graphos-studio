@@ -35,23 +35,23 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 3. The New proposal panel
 
-- [ ] 3.1 Checks first, on pure functions: the order of the workflows list (configuration order,
+- [x] 3.1 Checks first, on pure functions: the order of the workflows list (configuration order,
   available first, the reason of each), the suggestion of a kebab-case name from a prompt (the scenarios
   *A kebab-case change name is suggested from the prompt*), and the filling of the picker from the
   chosen workflow (the scenarios of *The picker fills the chosen workflow with the prompt*).
-- [ ] 3.2 Add the New proposal panel to the Mnemo entry (decision 1), the read of `GET /api/workflows`
+- [x] 3.2 Add the New proposal panel to the Mnemo entry (decision 1), the read of `GET /api/workflows`
   to the poll, the workflow picker, the suggested name and the prompt (decisions 2 and 3); make 3.1
   pass. A console that answers `404` on `/api/workflows` hides the picker and says why (test first).
 
 ## 4. The start and its answer
 
-- [ ] 4.1 Checks first: the request of the start (its route, `X-CSRF-Token`, the body, the `by`) and
+- [x] 4.1 Checks first: the request of the start (its route, `X-CSRF-Token`, the body, the `by`) and
   the state of the panel after each outcome (waiting, started, refused), for the five scenarios of
   *The page starts the run and shows the answer*.
-- [ ] 4.2 Add the start write to `Api.elm` and the panel states to the model (decision 7, the name from
+- [x] 4.2 Add the start write to `Api.elm` and the panel states to the model (decision 7, the name from
   decision 9); make 4.1 pass. The start control is disabled while sending, so one click sends one
   write.
-- [ ] 4.3 Check first: the scenario *A start or an answer is refused* of `mnemo-workbench`, as a test
+- [x] 4.3 Check first: the scenario *A start or an answer is refused* of `mnemo-workbench`, as a test
   that lists every non-`GET` request the update can produce and finds no cancel. Then make it pass.
 
 ## 5. The conversation thread

@@ -6,6 +6,7 @@ last data. The views keep the empty, stale and session-expired states distinct
 and the controls reachable.
 -}
 
+import Dict
 import Expect
 import Html.Attributes as A
 import Json.Decode as D
@@ -13,6 +14,7 @@ import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
+import Mnemo.NewProposal as NewProposal
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -55,6 +57,50 @@ modelWithSession =
         , runs = runs
         , runsLoaded = True
     }
+
+
+workflowEntries : List Decode.WorkflowEntry
+workflowEntries =
+    D.decodeString Decode.workflowsDecoder Fixtures.workflowsJson
+        |> Result.withDefault []
+
+
+proposalModel : App.Model
+proposalModel =
+    let
+        proposal =
+            NewProposal.initial
+
+        chosen =
+            { proposal
+                | workflows = workflowEntries
+                , loaded = True
+                , chosen = Just "w-startable"
+                , prompt = "plan a change"
+                , params = NewProposal.fieldsFor { params = [ "change", "topic" ], prompt = "plan a change" }
+                , by = "ana"
+            }
+    in
+    { modelWithSession | proposal = chosen }
+
+
+startAnswer : Decode.StartAnswer
+startAnswer =
+    D.decodeString Decode.startAnswerDecoder Fixtures.startJson
+        |> Result.withDefault
+            { run =
+                { key = "run|poc|r1"
+                , workflow = "mnemo-plan"
+                , status = "stopped"
+                , started = ""
+                , ended = Nothing
+                , stepRuns = 0
+                , waiting = 0
+                , tokens = Nothing
+                }
+            , steps = []
+            , launch = { pid = 0, log = Nothing }
+            }
 
 
 suite : Test
@@ -234,6 +280,186 @@ suite =
                         |> Tuple.first
                         |> .note
                         |> Expect.equal Nothing
+            , test "the start's body carries the workflow, its params and the by, and no other key" <|
+                \_ ->
+                    let
+                        value =
+                            Api.startBody
+                                { workflow = "mnemo-plan"
+                                , params = [ ( "change", "a-plan" ), ( "topic", "a plan" ) ]
+                                , by = "ana"
+                                }
+                    in
+                    case D.decodeValue (D.keyValuePairs D.value) value of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok fields ->
+                            Expect.all
+                                [ \_ -> Expect.equal [ "by", "params", "workflow" ] (List.sort (List.map Tuple.first fields))
+                                , \_ ->
+                                    Expect.equal
+                                        (Ok "ana")
+                                        (D.decodeValue (D.field "by" D.string) value)
+                                , \_ ->
+                                    Expect.equal
+                                        (Ok [ ( "change", "a-plan" ), ( "topic", "a plan" ) ])
+                                        (D.decodeValue (D.field "params" (D.dict D.string)) value
+                                            |> Result.map Dict.toList
+                                            |> Result.map List.sort
+                                            |> Result.mapError D.errorToString
+                                        )
+                                ]
+                                ()
+            , test "a start accepted opens the run's thread" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (App.GotStart (Ok (Api.Accepted startAnswer))) proposalModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just "run|poc|r1") updated.selectedRun
+                        , \_ -> Expect.equal (Just [ "a" ]) (Maybe.map (\detail -> List.map .id detail.steps) updated.runDetail)
+                        , \_ ->
+                            case updated.proposal.start of
+                                NewProposal.Accepted answer ->
+                                    Expect.equal 4242 answer.launch.pid
+
+                                _ ->
+                                    Expect.fail "the start is not shown as accepted"
+                        ]
+                        ()
+            , test "a refused start keeps the prompt and the name and shows the message" <|
+                \_ ->
+                    let
+                        refusal =
+                            { status = 409
+                            , message = "a run with the same parameters is not final: run|poc|r1"
+                            , key = Just "run|poc|r1"
+                            , run = Nothing
+                            }
+
+                        updated =
+                            App.update (App.GotStart (Ok (Api.Refused refusal))) proposalModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "plan a change" updated.proposal.prompt
+                        , \_ -> Expect.equal "ana" updated.proposal.by
+                        , \_ ->
+                            case updated.proposal.start of
+                                NewProposal.Refused shown ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal 409 shown.status
+                                        , \_ -> Expect.equal True (String.contains "run|poc|r1" shown.message)
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the refusal is not shown"
+                        ]
+                        ()
+            , test "every start refusal keeps the prompt and shows the console's message" <|
+                \_ ->
+                    let
+                        cases =
+                            [ ( 403, Fixtures.startNoCsrfJson )
+                            , ( 400, Fixtures.startMalformedJson )
+                            , ( 400, Fixtures.startParameterMissingJson )
+                            , ( 404, Fixtures.startNotImportedJson )
+                            , ( 404, Fixtures.startNotStartableJson )
+                            , ( 409, Fixtures.startBusyJson )
+                            , ( 409, Fixtures.startLiveRunJson )
+                            , ( 503, Fixtures.startLaunchFailedJson )
+                            ]
+
+                        check ( status, raw ) =
+                            case D.decodeString Decode.refusalDecoder raw of
+                                Err err ->
+                                    Expect.fail (D.errorToString err)
+
+                                Ok refusal ->
+                                    let
+                                        updated =
+                                            App.update
+                                                (App.GotStart (Ok (Api.Refused { refusal | status = status })))
+                                                proposalModel
+                                                |> Tuple.first
+                                    in
+                                    case updated.proposal.start of
+                                        NewProposal.Refused shown ->
+                                            Expect.all
+                                                [ \_ -> Expect.equal status shown.status
+                                                , \_ -> Expect.equal "plan a change" updated.proposal.prompt
+                                                , \_ -> Expect.equal "ana" updated.proposal.by
+                                                , \_ -> Expect.equal False (String.isEmpty shown.message)
+                                                ]
+                                                ()
+
+                                        _ ->
+                                            Expect.fail "the refusal is not shown"
+                    in
+                    Expect.all (List.map (\item _ -> check item) cases) ()
+            , test "a failed launch keeps the stored run on the refusal" <|
+                \_ ->
+                    case D.decodeString Decode.refusalDecoder Fixtures.startLaunchFailedJson of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok refusal ->
+                            let
+                                updated =
+                                    App.update
+                                        (App.GotStart (Ok (Api.Refused { refusal | status = 503 })))
+                                        proposalModel
+                                        |> Tuple.first
+                            in
+                            case updated.proposal.start of
+                                NewProposal.Refused shown ->
+                                    Expect.equal (Just "run|poc|r1") (Maybe.map .key shown.run)
+
+                                _ ->
+                                    Expect.fail "the refusal is not shown"
+            , test "the start control sends one write while sending" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update App.StartRun proposalModel |> Tuple.first
+                    in
+                    case updated.proposal.start of
+                        NewProposal.Sending ->
+                            Expect.pass
+
+                        _ ->
+                            Expect.fail "the start did not enter its sending state"
+            , test "a start that is not ready sends nothing" <|
+                \_ ->
+                    let
+                        proposal =
+                            proposalModel.proposal
+
+                        notReady =
+                            { proposalModel | proposal = { proposal | by = "" } }
+
+                        updated =
+                            App.update App.StartRun notReady |> Tuple.first
+                    in
+                    case updated.proposal.start of
+                        NewProposal.Idle ->
+                            Expect.pass
+
+                        _ ->
+                            Expect.fail "a start that is not ready still entered a state"
+            , test "no request the panel can produce cancels, resumes or retries a run" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> Expect.equal False (List.any (\request -> String.contains "cancel" request) NewProposal.requests)
+                        , \_ -> Expect.equal False (List.any (\request -> String.contains "resume" request) NewProposal.requests)
+                        , \_ -> Expect.equal False (List.any (\request -> String.contains "retry" request) NewProposal.requests)
+                        , \_ -> Expect.equal True (List.all (String.startsWith "POST /api/runs") NewProposal.requests)
+                        ]
+                        ()
             ]
         , describe "view"
             [ test "the spaces panel marks the session's space" <|
@@ -331,5 +557,69 @@ suite =
                     App.view { modelWithSession | note = Just "A note.", noteNotice = Just "Saving the note…" }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "Saving the note…" ]
+            , test "the panel lists an available and an unavailable workflow with its reason" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | workflows = workflowEntries, loaded = True }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "w-startable" ]
+                        , \_ -> html |> Query.has [ Selector.text "w-missing" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.text "the workflow is not imported in the space poc" ]
+                        ]
+                        ()
+            , test "a console without the route hides the picker and says why" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | notServed = True, workflows = [] }
+                            }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text
+                                "This console does not list startable workflows (GET /api/workflows)."
+                            ]
+            , test "a space with no startable workflow says so" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | loaded = True, workflows = [] }
+                            }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "No workflow can be started from here." ]
+            , test "the chosen workflow draws the suggested change and the prompt" <|
+                \_ ->
+                    App.view proposalModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.attribute (A.attribute "value" "plan-a-change") ]
+            , test "the start is a labelled control, reachable by keyboard" <|
+                \_ ->
+                    App.view proposalModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.tag "button", Selector.text "Start the run" ]
             ]
         ]

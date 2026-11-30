@@ -23,6 +23,7 @@ import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Ses
 import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
 import Mnemo.Layout as Layout
+import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Status as Status
 import Studio.DesignSystem.Components as UI
@@ -61,6 +62,7 @@ type alias Model =
     , stepRunNotice : Maybe String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
+    , proposal : NewProposal.State
     }
 
 
@@ -88,6 +90,7 @@ initialModel =
     , stepRunNotice = Nothing
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
+    , proposal = NewProposal.initial
     }
 
 
@@ -111,6 +114,13 @@ type Msg
     | Retry
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
+    | GotWorkflows (Result Api.Error (List Decode.WorkflowEntry))
+    | SetPrompt String
+    | PickWorkflow String
+    | SetParam String String
+    | SetBy String
+    | StartRun
+    | GotStart (Result Api.Error Api.StartOutcome)
 
 
 
@@ -133,7 +143,7 @@ update msg model =
                 , runsLoading = True
                 , orchestrator = Orchestrator.Loading
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
             )
 
         GotSession (Err Api.Unauthorized) ->
@@ -175,8 +185,9 @@ update msg model =
                 , stepRunKey = Nothing
                 , stepRunNotice = Nothing
                 , orchestrator = Orchestrator.Loading
+                , proposal = NewProposal.initial
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
             )
 
         GotSpace (Err Api.Unauthorized) ->
@@ -236,6 +247,197 @@ update msg model =
             ( { model
                 | noteNotice = Just (describeError "/api/session/space" err)
               }
+            , Cmd.none
+            )
+
+        GotWorkflows (Ok entries) ->
+            ( { model
+                | proposal =
+                    let
+                        proposal =
+                            model.proposal
+                    in
+                    { proposal
+                        | workflows = entries
+                        , loaded = True
+                        , notServed = False
+                        , notice = Nothing
+                        , chosen =
+                            case proposal.chosen of
+                                Nothing ->
+                                    Nothing
+
+                                Just name ->
+                                    if List.any (\entry -> entry.workflow == name) entries then
+                                        Just name
+
+                                    else
+                                        Nothing
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.NotFound) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal | workflows = [], loaded = False, notServed = True, notice = Nothing, chosen = Nothing }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | notice = Just "401 from /api/workflows: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal
+                        | notice =
+                            Just
+                                (describeError "/api/workflows" err
+                                    ++ (if List.isEmpty proposal.workflows then
+                                            ""
+
+                                        else
+                                            " The last workflows stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        SetPrompt value ->
+            ( { model | proposal = updatePrompt value model.proposal }, Cmd.none )
+
+        PickWorkflow name ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    case chosenEntryFor (Just name) proposal.workflows of
+                        Just entry ->
+                            if entry.available then
+                                { proposal
+                                    | chosen = Just name
+                                    , params = NewProposal.fieldsFor { params = entry.params, prompt = proposal.prompt }
+                                    , start = NewProposal.Idle
+                                }
+
+                            else
+                                proposal
+
+                        Nothing ->
+                            proposal
+              }
+            , Cmd.none
+            )
+
+        SetParam name value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | params = Dict.insert name value proposal.params } }
+            , Cmd.none
+            )
+
+        SetBy value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | by = value } }
+            , Cmd.none
+            )
+
+        StartRun ->
+            let
+                proposal =
+                    model.proposal
+            in
+            case ( model.session, proposal.chosen ) of
+                ( Just session, Just workflow ) ->
+                    if NewProposal.startReady proposal then
+                        ( { model | proposal = { proposal | start = NewProposal.Sending } }
+                        , Api.startRun
+                            { csrf = session.csrf
+                            , workflow = workflow
+                            , params = NewProposal.startParams proposal
+                            , by = proposal.by
+                            }
+                            GotStart
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotStart (Ok (Api.Accepted answer)) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal = { proposal | start = NewProposal.Accepted answer }
+                , selectedRun = Just answer.run.key
+                , runDetail = Just { run = answer.run, steps = answer.steps }
+                , runDetailNotice = Nothing
+                , graph = Nothing
+                , graphNotice = Nothing
+              }
+            , Api.getGraph answer.run.key GotGraph
+            )
+
+        GotStart (Ok (Api.Refused refusal)) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Refused refusal } }
+            , Cmd.none
+            )
+
+        GotStart (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | start = NewProposal.Failed "401 from /api/runs: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotStart (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Failed (describeError "/api/runs" err) } }
             , Cmd.none
             )
 
@@ -338,6 +540,7 @@ update msg model =
                     ( { model | now = posix }
                     , Cmd.batch
                         (Api.getRuns GotRuns
+                            :: Api.getWorkflows GotWorkflows
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: (case model.selectedRun of
                                     Just key ->
@@ -449,7 +652,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Task.perform FetchOrchestrator Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -509,6 +712,31 @@ clearNotices model =
         , graphNotice = Nothing
         , stepRunNotice = Nothing
     }
+
+
+{-| The prompt is the one field every picker field derives from: `change` is
+suggested from it, `idea` or `topic` takes it whole. Editing the prompt again
+refills those three and leaves every other parameter to the person.
+-}
+updatePrompt : String -> NewProposal.State -> NewProposal.State
+updatePrompt value proposal =
+    { proposal
+        | prompt = value
+        , params =
+            case chosenEntryFor proposal.chosen proposal.workflows of
+                Just entry ->
+                    NewProposal.fieldsFor { params = entry.params, prompt = value }
+
+                Nothing ->
+                    proposal.params
+    }
+
+
+chosenEntryFor : Maybe String -> List Decode.WorkflowEntry -> Maybe Decode.WorkflowEntry
+chosenEntryFor chosen workflows =
+    chosen
+        |> Maybe.andThen
+            (\name -> List.filter (\entry -> entry.workflow == name) workflows |> List.head)
 
 
 describeError : String -> Api.Error -> String
@@ -688,11 +916,184 @@ viewNoteBody model =
             ]
 
 
+viewNewProposal : Model -> Html Msg
+viewNewProposal model =
+    div [ A.class "mnemo-new-proposal" ]
+        [ UI.panel "New proposal" (viewNewProposalBody model) ]
+
+
+viewNewProposalBody : Model -> List (Html Msg)
+viewNewProposalBody model =
+    case model.session of
+        Nothing ->
+            [ text "" ]
+
+        Just _ ->
+            if model.sessionExpired then
+                [ text "" ]
+
+            else if model.proposal.notServed then
+                [ div [ A.class "muted" ]
+                    [ text "This console does not list startable workflows (GET /api/workflows)." ]
+                ]
+
+            else
+                let
+                    proposal =
+                        model.proposal
+                in
+                (case proposal.notice of
+                    Nothing ->
+                        []
+
+                    Just message ->
+                        [ noticeText "mnemo-notice" message ]
+                )
+                    ++ (if not proposal.loaded then
+                            [ UI.emptyState "Loading the startable workflows…" ]
+
+                        else if List.isEmpty proposal.workflows then
+                            [ UI.emptyState "No workflow can be started from here." ]
+
+                        else
+                            viewProposalForm proposal
+                       )
+
+
+viewProposalForm : NewProposal.State -> List (Html Msg)
+viewProposalForm proposal =
+    [ UI.field "The prompt" (UI.textInput
+        { value = proposal.prompt
+        , placeholder = "What should the run do?"
+        , onInput = SetPrompt
+        }
+      )
+    , div [ A.class "mnemo-workflow-list" ]
+        (List.map viewWorkflowChoice (NewProposal.orderedWorkflows proposal.workflows))
+    ]
+        ++ (case NewProposal.chosenEntry proposal of
+                Nothing ->
+                    []
+
+                Just entry ->
+                    List.map (viewParamField proposal) entry.params
+                        ++ [ UI.field "Your name" (UI.textInput
+                                { value = proposal.by
+                                , placeholder = "ana"
+                                , onInput = SetBy
+                                }
+                           )
+                           , div [ A.class "mnemo-proposal-actions" ]
+                                [ UI.btnPrimary
+                                    { label = "Start the run"
+                                    , enabled = NewProposal.startReady proposal
+                                    , onPress = StartRun
+                                    }
+                                ]
+                           ]
+                        ++ viewStartAnswer proposal.start
+           )
+
+
+viewWorkflowChoice : Decode.WorkflowEntry -> Html Msg
+viewWorkflowChoice entry =
+    if entry.available then
+        div [ A.class "mnemo-workflow-choice" ]
+            (UI.navItem
+                { label = entry.workflow
+                , selected = False
+                , onPress = PickWorkflow entry.workflow
+                }
+                :: (case entry.description of
+                        Nothing ->
+                            []
+
+                        Just description ->
+                            [ div [ A.class "mnemo-run-meta" ] [ text description ] ]
+                   )
+            )
+
+    else
+        div [ A.class "mnemo-workflow-choice mnemo-workflow-unavailable" ]
+            [ span [ A.class "mnemo-run-title" ] [ text entry.workflow ]
+            , UI.badge "muted" "not available"
+            , div [ A.class "mnemo-run-meta" ]
+                [ text (Maybe.withDefault "The console does not say why." entry.reason) ]
+            ]
+
+
+viewParamField : NewProposal.State -> String -> Html Msg
+viewParamField proposal name =
+    UI.field (name ++ " *") (UI.textInput
+        { value = Maybe.withDefault "" (Dict.get name proposal.params)
+        , placeholder = name
+        , onInput = SetParam name
+        }
+    )
+
+
+viewStartAnswer : NewProposal.StartState -> List (Html Msg)
+viewStartAnswer start =
+    case start of
+        NewProposal.Idle ->
+            []
+
+        NewProposal.Sending ->
+            [ div [ A.class "mnemo-notice" ] [ text "Starting the run…" ] ]
+
+        NewProposal.Accepted answer ->
+            [ div [ A.class "mnemo-notice" ]
+                [ text
+                    ("The console accepted the run "
+                        ++ answer.run.key
+                        ++ " ("
+                        ++ answer.run.status
+                        ++ ")."
+                    )
+                , text
+                    (" Launched by process "
+                        ++ String.fromInt answer.launch.pid
+                        ++ (case answer.launch.log of
+                                Nothing ->
+                                    "."
+
+                                Just log ->
+                                    ", writing " ++ log ++ "."
+                           )
+                    )
+                , text " The thread opens on it."
+                ]
+            ]
+
+        NewProposal.Refused refusal ->
+            [ noticeText "mnemo-notice-error"
+                ("The console refused the start (HTTP "
+                    ++ String.fromInt refusal.status
+                    ++ "): "
+                    ++ (if String.isEmpty refusal.message then
+                            "it gave no message."
+
+                        else
+                            refusal.message
+                       )
+                )
+            ]
+
+        NewProposal.Failed message ->
+            [ noticeText "mnemo-notice-error" ("The start did not reach the console: " ++ message) ]
+
+
+noticeText : String -> String -> Html Msg
+noticeText level message =
+    div [ A.class level ] [ span [] [ text message ] ]
+
+
 viewRuns : Model -> Html Msg
 viewRuns model =
     div [ A.class "mnemo-runs" ] <|
         viewNote model
             :: viewOrchestrator model
+            :: viewNewProposal model
             :: (Maybe.map (notice "mnemo-notice") model.runsNotice
                     |> Maybe.withDefault (text "")
                )

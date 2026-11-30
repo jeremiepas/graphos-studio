@@ -95,6 +95,13 @@ status as it passes. The page reads it from `/api/runs/<run>`, already polled fo
 and refreshes it at the poll interval. A step that reaches a human gate is marked as waiting. The
 page fetches a run's thread when the run is selected in the panel, not every run at every poll.
 
+The run's board carries no gate, question or answer schema (measured on 2026-11-30 in
+`poc-graphos` `console-start-run-s1`, `Console.hs:672`): the waiting question and its schema are on
+`GET /api/inbox`. The thread therefore joins the steps of the selected run with the inbox items whose
+`run` is that run; the inbox is read on the same poll, and its items are kept only for the run the
+person follows. The write routes are the console's own `/inbox/<step-run>/answer` and
+`/inbox/<step-run>/approve`, as its own forms post them.
+
 | Alternative | Why not |
 |---|---|
 | A history route per step | The step runs are on the run the page already reads; a second route repeats it. |
