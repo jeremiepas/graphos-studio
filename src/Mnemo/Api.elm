@@ -1,6 +1,7 @@
-module Mnemo.Api exposing
+port module Mnemo.Api exposing
     ( Error(..)
     , RunList
+    , copyString
     , StartOutcome(..)
     , WriteResult
     , answerBody
@@ -18,6 +19,7 @@ module Mnemo.Api exposing
     , getStepRun
     , getWorkflows
     , saveNote
+    , saveTheme
     , selectSpace
     , startBody
     , startRun
@@ -215,6 +217,18 @@ saveNote config toMsg =
         }
 
 
+{-| Copy a value to the clipboard through the browser. It is a port declared
+here, where the state already imports the api, so the run list can copy a run
+key without a state-import cycle. The boot glue writes the value.
+-}
+port copyString : String -> Cmd msg
+
+
+{-| Store the chosen theme under `graphos-studio:theme`, the key the graph
+Studio already reads, so both pages open in the same theme. The boot glue wraps
+the write in try/catch: a browser without storage does not fail the page.
+-}
+port saveTheme : String -> Cmd msg
 {-| The result of a write of a question or gate: the status the console read,
 its message when it says one, and the author and time it recorded. A `200`
 records the author and the time; a `409` names the decision that won and its
