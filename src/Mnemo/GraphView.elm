@@ -91,7 +91,7 @@ viewGraph model graph =
         [ div [ A.class "mnemo-detail-title" ] [ text (graph.workflow ++ " · " ++ graph.run) ]
         , div [ A.class "mnemo-graph-layout" ]
             [ div [ A.class "mnemo-graph-main" ]
-                [ viewGraphToolbar
+                [ viewGraphToolbar viewport
                 , div [ A.class "mnemo-graph-scroll" ]
                     [ div [ A.id graphViewportId, A.class "mnemo-graph-viewport" ]
                         [ viewSvg model graph result viewport size positionById statusById stepRunByStep ]
@@ -103,13 +103,17 @@ viewGraph model graph =
         ]
 
 
-viewGraphToolbar : Html Msg
-viewGraphToolbar =
+{-| The zoom controls: zoom out is disabled when the view sits at or below the
+25% floor, which a fitted wide workflow does, so the button never looks like it
+zooms in.
+-}
+viewGraphToolbar : Layout.Viewport -> Html Msg
+viewGraphToolbar viewport =
     div [ A.class "mnemo-graph-toolbar" ]
         [ UI.iconButton
             { icon = "−"
             , label = "Zoom out"
-            , enabled = True
+            , enabled = viewport.scale > Layout.minScale
             , onPress = ZoomBy 0.8
             }
         , UI.iconButton

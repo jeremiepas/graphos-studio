@@ -217,13 +217,19 @@ fit viewportSize box =
 
 
 {-| Zoom by a factor around a point in viewport coordinates, so the graph stays
-under the cursor. The scale stays between 25% and 400%.
+under the cursor. The scale stays between 25% and 400%, except that a fitted
+view may already sit below 25% so a wide workflow still shows every node: the
+floor is then the current scale, so zooming out from a fitted view never snaps
+the graph back up to 25%.
 -}
 zoomAt : Float -> Float -> Float -> Viewport -> Viewport
 zoomAt centerX centerY factor viewport =
     let
+        floor =
+            min minScale viewport.scale
+
         scale =
-            clamp minScale maxScale (viewport.scale * factor)
+            clamp floor maxScale (viewport.scale * factor)
 
         ratio =
             scale / viewport.scale

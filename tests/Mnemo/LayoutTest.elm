@@ -182,6 +182,17 @@ suite =
                     , \_ -> Expect.within (Expect.Absolute 0.0001) Layout.minScale zoomedOut.scale
                     ]
                     ()
+        , test "zooming out of a fitted view never zooms in" <|
+            \_ ->
+                let
+                    fitted =
+                        { scale = 0.09, x = 0, y = 0 }
+                in
+                Expect.all
+                    [ \_ -> Expect.atMost 0.09 (Layout.zoomAt 500 300 0.8 fitted).scale
+                    , \_ -> Expect.within (Expect.Absolute 0.0001) 0.1125 (Layout.zoomAt 500 300 1.25 fitted).scale
+                    ]
+                    ()
         , test "panning by the step moves the view by that many pixels" <|
             \_ ->
                 let
