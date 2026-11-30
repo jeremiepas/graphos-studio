@@ -1,6 +1,7 @@
-module Mnemo.Api exposing
+port module Mnemo.Api exposing
     ( Error(..)
     , RunList
+    , copyString
     , getGraph
     , getOrchestrator
     , getRun
@@ -189,3 +190,10 @@ saveNote config toMsg =
         , timeout = Nothing
         , tracker = Nothing
         }
+
+
+{-| Copy a value to the clipboard through the browser. It is a port declared
+here, where the state already imports the api, so the run list can copy a run
+key without a state-import cycle. The boot glue writes the value.
+-}
+port copyString : String -> Cmd msg
