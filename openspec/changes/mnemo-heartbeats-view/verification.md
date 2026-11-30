@@ -65,10 +65,35 @@ studio:ci` runs it (`devenv.nix`). It only prints, and never fails the build.
 
 ## 1.3 Baseline of the hypothesis
 
-Not recorded: the hypothesis is a design hypothesis ("a person keeps a hand on
-the whole console instead of one space"), not a measured result, and the read
-baseline it asks for needs a console that serves the route. It is the work of
-task 1.3, blocked with the rest of the view until the console serves it.
+**Read on 2026-11-30T17:44:10Z**, read-only, against the memory graph (Neo4j,
+the `Orchestrator` label). The query was:
+
+```cypher
+MATCH (o:Orchestrator)
+WHERE o.key CONTAINS '|heartbeat'
+RETURN o.space AS space, o.at AS at, o.sequence AS sequence,
+       o.held AS held, o.left_to_person AS left_to_person
+ORDER BY at DESC
+```
+
+It returned five spaces carrying an orchestrator heartbeat:
+
+| space | last heartbeat | sequence | held | left to a person | live at the read |
+|---|---|---|---|---|---|
+| `homelab` | 2026-11-30T17:44:08Z | 899 | 0 | 5 | yes |
+| `graphos` | 2026-11-30T17:44:06Z | 933 | 0 | 6 | yes |
+| `graphos-studio` | 2026-11-30T17:43:59Z | 1720 | 5 | 0 | yes |
+| `console` | 2026-11-30T17:43:44Z | 1167 | 1 | 17 | yes |
+| `orchestrator-view-check` | 2026-11-26T22:25:08Z | 1 | 0 | 0 | no |
+
+The console's four served spaces in the dev stack (`console`, `graphos-studio`,
+`graphos`, `homelab`) each had a live orchestrator at the read: **4 live of 4
+served spaces**. The fifth heartbeat is the recorded test space of
+`mnemo-orchestrator-view`, last written on 2026-11-26; it is dead, and this is
+the kind of not-live orchestrator the Heartbeats view must show rather than
+hide. The figures are a baseline only: the hypothesis is that a person who sees
+all spaces on one page keeps a hand on the whole console, and it is not measured
+by this task.
 
 ## 2. The decoders
 

@@ -8,17 +8,17 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 1. The contract and the baseline
 
-- [ ] 1.1 Record in `verification.md` what the pinned Mnemo of the dev stack serves under `/api` and
+- [x] 1.1 Record in `verification.md` what the pinned Mnemo of the dev stack serves under `/api` and
   whether `mnemo/test/fixtures/console-api/` exists in `poc-graphos` at that pin, and whether
   `console-orchestrators` is applied.
-- [ ] 1.2 Write the fixtures of the contract into `tests/Mnemo/fixtures/provisional/` (or copy the
+- [x] 1.2 Write the fixtures of the contract into `tests/Mnemo/fixtures/provisional/` (or copy the
   emitted files into `tests/Mnemo/fixtures/` when they exist): the `GET /api/orchestrators` answer
   with one live and one dead orchestrator on two spaces, each with its last heartbeat, its sequence,
   its held/launched/left-to-a-person, its causes, its restarts, its last exit and the path of its log;
   the answer of start, stop and beat for `200`, and of `401`, `403`, `409`, `422`. Add a step to
   `studio:ci` that prints the name of every file under `provisional/` (it does not fail the build);
   check first that it prints nothing on `main` and the new files on this branch.
-- [ ] 1.3 A person's step, read-only on the memory graph of the `graphos-studio` space: the number of
+- [x] 1.3 A person's step, read-only on the memory graph of the `graphos-studio` space: the number of
   spaces the console serves, and how many of their orchestrators are live. Record the figures and the
   query, as the baseline of the hypothesis.
 
