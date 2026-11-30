@@ -39,7 +39,7 @@
 
 ## 6. Graph
 
-- [ ] 6.1 Add `Layout.Viewport`, `fit`, `zoomAt` and `pan`, with `tests/Mnemo/LayoutTest.elm`
+- [x] 6.1 Add `Layout.Viewport`, `fit`, `zoomAt` and `pan`, with `tests/Mnemo/LayoutTest.elm`
   (fit of a 16-node layout, zoom limits 25%–400%, pan step). Verify: the tests pass.
 - [ ] 6.2 Wire zoom buttons, Ctrl/⌘ + wheel, drag, arrow keys and fit. Keep the viewport on poll and
   reset it on a new run. Verify: an `AppTest` case for *Polling keeps the view*, and a manual check
