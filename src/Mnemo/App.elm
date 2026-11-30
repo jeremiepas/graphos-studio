@@ -14,6 +14,7 @@ The session holds the selected space; the only write is its selection.
 
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A
+import Json.Decode as D
 import Mnemo.GraphView exposing (viewDetail)
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (viewNotice)
@@ -35,7 +36,7 @@ type alias Model =
     State.Model
 
 
-init : () -> ( Model, Cmd Msg )
+init : D.Value -> ( Model, Cmd Msg )
 init =
     State.init
 
@@ -106,7 +107,31 @@ viewHeader model =
                 [ Maybe.map (viewNotice model) model.sessionNotice
                 , Maybe.map (viewNotice model) model.selectionNotice
                 ]
+            ++ [ themeToggle model ]
         )
+
+
+{-| The header's light/dark toggle: it applies at once and stores the choice
+under `graphos-studio:theme`, the key the graph Studio reads.
+-}
+themeToggle : Model -> Html Msg
+themeToggle model =
+    case model.theme of
+        Tokens.Dark ->
+            UI.iconButton
+                { icon = "☀"
+                , label = "Switch to the light theme"
+                , enabled = True
+                , onPress = ToggleTheme
+                }
+
+        Tokens.Light ->
+            UI.iconButton
+                { icon = "☾"
+                , label = "Switch to the dark theme"
+                , enabled = True
+                , onPress = ToggleTheme
+                }
 
 
 {-| The session is not a failed read: the console answered, but the one-time

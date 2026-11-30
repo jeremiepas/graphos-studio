@@ -9,6 +9,7 @@ port module Mnemo.Api exposing
     , getSession
     , getStepRun
     , saveNote
+    , saveTheme
     , selectSpace
     )
 
@@ -197,3 +198,10 @@ here, where the state already imports the api, so the run list can copy a run
 key without a state-import cycle. The boot glue writes the value.
 -}
 port copyString : String -> Cmd msg
+
+
+{-| Store the chosen theme under `graphos-studio:theme`, the key the graph
+Studio already reads, so both pages open in the same theme. The boot glue wraps
+the write in try/catch: a browser without storage does not fail the page.
+-}
+port saveTheme : String -> Cmd msg

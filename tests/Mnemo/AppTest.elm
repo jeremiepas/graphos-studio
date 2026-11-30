@@ -9,11 +9,13 @@ and the controls reachable.
 import Expect
 import Html.Attributes as A
 import Json.Decode as D
+import Json.Encode as E
 import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
+import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -265,6 +267,48 @@ suite =
                         |> Tuple.first
                         |> .note
                         |> Expect.equal Nothing
+            ]
+        , describe "theme"
+            [ test "nothing stored and a dark system opens dark" <|
+                \_ ->
+                    App.init
+                        (E.object
+                            [ ( "storedTheme", E.null )
+                            , ( "prefersDark", E.bool True )
+                            ]
+                        )
+                        |> Tuple.first
+                        |> .theme
+                        |> Expect.equal Tokens.Dark
+            , test "a stored theme wins over the system preference" <|
+                \_ ->
+                    App.init
+                        (E.object
+                            [ ( "storedTheme", E.string "light" )
+                            , ( "prefersDark", E.bool True )
+                            ]
+                        )
+                        |> Tuple.first
+                        |> .theme
+                        |> Expect.equal Tokens.Light
+            , test "the header toggle switches to the other theme" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update State.ToggleTheme { initialModel | theme = Tokens.Light }
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Tokens.Dark updated.theme
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.attribute (A.attribute "aria-label" "Switch to the light theme") ]
+                        ]
+                        ()
             ]
         , describe "view"
             [ test "the spaces panel marks the session's space" <|

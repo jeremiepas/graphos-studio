@@ -16,7 +16,8 @@ model and messages, so App.elm does not sit in an import cycle with them.
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Orchestrator as Orchestrator
-import Studio.DesignSystem.Tokens exposing (Theme(..))
+import Json.Decode as D
+import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
 import Time
 
@@ -120,6 +121,7 @@ type Msg
     | CopyDetail String
     | ToggleNoticeDetails String
     | DismissNotice String String
+    | ToggleTheme
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
 
@@ -128,9 +130,47 @@ type Msg
 -- INIT / UPDATE
 
 
-init : () -> ( Model, Cmd Msg )
-init _ =
-    ( initialModel, Api.getSession GotSession )
+{-| What `boot.js` passes: the theme stored under `graphos-studio:theme` (or
+`Nothing` when storage is empty or unavailable) and the system's
+`prefers-color-scheme`. Storage that cannot be read never fails the page.
+-}
+type alias Flags =
+    { storedTheme : Maybe String
+    , prefersDark : Bool
+    }
+
+
+flagsDecoder : D.Decoder Flags
+flagsDecoder =
+    D.map2 Flags
+        (D.oneOf [ D.field "storedTheme" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "prefersDark" D.bool, D.succeed False ])
+
+
+init : D.Value -> ( Model, Cmd Msg )
+init flagsValue =
+    let
+        flags =
+            D.decodeValue flagsDecoder flagsValue
+                |> Result.withDefault { storedTheme = Nothing, prefersDark = False }
+    in
+    ( { initialModel | theme = themeFromFlags flags }
+    , Api.getSession GotSession
+    )
+
+
+themeFromFlags : Flags -> Theme
+themeFromFlags flags =
+    case flags.storedTheme of
+        Just stored ->
+            Tokens.themeFromString stored
+
+        Nothing ->
+            if flags.prefersDark then
+                Dark
+
+            else
+                Light
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -544,6 +584,20 @@ update msg model =
         DismissNotice route detail ->
             ( { model | dismissed = ( route, detail ) :: model.dismissed }
             , Cmd.none
+            )
+
+        ToggleTheme ->
+            let
+                theme =
+                    case model.theme of
+                        Light ->
+                            Dark
+
+                        Dark ->
+                            Light
+            in
+            ( { model | theme = theme }
+            , Api.saveTheme (Tokens.themeToString theme)
             )
 
 

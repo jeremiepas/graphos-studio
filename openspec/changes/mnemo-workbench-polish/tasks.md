@@ -31,10 +31,10 @@
 
 ## 5. Theme
 
-- [ ] 5.1 Pass `storedTheme` and `prefersDark` from `boot.js` as flags (storage wrapped in
+- [x] 5.1 Pass `storedTheme` and `prefersDark` from `boot.js` as flags (storage wrapped in
   try/catch) and add the `saveTheme` port. Verify: the page opens dark with a dark system and
   nothing stored.
-- [ ] 5.2 Add the header toggle. Verify: switching updates the page and the key, and the graph
+- [x] 5.2 Add the header toggle. Verify: switching updates the page and the key, and the graph
   Studio opens in the same theme.
 
 ## 6. Graph
