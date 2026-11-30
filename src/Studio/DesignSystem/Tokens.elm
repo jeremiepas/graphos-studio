@@ -445,6 +445,17 @@ stylesheet theme =
             ("background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2)
         , rule ".mnemo-heartbeat-card:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-heartbeats-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-held-runs" ("margin-top:" ++ px t.s3)
+        , rule ".mnemo-held-runs-scroll" "overflow:auto"
+        , rule ".mnemo-held-table"
+            ("width:100%;border-collapse:collapse;font-size:" ++ px t.fontXs ++ ";color:" ++ t.text)
+        , rule ".mnemo-held-table th"
+            ("text-align:left;padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border ++ ";color:" ++ t.textMuted ++ ";font-weight:600")
+        , rule ".mnemo-held-table td"
+            ("padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border)
+        , rule ".mnemo-held-row" "cursor:pointer"
+        , rule ".mnemo-held-row:hover" ("background:" ++ t.surfaceAlt)
+        , rule ".mnemo-held-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:-1px")
         , rule ".mnemo-orchestrator-state" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;color:" ++ t.text ++ ";margin-bottom:" ++ px t.s1)
         , rule ".mnemo-orchestrator-heartbeat" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
         , rule ".mnemo-orchestrator-run"

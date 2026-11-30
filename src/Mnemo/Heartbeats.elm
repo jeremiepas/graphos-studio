@@ -8,6 +8,7 @@ module Mnemo.Heartbeats exposing
     , empty
     , fail
     , heartbeatText
+    , heldRuns
     , liveText
     , notServed
     , statusTone
@@ -20,7 +21,7 @@ age and never changes the state, and a dead or never-started orchestrator is
 shown as such.
 -}
 
-import Mnemo.Decode exposing (Card, Orchestrators)
+import Mnemo.Decode exposing (Card, HeldRun, Orchestrators)
 import Mnemo.Format as Format
 import Time
 
@@ -64,6 +65,14 @@ data state =
 cards : State -> List Card
 cards state =
     Maybe.map .cards (data state) |> Maybe.withDefault []
+
+
+{-| Every run process the orchestrators hold now, one row per run, in the order
+the console gives them. A run no orchestrator holds is not listed.
+-}
+heldRuns : State -> List HeldRun
+heldRuns state =
+    List.concatMap .holding (cards state)
 
 
 {-| A successful answer replaces the previous one, unless its `digest` is the

@@ -43,10 +43,10 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 4. The held runs are listed as a table
 
-- [ ] 4.1 Checks first, on pure functions: the rows of the table (run, workflow, space, pid, host,
+- [x] 4.1 Checks first, on pure functions: the rows of the table (run, workflow, space, pid, host,
   since, what), a row selecting its run in the runs view of its space, and the scenarios of *The held
   runs are listed as a table*.
-- [ ] 4.2 Add the held-run table to the view (decision 5), read it at the poll, and make 4.1 pass. A
+- [x] 4.2 Add the held-run table to the view (decision 5), read it at the poll, and make 4.1 pass. A
   poll of the held runs that fails keeps the last table marked stale (test first).
 
 ## 5. Start, Stop and Beat now are offered by state

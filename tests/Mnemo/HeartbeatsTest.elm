@@ -14,6 +14,7 @@ import Mnemo.Decode as Decode exposing (Card, Orchestrators, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Heartbeats as Heartbeats
 import Test exposing (Test, describe, test)
+import Test.Html.Event as Event
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
 import Time
@@ -27,6 +28,11 @@ decode fallback decoder raw =
 session : Session
 session =
     decode (Session "console" [] 2 "") Decode.sessionDecoder Fixtures.sessionJson
+
+
+otherSession : Session
+otherSession =
+    { session | space = "graphos-studio" }
 
 
 listAnswer : Orchestrators
@@ -215,6 +221,107 @@ suite =
                     Expect.all
                         [ \_ -> Expect.equal Nothing (Heartbeats.data notServed.state)
                         , \_ -> Expect.equal [] (Heartbeats.cards notServed.state)
+                        ]
+                        ()
+            ]
+        , describe "the held runs"
+            [ test "two held runs on two spaces, with every column" <|
+                \_ ->
+                    let
+                        rows =
+                            Heartbeats.heldRuns (Heartbeats.Loaded { data = listAnswer, readAt = atHeartbeat })
+                    in
+                    Expect.equal
+                        [ { run = "run|console|r1"
+                          , workflow = "dev-plan"
+                          , space = "console"
+                          , pid = Just 4300
+                          , host = Just "console.local"
+                          , since = "2026-11-26T22:20:00Z"
+                          , what = "the cause decided moves it"
+                          }
+                        , { run = "run|graphos-studio|r2"
+                          , workflow = "build"
+                          , space = "graphos-studio"
+                          , pid = Just 4301
+                          , host = Just "console.local"
+                          , since = "2026-11-26T22:10:00Z"
+                          , what = "the next heartbeat launches it"
+                          }
+                        ]
+                        rows
+            , test "no run process held now means no row" <|
+                \_ ->
+                    let
+                        answer =
+                            { listAnswer
+                                | cards = List.map (\card -> { card | holding = [] }) listAnswer.cards
+                            }
+                    in
+                    Heartbeats.heldRuns (Heartbeats.Loaded { data = answer, readAt = atHeartbeat })
+                        |> Expect.equal []
+            , test "the table shows both rows, each on its space and since when" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "run|console|r1"
+                            , Selector.text "run|graphos-studio|r2"
+                            , Selector.text "2026-11-26T22:20:00Z"
+                            , Selector.text "the next heartbeat launches it"
+                            ]
+            , test "a row selects its run in the runs view of its space" <|
+                \_ ->
+                    App.view (model listAnswer threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.class "mnemo-held-row" ]
+                        |> Query.index 0
+                        |> Event.simulate Event.click
+                        |> Event.expect (App.SelectHeldRun "console" "run|console|r1")
+            , test "no held run shows no table row" <|
+                \_ ->
+                    let
+                        answer =
+                            { listAnswer
+                                | cards = List.map (\card -> { card | holding = [] }) listAnswer.cards
+                            }
+
+                        base =
+                            model answer threeMinutesLater
+                    in
+                    App.view base
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.class "mnemo-held-row" ]
+            , test "a row on the selected space selects the run at once" <|
+                \_ ->
+                    let
+                        base =
+                            model listAnswer threeMinutesLater
+
+                        updated =
+                            App.update (App.SelectHeldRun "console" "run|console|r1") base
+                                |> Tuple.first
+                    in
+                    Expect.equal (Just "run|console|r1") updated.selectedRun
+            , test "a row on another space changes the space then selects the run" <|
+                \_ ->
+                    let
+                        base =
+                            model listAnswer threeMinutesLater
+
+                        pending =
+                            App.update (App.SelectHeldRun "graphos-studio" "run|graphos-studio|r2") base
+                                |> Tuple.first
+
+                        selected =
+                            App.update (App.GotSpace (Ok otherSession)) pending
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just "run|graphos-studio|r2") pending.pendingHeldRun
+                        , \_ -> Expect.equal (Just "graphos-studio") (Maybe.map .space selected.session)
+                        , \_ -> Expect.equal (Just "run|graphos-studio|r2") selected.selectedRun
+                        , \_ -> Expect.equal Nothing selected.pendingHeldRun
                         ]
                         ()
             ]

@@ -14,7 +14,7 @@ The session holds the selected space; the only write is its selection.
 -}
 
 import Dict
-import Html exposing (Html, button, code, div, span, text)
+import Html exposing (Html, button, code, div, span, table, tbody, td, text, th, thead, tr)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
@@ -63,6 +63,7 @@ type alias Model =
     , now : Time.Posix
     , orchestrator : Orchestrator.State
     , heartbeats : Heartbeats.Model
+    , pendingHeldRun : Maybe String
     }
 
 
@@ -91,6 +92,7 @@ initialModel =
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
     , heartbeats = Heartbeats.empty
+    , pendingHeldRun = Nothing
     }
 
 
@@ -109,6 +111,7 @@ type Msg
     | FetchOrchestrators Time.Posix
     | Poll Time.Posix
     | SelectRun String
+    | SelectHeldRun String String
     | GotRun (Result Api.Error RunDetail)
     | GotGraph (Result Api.Error Graph)
     | OpenStepRun String
@@ -170,34 +173,56 @@ update msg model =
                         )
 
         GotSpace (Ok session) ->
-            ( { model
-                | session = Just session
-                , selectionNotice = Nothing
-                , runsLoading = True
-                , runsNotice = Nothing
-                , selectedRun = Nothing
-                , runDetail = Nothing
-                , runDetailNotice = Nothing
-                , graph = Nothing
-                , graphNotice = Nothing
-                , stepRun = Nothing
-                , stepRunKey = Nothing
-                , stepRunNotice = Nothing
-                , orchestrator = Orchestrator.Loading
-              }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            let
+                cleared =
+                    { model
+                        | session = Just session
+                        , selectionNotice = Nothing
+                        , runsLoading = True
+                        , runsNotice = Nothing
+                        , selectedRun = Nothing
+                        , runDetail = Nothing
+                        , runDetailNotice = Nothing
+                        , graph = Nothing
+                        , graphNotice = Nothing
+                        , stepRun = Nothing
+                        , stepRunKey = Nothing
+                        , stepRunNotice = Nothing
+                        , orchestrator = Orchestrator.Loading
+                        , pendingHeldRun = Nothing
+                    }
+
+                ( selected, runCommands ) =
+                    case model.pendingHeldRun of
+                        Nothing ->
+                            ( cleared, [] )
+
+                        Just key ->
+                            ( { cleared | selectedRun = Just key }
+                            , [ Api.getRun key GotRun, Api.getGraph key GotGraph ]
+                            )
+            in
+            ( selected
+            , Cmd.batch
+                ([ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+                    ++ runCommands
+                )
             )
 
         GotSpace (Err Api.Unauthorized) ->
             ( { model
                 | sessionExpired = True
                 , selectionNotice = Just "The session expired; the space did not change."
+                , pendingHeldRun = Nothing
               }
             , Cmd.none
             )
 
         GotSpace (Err err) ->
-            ( { model | selectionNotice = Just (describeError "/api/session/space" err) }
+            ( { model
+                | selectionNotice = Just (describeError "/api/session/space" err)
+                , pendingHeldRun = Nothing
+              }
             , Cmd.none
             )
 
@@ -398,34 +423,21 @@ update msg model =
                     )
 
         SelectRun key ->
-            if model.selectedRun == Just key then
-                ( model, Cmd.none )
+            selectRun key model
 
-            else
-                let
-                    cached =
-                        Maybe.map .run model.graph == Just key
-                in
-                ( { model
-                    | selectedRun = Just key
-                    , runDetail = Nothing
-                    , runDetailNotice = Nothing
-                    , graph = if cached then model.graph else Nothing
-                    , graphNotice = Nothing
-                    , stepRun = Nothing
-                    , stepRunKey = Nothing
-                    , stepRunNotice = Nothing
-                  }
-                , Cmd.batch
-                    (Api.getRun key GotRun
-                        :: (if cached then
-                                []
+        SelectHeldRun space key ->
+            case model.session of
+                Nothing ->
+                    ( model, Cmd.none )
 
-                            else
-                                [ Api.getGraph key GotGraph ]
-                           )
-                    )
-                )
+                Just session ->
+                    if session.space == space then
+                        selectRun key model
+
+                    else
+                        ( { model | pendingHeldRun = Just key }
+                        , Api.selectSpace { csrf = session.csrf, space = space } GotSpace
+                        )
 
         GotRun (Ok detail) ->
             ( { model | runDetail = Just detail, runDetailNotice = Nothing }
@@ -548,6 +560,41 @@ update msg model =
             ( clearNotices model
             , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand)
             )
+
+
+{-| Select a run in the runs view and fetch what the detail needs. A graph the
+page already holds for the run is kept.
+-}
+selectRun : String -> Model -> ( Model, Cmd Msg )
+selectRun key model =
+    if model.selectedRun == Just key then
+        ( model, Cmd.none )
+
+    else
+        let
+            cached =
+                Maybe.map .run model.graph == Just key
+        in
+        ( { model
+            | selectedRun = Just key
+            , runDetail = Nothing
+            , runDetailNotice = Nothing
+            , graph = if cached then model.graph else Nothing
+            , graphNotice = Nothing
+            , stepRun = Nothing
+            , stepRunKey = Nothing
+            , stepRunNotice = Nothing
+          }
+        , Cmd.batch
+            (Api.getRun key GotRun
+                :: (if cached then
+                        []
+
+                    else
+                        [ Api.getGraph key GotGraph ]
+                   )
+            )
+        )
 
 
 clearNotices : Model -> Model
@@ -935,11 +982,11 @@ viewHeartbeatsBody model =
                             []
 
                         Just answer ->
-                            viewOrchestratorCards model answer
+                            viewOrchestratorCards model answer ++ viewHeldRuns model
                    )
 
         Heartbeats.Loaded loaded ->
-            viewOrchestratorCards model loaded.data
+            viewOrchestratorCards model loaded.data ++ viewHeldRuns model
 
 
 viewOrchestratorCards : Model -> Decode.Orchestrators -> List (Html Msg)
@@ -949,6 +996,53 @@ viewOrchestratorCards model answer =
 
     else
         List.map (viewHeartbeatCard model) answer.cards
+
+
+viewHeldRuns : Model -> List (Html Msg)
+viewHeldRuns model =
+    let
+        rows =
+            Heartbeats.heldRuns model.heartbeats.state
+    in
+    if List.isEmpty rows then
+        []
+
+    else
+        [ div [ A.class "mnemo-held-runs" ]
+            [ div [ A.class "mnemo-group-title" ] [ text "Held runs" ]
+            , div [ A.class "mnemo-held-runs-scroll" ]
+                [ table [ A.class "mnemo-held-table" ]
+                    [ thead []
+                        [ tr []
+                            (List.map (\label -> th [] [ text label ])
+                                [ "Run", "Workflow", "Space", "PID", "Host", "Since", "What" ]
+                            )
+                        ]
+                    , tbody [] (List.map viewHeldRow rows)
+                    ]
+                ]
+            ]
+        ]
+
+
+viewHeldRow : Decode.HeldRun -> Html Msg
+viewHeldRow held =
+    tr
+        [ A.class "mnemo-held-row"
+        , A.tabindex 0
+        , A.attribute "role" "button"
+        , A.attribute "aria-label" ("Open run " ++ held.run ++ " in space " ++ held.space)
+        , Ev.onClick (SelectHeldRun held.space held.run)
+        , Ev.on "keydown" (activationDecoder (SelectHeldRun held.space held.run))
+        ]
+        [ td [ A.title held.run ] [ text held.run ]
+        , td [] [ text held.workflow ]
+        , td [] [ text held.space ]
+        , td [] [ text (Maybe.withDefault "—" (Maybe.map String.fromInt held.pid)) ]
+        , td [] [ text (Maybe.withDefault "—" held.host) ]
+        , td [] [ text held.since ]
+        , td [] [ text held.what ]
+        ]
 
 
 viewHeartbeatCard : Model -> Decode.Card -> Html Msg
