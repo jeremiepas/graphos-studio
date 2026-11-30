@@ -226,11 +226,13 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 
 The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
-`/api/runs/<run>/graph`, `/api/step-runs/<step-run>` and `/api/orchestrator`.
-Its only write is `POST /api/session/space` with `X-CSRF-Token`; the selection
-lives in the console session, not in the browser. That same route also takes the
-note of a space and its tags in the body and answers `200` with what it saved.
-A failed read keeps the last data and offers a retry; a `403` refuses a note a
+`/api/runs/<run>/graph`, `/api/step-runs/<step-run>`, `/api/workflows`,
+`/api/inbox` and `/api/orchestrator`. Its writes are `POST /api/session/space`
+with `X-CSRF-Token` (the space selection, which also takes the note of a space
+and its tags), `POST /api/runs` (the start of a run) and
+`POST /inbox/<step-run>/answer` or `/approve` (a question or a gate). The
+selection and the CSRF token live in the console session, not in the browser. A
+failed read keeps the last data and offers a retry; a `403` refuses a note a
 space will not hold, and an empty note with no session clears.
 
 ### Orchestrator view
@@ -285,6 +287,41 @@ console serves the note write the page keeps the last note and its tags it
 has; a note with no session clears. What the tests use is in
 `openspec/changes/mnemo-space-workflow/verification.md`.
 
+### New proposal and the conversation thread
+
+The New proposal panel lists the workflows the console may start
+(`GET /api/workflows`, in the console's configuration order), with each
+workflow's description, its declared parameters and, when it is not available,
+the console's reason. Picking a workflow draws its fields; the prompt fills
+`idea` for `openspec-release` and `topic` for `mnemo-plan`, and the `change`
+field holds a kebab-case name suggested from the prompt and editable before the
+start. The start posts `POST /api/runs` with `X-CSRF-Token` and the body
+`{"workflow", "params", "by"}`, shows the run only after the console answers
+`202` with its launch, and opens the run's thread. A `403`, `400`, `404` or
+`409` keeps the prompt and the name and shows the console's message; a `503`
+keeps the stored, still queued run.
+
+The thread follows the selected run in the order of its steps, with each
+step's status as the console reports it and a text mark when a step waits for a
+person. The question or gate is joined from `GET /api/inbox` by the run the
+page follows. A question draws its fields from the answer schema; an approval
+offers the approve control. Both post to the console's own
+`POST /inbox/<step-run>/answer` and `/approve` routes with the session's
+`X-CSRF-Token`, a `200` is shown only when the console records it, a `409`
+shows the decision that won and its author, and a `422` keeps the typed answer
+and shows the console's message next to the form. The control is disabled while
+a write is in flight. When a step output names `brainstorm.md` or
+`proposal.md`, the thread shows the file's path and its text read-only; until
+then it says the text is not written yet.
+
+The page never cancels, resumes or retries a run, never edits a file or a step
+output, and writes nothing except the space selection, the note, the start and
+the answer or approval. Until `console-start-run` is applied in `poc-graphos`
+the panel hides the workflow picker and says the console does not list startable
+workflows yet; the name field stays, so a gate of an existing run is still
+answered from the thread. The copied `console-api` fixtures, their provenance
+and the live checks are in `openspec/changes/mnemo-new-proposal/verification.md`.
+
 ### Reruns
 
 A rerun sits beside the orchestrator, the graph and each run. It replays a run,
@@ -308,7 +345,7 @@ until it can reach them.**
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
 | `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
-| `tests/` | 140 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/` | 257 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |

@@ -1,0 +1,15 @@
+{
+  "key": "run|poc|r1/proposal/-/1",
+  "run": "run|poc|r1",
+  "step": "proposal",
+  "item": null,
+  "attempt": 1,
+  "status": "passed",
+  "reason": null,
+  "started": "2026-11-22T00:00:00Z",
+  "ended": "2026-11-22T00:01:00Z",
+  "card_tokens": 0,
+  "prompt_tokens": 0,
+  "output": "openspec/changes/fixture-change/proposal.md: A person at an approval gate cannot see what a run proposes.",
+  "digest": "provisional-step-run-proposal"
+}
