@@ -1,0 +1,24 @@
+{
+  "digest": "c3d4e5f6",
+  "recorded": "The console orchestrator is stopped",
+  "orchestrator": {
+    "name": "console",
+    "space": "console",
+    "directory": "/home/console/workspace/console",
+    "live": false,
+    "pid": null,
+    "host": null,
+    "last_heartbeat": "2026-11-26T22:25:08Z",
+    "sequence": 3,
+    "held": 0,
+    "launched": 1,
+    "left_to_person": 4,
+    "causes": ["decided", "granted"],
+    "restarts": 0,
+    "last_exit": "2026-11-26T22:25:08Z",
+    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
+    "workflows": ["dev-plan", "release"],
+    "controls": { "start": true, "stop": false, "beat": false },
+    "holding": []
+  }
+}
