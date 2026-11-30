@@ -165,11 +165,38 @@ threadModel =
     { modelWithSession
         | selectedRun = Just "run|poc|waiting-1"
         , runDetail = Just threadDetail
+        , proposal = proposalModel.proposal
         , thread =
             { state
                 | inbox = threadInbox
                 , stepRuns = Dict.fromList [ ( proposalStepRun.key, proposalStepRun ) ]
             }
+    }
+
+
+questionStepRun : String
+questionStepRun =
+    "steprun|poc|waiting-1/ask/-/1"
+
+
+approvalStepRun : String
+approvalStepRun =
+    "steprun|poc|waiting-1/gate/-/1"
+
+
+approvalModel : App.Model
+approvalModel =
+    { threadModel
+        | runDetail = Just { threadDetail | steps = [ threadStep "gate" "waiting" ] }
+    }
+
+
+recordedWrite : Int -> String -> Maybe String -> Api.WriteResult
+recordedWrite status message author =
+    { status = status
+    , message = message
+    , author = author
+    , time = Just "2026-11-22T04:00:00Z"
     }
 
 
@@ -530,6 +557,134 @@ suite =
                         , \_ -> Expect.equal True (List.all (String.startsWith "POST /api/runs") NewProposal.requests)
                         ]
                         ()
+            , test "the answer control sends one write and shows it sending" <|
+                \_ ->
+                    let
+                        typed =
+                            App.update (App.SetAnswer questionStepRun "files" "rules.md") threadModel
+                                |> Tuple.first
+
+                        sending =
+                            App.update (App.Answer questionStepRun) typed
+                                |> Tuple.first
+                    in
+                    Expect.equal Thread.WriteSending (Thread.writeFor questionStepRun sending.thread)
+            , test "an answer that is not ready sends nothing" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (App.Answer questionStepRun) threadModel
+                                |> Tuple.first
+                    in
+                    Expect.equal Thread.WriteIdle (Thread.writeFor questionStepRun updated.thread)
+            , test "a 200 answer is shown only after the console recorded it" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (App.GotAnswer questionStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
+                                threadModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            case Thread.writeFor questionStepRun updated.thread of
+                                Thread.WriteDone write ->
+                                    Expect.equal 200 write.status
+
+                                _ ->
+                                    Expect.fail "the answer is not shown as recorded"
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The console recorded the answer of ana at 2026-11-22T04:00:00Z." ]
+                        ]
+                        ()
+            , test "a 409 answer shows the decision that won and offers no action again" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (App.GotAnswer questionStepRun (Ok (recordedWrite 409 "ana answered first" (Just "ana"))))
+                                threadModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            case Thread.writeFor questionStepRun updated.thread of
+                                Thread.WriteRefused write ->
+                                    Expect.equal 409 write.status
+
+                                _ ->
+                                    Expect.fail "the conflict is not shown as a refusal"
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "Another decision won (HTTP 409), of ana. ana answered first" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.hasNot [ Selector.text "Send the answer" ]
+                        ]
+                        ()
+            , test "a 422 answer keeps the typed answer and shows the message next to the form" <|
+                \_ ->
+                    let
+                        typed =
+                            App.update (App.SetAnswer questionStepRun "files" "rules.md") threadModel
+                                |> Tuple.first
+
+                        updated =
+                            App.update
+                                (App.GotAnswer questionStepRun (Ok (recordedWrite 422 "files must be an array" Nothing)))
+                                typed
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Dict.fromList [ ( "files", "rules.md" ) ]) (Thread.draftFor questionStepRun updated.thread)
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "files must be an array" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "Send the answer" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "files must be an array" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "Send the answer" ]
+                        ]
+                        ()
+            , test "an approval sends one write and is shown after the console recorded it" <|
+                \_ ->
+                    let
+                        sending =
+                            App.update (App.Approve approvalStepRun) threadModel
+                                |> Tuple.first
+
+                        updated =
+                            App.update
+                                (App.GotApprove approvalStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
+                                sending
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Thread.WriteSending (Thread.writeFor approvalStepRun sending.thread)
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The console recorded the approval of ana at 2026-11-22T04:00:00Z." ]
+                        ]
+                        ()
             ]
         , describe "view"
             [ test "the spaces panel marks the session's space" <|
@@ -667,6 +822,37 @@ suite =
                     App.view threadModel
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "The brainstorm is not written yet." ]
+            , test "a question draws the field of its answer schema and an answer control" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "Files *"
+                            , Selector.text "Send the answer"
+                            ]
+            , test "an approval draws an approve control and no answer field" <|
+                \_ ->
+                    let
+                        html =
+                            App.view approvalModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "Approve" ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Files *" ]
+                        ]
+                        ()
+            , test "the thread's fields and controls are labelled and reachable by keyboard" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.tag "label", Selector.text "Files *" ]
+                        , \_ -> html |> Query.has [ Selector.tag "input" ]
+                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.text "Send the answer" ]
+                        ]
+                        ()
             , test "the panel lists an available and an unavailable workflow with its reason" <|
                 \_ ->
                     let

@@ -476,6 +476,8 @@ stylesheet theme =
         , rule ".mnemo-thread-ask"
             ("margin-top:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.surfaceAlt)
         , rule ".mnemo-thread-ask-text" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-thread-controls" ("margin-top:" ++ px t.s1)
+        , rule ".mnemo-thread-action" ("margin-top:" ++ px t.s2)
         , rule ".mnemo-thread-text"
             ("margin-top:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";background:" ++ t.canvasBg)
         , rule ".mnemo-thread-body" ("font-size:" ++ px t.fontSm ++ ";margin-top:" ++ px t.s1 ++ ";white-space:pre-wrap")

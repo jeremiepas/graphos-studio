@@ -4,13 +4,21 @@ module Mnemo.Thread exposing
     , Texts
     , ThreadStep
     , WriteState(..)
+    , answerFields
+    , answerPairs
+    , decisionFor
     , decisionKindText
+    , draftFor
+    , fieldsReady
     , inboxFor
     , initial
     , paths
     , requests
+    , setDraft
+    , setWrite
     , stepsOf
     , texts
+    , writeFor
     )
 
 {-| The conversation thread of the run the person follows (`mnemo-new-proposal`,
@@ -21,7 +29,7 @@ inbox items whose `run` is that run.
 -}
 
 import Dict exposing (Dict)
-import Mnemo.Decode exposing (Decision, DecisionKind(..), Step, StepRunDetail, Write)
+import Mnemo.Decode exposing (AnswerField, Decision, DecisionKind(..), Step, StepRunDetail, Write, fieldsForSchema)
 
 
 type alias State =
@@ -37,6 +45,7 @@ type WriteState
     = WriteIdle
     | WriteSending
     | WriteDone Write
+    | WriteRefused Write
     | WriteFailed String
 
 
@@ -70,6 +79,72 @@ decisionKindText kind =
 
         Approval ->
             "Approval"
+
+
+{-| The item of the run's inbox that the step run waits on. The console's
+write routes take the step run, so the thread keys its form and its state by it.
+-}
+decisionFor : String -> List Decision -> Maybe Decision
+decisionFor stepRun decisions =
+    List.filter (\item -> item.stepRun == stepRun) decisions
+        |> List.head
+
+
+{-| The answer form of a question, one field per property of its schema. The
+same `fieldsForSchema` that `mnemo-decisions` uses draws it, so a gate answered
+here and a gate answered there ask the same fields.
+-}
+answerFields : Decision -> List AnswerField
+answerFields decision =
+    fieldsForSchema decision.schema
+
+
+{-| The answer a form posts, in schema order, from the drafts the person typed. -}
+answerPairs : List AnswerField -> Dict String String -> List ( String, String )
+answerPairs fields draft =
+    List.map
+        (\field -> ( field.name, Maybe.withDefault "" (Dict.get field.name draft) ))
+        fields
+
+
+{-| Every required field of the form holds a value, so the answer control sends
+only a whole answer.
+-}
+fieldsReady : List AnswerField -> Dict String String -> Bool
+fieldsReady fields draft =
+    List.all
+        (\field ->
+            (not field.required)
+                || not (String.isEmpty (Maybe.withDefault "" (Dict.get field.name draft)))
+        )
+        fields
+
+
+{-| The drafts of one form, keyed by the field's name. -}
+draftFor : String -> State -> Dict String String
+draftFor stepRun state =
+    Maybe.withDefault Dict.empty (Dict.get stepRun state.drafts)
+
+
+{-| What the thread knows of one write: waiting, sending, or what the console
+answered. -}
+writeFor : String -> State -> WriteState
+writeFor stepRun state =
+    Maybe.withDefault WriteIdle (Dict.get stepRun state.writes)
+
+
+setDraft : String -> String -> String -> State -> State
+setDraft stepRun name value state =
+    let
+        draft =
+            Dict.insert name value (draftFor stepRun state)
+    in
+    { state | drafts = Dict.insert stepRun draft state.drafts }
+
+
+setWrite : String -> WriteState -> State -> State
+setWrite stepRun write state =
+    { state | writes = Dict.insert stepRun write state.writes }
 
 
 {-| The inbox items of one run, oldest first as the console gives them. -}

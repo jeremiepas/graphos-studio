@@ -64,6 +64,15 @@ Not measured: this is a person's read-only step on the memory graph of the `grap
 and this session does not read that graph. The figures (the wait of each `direction` step and the
 delay before its resume), the number of waits and the query go here before the hypothesis is read.
 
+## 6. The question and gate controls
+
+The thread draws its answer form with `Mnemo.Decode.fieldsForSchema`, the pure function that turns an
+answer schema into fields with their required mark, and builds the write with
+`api/answerBody`/`approveBody`. `mnemo-decisions` is not implemented in this repository (only its
+proposal and tasks exist), so there is no answer form to reuse here; the page provides its own, of the
+same shape, as decision 6 provides for that case. Task 6.3 (the *forms are reused when present*
+scenario) is therefore not observable until `mnemo-decisions` lands, and stays open.
+
 ## 8. The live checks
 
 Blocked on 2026-11-30: `console-start-run` is not merged into `poc-graphos` origin/main and the Mnemo

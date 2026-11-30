@@ -2,6 +2,7 @@ module Mnemo.Api exposing
     ( Error(..)
     , RunList
     , StartOutcome(..)
+    , WriteResult
     , answerBody
     , answerQuestion
     , answerRoute

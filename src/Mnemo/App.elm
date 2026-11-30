@@ -126,6 +126,11 @@ type Msg
     | GotStart (Result Api.Error Api.StartOutcome)
     | GotInbox (Result Api.Error (List Decode.Decision))
     | GotThreadStepRun String (Result Api.Error Decode.StepRunDetail)
+    | SetAnswer String String String
+    | Answer String
+    | Approve String
+    | GotAnswer String (Result Api.Error Api.WriteResult)
+    | GotApprove String (Result Api.Error Api.WriteResult)
 
 
 
@@ -534,6 +539,109 @@ update msg model =
         GotThreadStepRun _ (Err _) ->
             ( model, Cmd.none )
 
+        SetAnswer stepRun name value ->
+            ( { model | thread = Thread.setDraft stepRun name value model.thread }
+            , Cmd.none
+            )
+
+        Answer stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    let
+                        fields =
+                            Thread.answerFields decision
+
+                        draft =
+                            Thread.draftFor stepRun model.thread
+                    in
+                    if canWrite model fields draft then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.answerQuestion
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , answer = Thread.answerPairs fields draft
+                            , by = model.proposal.by
+                            }
+                            (GotAnswer stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Approve stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    if decision.kind == Decode.Approval && not (String.isEmpty model.proposal.by) then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.approveGate
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , by = model.proposal.by
+                            }
+                            (GotApprove stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotAnswer stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/answer: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/answer" err))
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/approve: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/approve" err))
+                        model.thread
+              }
+            , Cmd.none
+            )
+
         GotRuns (Ok runList) ->
             ( { model
                 | runs = runList.runs
@@ -864,6 +972,38 @@ threadStepRunsCommand model steps =
             List.filter (\key -> not (Dict.member key model.thread.stepRuns)) keys
     in
     Cmd.batch (List.map (\key -> Api.getStepRun key (GotThreadStepRun key)) missing)
+
+
+{-| An answer control sends only a whole answer signed with a name; one click
+sends one write, so a control in flight cannot send again.
+-}
+canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
+canWrite model fields draft =
+    not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| The state of a write after the console answered: done only on `200`, a
+decision that won on `409`, and the console's message otherwise.
+-}
+writeOutcome : Api.WriteResult -> Thread.WriteState
+writeOutcome write =
+    if write.status == 200 then
+        Thread.WriteDone write
+
+    else if write.status == 409 then
+        Thread.WriteRefused write
+
+    else
+        Thread.WriteFailed (writeMessage write)
+
+
+writeMessage : Api.WriteResult -> String
+writeMessage write =
+    if String.isEmpty write.message then
+        "The console answered HTTP " ++ String.fromInt write.status ++ " without a message."
+
+    else
+        write.message
 
 
 describeError : String -> Api.Error -> String
@@ -1583,7 +1723,7 @@ viewThread model =
                         Just message ->
                             [ noticeText "mnemo-notice" message ]
                      )
-                        ++ viewThreadSteps run detail.steps model.thread.inbox
+                        ++ viewThreadSteps model run detail.steps model.thread.inbox
                         ++ viewThreadTexts model.thread.stepRuns
                     )
 
@@ -1595,8 +1735,8 @@ viewThread model =
         ]
 
 
-viewThreadSteps : String -> List Decode.Step -> List Decode.Decision -> List (Html Msg)
-viewThreadSteps run steps inbox =
+viewThreadSteps : Model -> String -> List Decode.Step -> List Decode.Decision -> List (Html Msg)
+viewThreadSteps model run steps inbox =
     let
         threadSteps =
             Thread.stepsOf steps (Thread.inboxFor run inbox)
@@ -1606,12 +1746,12 @@ viewThreadSteps run steps inbox =
 
     else
         [ div [ A.class "mnemo-thread-steps" ]
-            (List.map viewThreadStep threadSteps)
+            (List.map (viewThreadStep model) threadSteps)
         ]
 
 
-viewThreadStep : Thread.ThreadStep -> Html Msg
-viewThreadStep item =
+viewThreadStep : Model -> Thread.ThreadStep -> Html Msg
+viewThreadStep model item =
     div [ A.class "mnemo-thread-step" ]
         ([ span [ A.class "mnemo-thread-step-id" ] [ text item.id ]
          , span [ A.class "mnemo-thread-status" ] [ text (" · " ++ item.status) ]
@@ -1637,10 +1777,166 @@ viewThreadStep item =
                         [ div [ A.class "mnemo-thread-ask" ]
                             [ div [ A.class "mnemo-run-meta" ] [ text (Thread.decisionKindText decision.kind) ]
                             , div [ A.class "mnemo-thread-ask-text" ] [ text decision.prompt ]
+                            , viewDecision model decision
                             ]
                         ]
                )
         )
+
+
+viewDecision : Model -> Decode.Decision -> Html Msg
+viewDecision model decision =
+    let
+        state =
+            Thread.writeFor decision.stepRun model.thread
+    in
+    div [ A.class "mnemo-thread-controls" ]
+        (viewWriteState decision state
+            ++ (case state of
+                    Thread.WriteDone _ ->
+                        []
+
+                    Thread.WriteRefused _ ->
+                        []
+
+                    _ ->
+                        viewDecisionForm model decision state
+               )
+        )
+
+
+viewWriteState : Decode.Decision -> Thread.WriteState -> List (Html Msg)
+viewWriteState decision state =
+    case state of
+        Thread.WriteIdle ->
+            []
+
+        Thread.WriteSending ->
+            [ div [ A.class "mnemo-notice" ]
+                [ text
+                    (if decision.kind == Decode.Question then
+                        "Sending the answer…"
+
+                     else
+                        "Sending the approval…"
+                    )
+                ]
+            ]
+
+        Thread.WriteDone write ->
+            [ div [ A.class "mnemo-notice" ] [ text (recordedText decision.kind write) ] ]
+
+        Thread.WriteRefused write ->
+            [ noticeText "mnemo-notice-error" (wonText write) ]
+
+        Thread.WriteFailed message ->
+            [ noticeText "mnemo-notice-error" message ]
+
+
+recordedText : Decode.DecisionKind -> Api.WriteResult -> String
+recordedText kind write =
+    (case kind of
+        Decode.Question ->
+            "The console recorded the answer"
+
+        Decode.Approval ->
+            "The console recorded the approval"
+    )
+        ++ (case write.author of
+                Nothing ->
+                    "."
+
+                Just author ->
+                    " of " ++ author
+           )
+        ++ (case write.time of
+                Nothing ->
+                    "."
+
+                Just time ->
+                    " at " ++ time ++ "."
+           )
+
+
+wonText : Api.WriteResult -> String
+wonText write =
+    "Another decision won (HTTP 409)"
+        ++ (case write.author of
+                Nothing ->
+                    "."
+
+                Just author ->
+                    ", of " ++ author ++ "."
+           )
+        ++ (if String.isEmpty write.message then
+                ""
+
+            else
+                " " ++ write.message
+           )
+
+
+viewDecisionForm : Model -> Decode.Decision -> Thread.WriteState -> List (Html Msg)
+viewDecisionForm model decision state =
+    let
+        fields =
+            Thread.answerFields decision
+
+        draft =
+            Thread.draftFor decision.stepRun model.thread
+
+        sending =
+            state == Thread.WriteSending
+
+        ready =
+            canWrite model fields draft && not sending
+    in
+    (case decision.kind of
+        Decode.Question ->
+            List.map
+                (\field ->
+                    UI.field
+                        (field.label
+                            ++ (if field.required then
+                                    " *"
+
+                                else
+                                    ""
+                               )
+                        )
+                        (UI.textInput
+                            { value = Maybe.withDefault "" (Dict.get field.name draft)
+                            , placeholder = field.name
+                            , onInput = SetAnswer decision.stepRun field.name
+                            }
+                        )
+                )
+                fields
+                ++ [ div [ A.class "mnemo-thread-action" ]
+                        [ UI.btnPrimary
+                            { label = "Send the answer"
+                            , enabled = ready
+                            , onPress = Answer decision.stepRun
+                            }
+                        ]
+                   ]
+
+        Decode.Approval ->
+            [ div [ A.class "mnemo-thread-action" ]
+                [ UI.btnPrimary
+                    { label = "Approve"
+                    , enabled = ready
+                    , onPress = Approve decision.stepRun
+                    }
+                ]
+            ]
+    )
+        ++ (if String.isEmpty model.proposal.by then
+                [ div [ A.class "muted" ] [ text "Type your name in the New proposal panel to answer." ] ]
+
+            else
+                []
+           )
 
 
 viewThreadTexts : Dict.Dict String Decode.StepRunDetail -> List (Html Msg)
