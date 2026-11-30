@@ -8,12 +8,13 @@ render, the state and messages live in `Mnemo.State`.
 import Dict
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A
+import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
 import Mnemo.Layout as Layout
 import Mnemo.Parts exposing (statusBadge, viewNotice)
-import Mnemo.State exposing (Model, Msg(..))
+import Mnemo.State exposing (Model, Msg(..), graphViewportId)
 import Mnemo.Status as Status
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme)
@@ -57,6 +58,12 @@ viewGraph model graph =
         result =
             Layout.layout graph
 
+        size =
+            Layout.sizeOrDefault model.graphSize
+
+        viewport =
+            Maybe.withDefault (Layout.fit size result) model.graphViewport
+
         positionById =
             Dict.fromList (List.map (\position -> ( position.node.id, position )) result.nodes)
 
@@ -82,30 +89,109 @@ viewGraph model graph =
     in
     div []
         [ div [ A.class "mnemo-detail-title" ] [ text (graph.workflow ++ " · " ++ graph.run) ]
-        , div [ A.class "mnemo-graph-scroll" ]
-            [ viewSvg model graph result positionById statusById stepRunByStep ]
-        , viewLegend model.theme
-        , viewStepRun model
+        , div [ A.class "mnemo-graph-layout" ]
+            [ div [ A.class "mnemo-graph-main" ]
+                [ viewGraphToolbar
+                , div [ A.class "mnemo-graph-scroll" ]
+                    [ div [ A.id graphViewportId, A.class "mnemo-graph-viewport" ]
+                        [ viewSvg model graph result viewport size positionById statusById stepRunByStep ]
+                    ]
+                , viewLegend model.theme
+                ]
+            , div [ A.class "mnemo-graph-side" ] [ viewStepRun model ]
+            ]
         ]
 
 
-viewSvg : Model -> Graph -> Layout.Layout -> Dict.Dict String Layout.NodePosition -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Html Msg
-viewSvg model graph result positionById statusById stepRunByStep =
+viewGraphToolbar : Html Msg
+viewGraphToolbar =
+    div [ A.class "mnemo-graph-toolbar" ]
+        [ UI.iconButton
+            { icon = "−"
+            , label = "Zoom out"
+            , enabled = True
+            , onPress = ZoomBy 0.8
+            }
+        , UI.iconButton
+            { icon = "+"
+            , label = "Zoom in"
+            , enabled = True
+            , onPress = ZoomBy 1.25
+            }
+        , UI.btn
+            { label = "Fit"
+            , enabled = True
+            , onPress = FitGraph
+            }
+        ]
+
+
+viewSvg : Model -> Graph -> Layout.Layout -> Layout.Viewport -> Layout.Size -> Dict.Dict String Layout.NodePosition -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Html Msg
+viewSvg model graph result viewport size positionById statusById stepRunByStep =
     let
         tokens =
             Tokens.tokens model.theme
     in
     Svg.svg
-        [ SA.width (String.fromInt result.width)
-        , SA.height (String.fromInt result.height)
-        , SA.viewBox ("0 0 " ++ String.fromInt result.width ++ " " ++ String.fromInt result.height)
+        [ SA.width (String.fromFloat size.width)
+        , SA.height (String.fromFloat size.height)
+        , SA.viewBox ("0 0 " ++ String.fromFloat size.width ++ " " ++ String.fromFloat size.height)
         , SA.class "mnemo-graph"
         , A.attribute "role" "img"
         , A.attribute "aria-label" ("Graph of " ++ graph.workflow)
+        , A.attribute "tabindex" "0"
+        , Ev.custom "wheel"
+            (D.map
+                (\msg ->
+                    { message = msg, stopPropagation = True, preventDefault = True }
+                )
+                wheelDecoder
+            )
+        , Ev.on "mousedown" (mousePosition StartDrag)
+        , Ev.on "mousemove" (mousePosition DragTo)
+        , Ev.on "mouseup" (D.succeed EndDrag)
+        , Ev.on "mouseleave" (D.succeed EndDrag)
+        , Ev.on "keydown" graphKeyDecoder
         ]
-        (List.map (viewEdge tokens positionById) graph.edges
-            ++ List.map (viewNode tokens statusById stepRunByStep) result.nodes
-        )
+        [ Svg.g [ SA.transform (Layout.transform viewport) ]
+            (List.map (viewEdge tokens positionById) graph.edges
+                ++ List.map (viewNode tokens statusById stepRunByStep) result.nodes
+            )
+        ]
+
+
+mousePosition : (Float -> Float -> Msg) -> D.Decoder Msg
+mousePosition toMsg =
+    D.map2 toMsg (D.field "clientX" D.float) (D.field "clientY" D.float)
+
+
+wheelDecoder : D.Decoder Msg
+wheelDecoder =
+    D.map3 (\ctrl meta delta -> ( ctrl, meta, delta ))
+        (D.field "ctrlKey" D.bool)
+        (D.field "metaKey" D.bool)
+        (D.field "deltaY" D.float)
+        |> D.andThen
+            (\( ctrl, meta, delta ) ->
+                if ctrl || meta then
+                    D.succeed (WheelZoom delta)
+
+                else
+                    D.fail "a plain wheel scrolls the page"
+            )
+
+
+graphKeyDecoder : D.Decoder Msg
+graphKeyDecoder =
+    D.field "key" D.string
+        |> D.andThen
+            (\key ->
+                if List.member key [ "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown" ] then
+                    D.succeed (GraphKey key)
+
+                else
+                    D.fail "ignored key"
+            )
 
 
 viewEdge : Tokens.Tokens -> Dict.Dict String Layout.NodePosition -> Decode.GraphEdge -> Svg.Svg Msg
@@ -254,24 +340,30 @@ viewLegend theme =
     let
         tokens =
             Tokens.tokens theme
+
+        statusItem status =
+            div [ A.class "mnemo-legend-item" ]
+                [ span
+                    [ A.class "mnemo-swatch"
+                    , A.style "background" (toneColor tokens (Status.tone status))
+                    ]
+                    []
+                , span [] [ text (Status.label status) ]
+                ]
+
+        edgeItem cls label =
+            div [ A.class "mnemo-legend-item" ]
+                [ span [ A.class ("mnemo-swatch " ++ cls) ] []
+                , span [] [ text label ]
+                ]
     in
     div [ A.class "mnemo-legend" ]
-        (List.map
-            (\status ->
-                div [ A.class "mnemo-legend-item" ]
-                    [ span
-                        [ A.class "mnemo-swatch"
-                        , A.style "background" (toneColor tokens (Status.tone status))
-                        ]
-                        []
-                    , span [] [ text (Status.label status) ]
-                    ]
-            )
+        (List.map statusItem
             [ "passed", "failed", "running", "waiting", "pending", "skipped" ]
-            ++ [ div [ A.class "mnemo-legend-item" ]
-                    [ span [ A.class "mnemo-swatch mnemo-swatch-implied" ] []
-                    , span [] [ text "implied dependency" ]
-                    ]
+            ++ [ edgeItem "mnemo-swatch-edge" "dependency"
+               , edgeItem "mnemo-swatch-implied" "implied dependency"
+               , div [ A.class "mnemo-legend-item" ]
+                    [ span [] [ text "· fans out" ] ]
                ]
         )
 

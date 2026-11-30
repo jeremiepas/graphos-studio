@@ -460,8 +460,22 @@ stylesheet theme =
             ("width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid " ++ t.border)
         , rule ".mnemo-swatch-implied"
             ("width:18px;height:0;border:0;border-top:2px dashed " ++ t.canvasEdge ++ ";border-radius:0")
-        , rule ".mnemo-graph-scroll" "overflow:auto;max-height:70vh"
-        , rule ".mnemo-graph" "display:block"
+        , rule ".mnemo-swatch-edge"
+            ("width:18px;height:0;border:0;border-top:2px solid " ++ t.textMuted ++ ";border-radius:0")
+        , rule ".mnemo-graph-layout"
+            ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
+        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout{grid-template-columns:minmax(0,1fr) 300px}"
+        , rule ".mnemo-graph-main" "min-width:0"
+        , rule ".mnemo-graph-side" "min-width:0"
+        , rule ".mnemo-graph-scroll" "overflow:hidden"
+        , rule ".mnemo-graph-viewport"
+            ("position:relative;width:100%;height:clamp(320px,55vh,640px);overflow:hidden;background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
+        , rule ".mnemo-graph-toolbar"
+            ("display:flex;align-items:center;gap:" ++ px t.s1 ++ ";margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-graph"
+            ("display:block;cursor:grab;touch-action:none")
+        , rule ".mnemo-graph:active" "cursor:grabbing"
+        , rule ".mnemo-graph:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
         , rule ".mnemo-node" "cursor:default"
         , rule ".mnemo-node-clickable" "cursor:pointer"
         , rule ".mnemo-node:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")

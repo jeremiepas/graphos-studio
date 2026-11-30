@@ -11,6 +11,7 @@ module Mnemo.Layout exposing
     , nodeWidth
     , pan
     , panStep
+    , sizeOrDefault
     , transform
     , zoomAt
     )
@@ -72,6 +73,28 @@ maxScale =
 panStep : Float
 panStep =
     40.0
+
+
+{-| A size the graph can be drawn in before the browser reports the real one. A
+zero or missing measurement falls back to it, so a first render is never blank.
+-}
+sizeOrDefault : Maybe Size -> Size
+sizeOrDefault maybeSize =
+    case maybeSize of
+        Just measured ->
+            if measured.width > 0 && measured.height > 0 then
+                measured
+
+            else
+                defaultSize
+
+        Nothing ->
+            defaultSize
+
+
+defaultSize : Size
+defaultSize =
+    { width = 960, height = 520 }
 
 
 nodeWidth : Int

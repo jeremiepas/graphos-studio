@@ -19,6 +19,7 @@ import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
+import Time
 
 
 detailOf : Maybe State.Notice -> String
@@ -54,6 +55,12 @@ runs =
 
         Ok values ->
             (Decode.decodeRuns values).runs
+
+
+graphFixture : Decode.Graph
+graphFixture =
+    D.decodeString Decode.graphDecoder Fixtures.graphJson
+        |> Result.withDefault (Decode.Graph "" "" [] [])
 
 
 runsNoTokens : List Run
@@ -215,6 +222,37 @@ suite =
                         , \_ -> Expect.equal True updated.sessionExpired
                         ]
                         ()
+            , test "polling keeps the zoom and pan of the graph" <|
+                \_ ->
+                    let
+                        viewport =
+                            { scale = 2, x = 10, y = 20 }
+
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just viewport
+                            }
+                    in
+                    App.update (State.Poll (Time.millisToPosix 1000)) model
+                        |> Tuple.first
+                        |> .graphViewport
+                        |> Expect.equal (Just viewport)
+            , test "selecting another run resets the graph view" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just { scale = 2, x = 10, y = 20 }
+                            }
+                    in
+                    App.update (State.SelectRun "run|console|r2") model
+                        |> Tuple.first
+                        |> .graphViewport
+                        |> Expect.equal Nothing
             , test "a note with tags writes them and shows the saving notice" <|
                 \_ ->
                     let
@@ -485,8 +523,7 @@ suite =
                 \_ ->
                     let
                         graph =
-                            D.decodeString Decode.graphDecoder Fixtures.graphJson
-                                |> Result.withDefault (Decode.Graph "" "" [] [])
+                            graphFixture
 
                         detail =
                             D.decodeString Decode.runDetailDecoder Fixtures.runJson
@@ -498,7 +535,49 @@ suite =
                     App.view model
                         |> Query.fromHtml
                         |> Query.findAll [ Selector.attribute (A.attribute "tabindex" "0") ]
-                        |> Query.count (\count -> Expect.equal 2 count)
+                        |> Query.count (\count -> Expect.equal 3 count)
+            , test "the graph is drawn with the viewport transform and the zoom controls" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just { scale = 2, x = 10, y = 20 }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.attribute (A.attribute "transform" "translate(10,20) scale(2)") ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "aria-label" "Zoom in") ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "aria-label" "Zoom out") ]
+                        , \_ -> html |> Query.has [ Selector.text "Fit" ]
+                        ]
+                        ()
+            , test "the step panel sits beside the graph beside a complete legend" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.class "mnemo-graph-side" ]
+                        , \_ -> html |> Query.has [ Selector.text "dependency" ]
+                        , \_ -> html |> Query.has [ Selector.text "implied dependency" ]
+                        , \_ -> html |> Query.has [ Selector.text "· fans out" ]
+                        ]
+                        ()
             , test "the note shows its text and the joined tags" <|
                 \_ ->
                     let

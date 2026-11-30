@@ -2,6 +2,7 @@ module Mnemo.State exposing
     ( Model
     , Msg(..)
     , Notice
+    , graphViewportId
     , init
     , initialModel
     , subscriptions
@@ -13,10 +14,13 @@ function that moves it. The views (list and graph) import this module for the
 model and messages, so App.elm does not sit in an import cycle with them.
 -}
 
+import Browser.Dom
+import Browser.Events
+import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
+import Mnemo.Layout as Layout
 import Mnemo.Orchestrator as Orchestrator
-import Json.Decode as D
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
 import Time
@@ -52,6 +56,9 @@ type alias Model =
     , orchestrator : Orchestrator.State
     , noticeDetailsOpen : List String
     , dismissed : List ( String, String )
+    , graphViewport : Maybe Layout.Viewport
+    , graphSize : Maybe Layout.Size
+    , graphDrag : Maybe ( Float, Float )
     }
 
 
@@ -95,6 +102,9 @@ initialModel =
     , orchestrator = Orchestrator.Loading
     , noticeDetailsOpen = []
     , dismissed = []
+    , graphViewport = Nothing
+    , graphSize = Nothing
+    , graphDrag = Nothing
     }
 
 
@@ -122,6 +132,16 @@ type Msg
     | ToggleNoticeDetails String
     | DismissNotice String String
     | ToggleTheme
+    | GotGraphSize (Result Browser.Dom.Error Browser.Dom.Element)
+    | WindowResized Int Int
+    | ZoomBy Float
+    | PanBy Float Float
+    | FitGraph
+    | WheelZoom Float
+    | StartDrag Float Float
+    | DragTo Float Float
+    | EndDrag
+    | GraphKey String
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
 
@@ -429,6 +449,8 @@ update msg model =
                     , stepRun = Nothing
                     , stepRunKey = Nothing
                     , stepRunNotice = Nothing
+                    , graphViewport = Nothing
+                    , graphDrag = Nothing
                   }
                 , Cmd.batch
                     (Api.getRun key GotRun
@@ -438,6 +460,7 @@ update msg model =
                             else
                                 [ Api.getGraph key GotGraph ]
                            )
+                        ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
                     )
                 )
 
@@ -460,8 +483,13 @@ update msg model =
             )
 
         GotGraph (Ok graph) ->
-            ( { model | graph = Just graph, graphNotice = Nothing }
-            , Cmd.none
+            ( { model
+                | graph = Just graph
+                , graphNotice = Nothing
+                , graphViewport = Nothing
+                , graphDrag = Nothing
+              }
+            , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
             )
 
         GotGraph (Err Api.Unauthorized) ->
@@ -600,6 +628,104 @@ update msg model =
             , Api.saveTheme (Tokens.themeToString theme)
             )
 
+        GotGraphSize (Ok element) ->
+            ( { model
+                | graphSize =
+                    Just
+                        { width = element.element.width
+                        , height = element.element.height
+                        }
+              }
+            , Cmd.none
+            )
+
+        GotGraphSize (Err _) ->
+            ( model, Cmd.none )
+
+        WindowResized _ _ ->
+            ( model, Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) )
+
+        ZoomBy factor ->
+            let
+                ( centerX, centerY ) =
+                    viewportCenter model
+            in
+            ( { model
+                | graphViewport =
+                    Just (Layout.zoomAt centerX centerY factor (currentViewport model))
+              }
+            , Cmd.none
+            )
+
+        PanBy dx dy ->
+            ( { model
+                | graphViewport = Just (Layout.pan dx dy (currentViewport model))
+              }
+            , Cmd.none
+            )
+
+        FitGraph ->
+            ( { model | graphViewport = Nothing, graphDrag = Nothing }
+            , Cmd.none
+            )
+
+        WheelZoom delta ->
+            update (ZoomBy (if delta < 0 then 1.25 else 0.8)) model
+
+        StartDrag x y ->
+            ( { model | graphDrag = Just ( x, y ) }
+            , Cmd.none
+            )
+
+        DragTo x y ->
+            case model.graphDrag of
+                Just ( previousX, previousY ) ->
+                    ( { model
+                        | graphViewport =
+                            Just
+                                (Layout.pan
+                                    (x - previousX)
+                                    (y - previousY)
+                                    (currentViewport model)
+                                )
+                        , graphDrag = Just ( x, y )
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        EndDrag ->
+            ( { model | graphDrag = Nothing }
+            , Cmd.none
+            )
+
+        GraphKey key ->
+            let
+                ( dx, dy ) =
+                    case key of
+                        "ArrowRight" ->
+                            ( Layout.panStep, 0 )
+
+                        "ArrowLeft" ->
+                            ( -Layout.panStep, 0 )
+
+                        "ArrowUp" ->
+                            ( 0, -Layout.panStep )
+
+                        "ArrowDown" ->
+                            ( 0, Layout.panStep )
+
+                        _ ->
+                            ( 0, 0 )
+            in
+            if dx == 0 && dy == 0 then
+                ( model, Cmd.none )
+
+            else
+                update (PanBy dx dy) model
+
 
 clearNotices : Model -> Model
 clearNotices model =
@@ -611,6 +737,45 @@ clearNotices model =
         , graphNotice = Nothing
         , stepRunNotice = Nothing
     }
+
+
+{-| The element the graph is drawn in, measured with `Browser.Dom.getElement`.
+-}
+graphViewportId : String
+graphViewportId =
+    "mnemo-graph-viewport"
+
+
+viewportSize : Model -> Layout.Size
+viewportSize model =
+    Layout.sizeOrDefault model.graphSize
+
+
+viewportCenter : Model -> ( Float, Float )
+viewportCenter model =
+    let
+        size =
+            viewportSize model
+    in
+    ( size.width / 2, size.height / 2 )
+
+
+{-| The viewport the page draws with: the person's zoom and pan once they have
+moved it, and the fitted view otherwise.
+-}
+currentViewport : Model -> Layout.Viewport
+currentViewport model =
+    case model.graphViewport of
+        Just viewport ->
+            viewport
+
+        Nothing ->
+            case model.graph of
+                Just graph ->
+                    Layout.fit (viewportSize model) (Layout.layout graph)
+
+                Nothing ->
+                    { scale = 1, x = 0, y = 0 }
 
 
 {-| The banner of a failed read: the title names the route and the kind of
@@ -678,13 +843,16 @@ runsLeft model =
 
 subscriptions : Model -> Sub Msg
 subscriptions model =
-    if model.sessionExpired then
-        Sub.none
+    Sub.batch
+        [ Browser.Events.onResize WindowResized
+        , if model.sessionExpired then
+            Sub.none
 
-    else
-        case model.session of
-            Just session ->
-                Time.every (toFloat (max 1 session.poll) * 1000) Poll
+          else
+            case model.session of
+                Just session ->
+                    Time.every (toFloat (max 1 session.poll) * 1000) Poll
 
-            Nothing ->
-                Sub.none
+                Nothing ->
+                    Sub.none
+        ]
