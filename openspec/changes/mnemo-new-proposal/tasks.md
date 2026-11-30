@@ -66,11 +66,11 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 6. The question and gate controls
 
-- [ ] 6.1 Checks first: the request of each question and gate answer (its route, `X-CSRF-Token`, the
+- [x] 6.1 Checks first: the request of each question and gate answer (its route, `X-CSRF-Token`, the
   answer or approve form) and the state of the thread after each outcome (waiting, sending, answered or
   approved, refused, failed), for the scenarios of *A question or a gate is shown with an inline answer
   or approve control*.
-- [ ] 6.2 Add the question and gate controls to the Mnemo entry (decision 6), reusing the answer and
+- [x] 6.2 Add the question and gate controls to the Mnemo entry (decision 6), reusing the answer and
   approve forms of `mnemo-decisions` when it is present and providing its own when it is not; make 6.1
   pass.
 - [ ] 6.3 Check first: the scenario *The forms are reused when present* of *A question or a gate is
@@ -78,10 +78,10 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 7. Design system, keyboard and README
 
-- [ ] 7.1 Checks first: the scenarios *Keyboard* and *A colour literal* of *The view follows the design
+- [x] 7.1 Checks first: the scenarios *Keyboard* and *A colour literal* of *The view follows the design
   system and is tested*, and that an error is rendered next to its control. Then use the components of
   `Studio.DesignSystem` for the panel, the thread and the controls, and make them pass.
-- [ ] 7.2 Check first: a grep of `README.md` for the New proposal panel and the conversation thread
+- [x] 7.2 Check first: a grep of `README.md` for the New proposal panel and the conversation thread
   (none before the edit). Then the README: the panel, the thread, what it writes, the copied fixtures,
   and what it never writes.
 
