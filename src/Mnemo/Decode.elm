@@ -5,9 +5,10 @@ module Mnemo.Decode exposing
     , GraphNode
     , Orchestrator
     , OrchestratorRun
-    , SavedNote
+    , Proposal
     , Run
     , RunDetail
+    , SavedNote
     , Session
     , Step
     , StepRun
@@ -17,10 +18,11 @@ module Mnemo.Decode exposing
     , decodeRuns
     , graphDecoder
     , orchestratorDecoder
+    , proposalDecoder
     , runDecoder
     , runDetailDecoder
-    , saveNoteDecoder
     , runsDecoder
+    , saveNoteDecoder
     , sessionDecoder
     , stepRunDetailDecoder
     )
@@ -158,6 +160,24 @@ type alias OrchestratorRun =
     , word : String
     , reason : String
     , logFile : Maybe String
+    }
+
+
+{-| The content of a `/api/runs/<run>/proposal` answer: the summary of the
+OpenSpec change the run works on. The console gives the summary sentence, the
+Why, the What Changes, the new and modified capabilities, the task counts and
+the source path. Every field is required, so a body that drops the summary or
+one of the changes does not decode.
+-}
+type alias Proposal =
+    { summary : String
+    , why : String
+    , whatChanges : List String
+    , newCapabilities : List String
+    , modifiedCapabilities : List String
+    , tasksDone : Int
+    , tasksOpen : Int
+    , sourcePath : String
     }
 
 
@@ -341,3 +361,21 @@ orchestratorDecoder =
         (D.maybe (D.field "left_to_person" D.int))
         (D.field "causes" (D.list D.string))
         (D.field "runs" (D.list orchestratorRunDecoder))
+
+
+{-| The proposal of a run's change, read once. Every field is strict: the summary
+and the What Changes are the parts a validator decides on, so a body that drops
+either does not decode. The capabilities, the task counts and the source path
+are nested under `capabilities`, `tasks` and `paths`, not flat.
+-}
+proposalDecoder : Decoder Proposal
+proposalDecoder =
+    D.map8 Proposal
+        (D.field "summary" D.string)
+        (D.field "why" D.string)
+        (D.field "what_changes" (D.list D.string))
+        (D.at [ "capabilities", "new" ] (D.list D.string))
+        (D.at [ "capabilities", "modified" ] (D.list D.string))
+        (D.at [ "tasks", "done" ] D.int)
+        (D.at [ "tasks", "open" ] D.int)
+        (D.at [ "paths", "proposal" ] D.string)

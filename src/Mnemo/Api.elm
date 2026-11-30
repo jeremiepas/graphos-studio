@@ -3,6 +3,7 @@ module Mnemo.Api exposing
     , RunList
     , getGraph
     , getOrchestrator
+    , getProposal
     , getRun
     , getRuns
     , getSession
@@ -20,7 +21,7 @@ the body and answers `200` with what it saved.
 import Http
 import Json.Decode as D
 import Json.Encode as E
-import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, SavedNote, Session, StepRunDetail)
+import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
 import Url
 
 
@@ -126,6 +127,18 @@ getGraph key toMsg =
     Http.get
         { url = "/api/runs/" ++ Url.percentEncode key ++ "/graph"
         , expect = expectJson Decode.graphDecoder toMsg
+        }
+
+
+{-| The one read of a run's proposal summary: the summary of the OpenSpec change
+the run works on. A run without one is answered `404`; the page shows no section
+for it.
+-}
+getProposal : String -> (Result Error Proposal -> msg) -> Cmd msg
+getProposal key toMsg =
+    Http.get
+        { url = "/api/runs/" ++ Url.percentEncode key ++ "/proposal"
+        , expect = expectJson Decode.proposalDecoder toMsg
         }
 
 
