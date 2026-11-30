@@ -22,6 +22,7 @@ import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
+import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Status as Status
@@ -61,6 +62,7 @@ type alias Model =
     , stepRunNotice : Maybe String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
+    , heartbeats : Heartbeats.Model
     }
 
 
@@ -88,6 +90,7 @@ initialModel =
     , stepRunNotice = Nothing
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
+    , heartbeats = Heartbeats.empty
     }
 
 
@@ -102,6 +105,8 @@ type Msg
     | GotRuns (Result Api.Error Api.RunList)
     | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
     | FetchOrchestrator Time.Posix
+    | GotOrchestrators Time.Posix (Result Api.Error Decode.Orchestrators)
+    | FetchOrchestrators Time.Posix
     | Poll Time.Posix
     | SelectRun String
     | GotRun (Result Api.Error RunDetail)
@@ -133,7 +138,11 @@ update msg model =
                 , runsLoading = True
                 , orchestrator = Orchestrator.Loading
               }
-            , Cmd.batch [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Task.perform FetchOrchestrator Time.now
+                , Task.perform FetchOrchestrators Time.now
+                ]
             )
 
         GotSession (Err Api.Unauthorized) ->
@@ -329,6 +338,44 @@ update msg model =
             , Cmd.none
             )
 
+        FetchOrchestrators posix ->
+            ( { model | now = posix }
+            , Api.getOrchestrators (GotOrchestrators posix)
+            )
+
+        GotOrchestrators readAt (Ok answer) ->
+            ( { model
+                | now = readAt
+                , heartbeats = Heartbeats.accept readAt answer model.heartbeats
+              }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.NotFound) ->
+            ( { model | heartbeats = Heartbeats.notServed model.heartbeats }
+            , Cmd.none
+            )
+
+        GotOrchestrators readAt (Err err) ->
+            let
+                message =
+                    describeError "/api/orchestrators" err
+                        ++ (if Heartbeats.data model.heartbeats.state == Nothing then
+                                ""
+
+                            else
+                                " The last state stays."
+                           )
+            in
+            ( { model | heartbeats = Heartbeats.fail readAt message model.heartbeats }
+            , Cmd.none
+            )
+
         Poll posix ->
             case model.session of
                 Nothing ->
@@ -339,6 +386,7 @@ update msg model =
                     , Cmd.batch
                         (Api.getRuns GotRuns
                             :: Api.getOrchestrator (GotOrchestrator posix)
+                            :: Api.getOrchestrators (GotOrchestrators posix)
                             :: (case model.selectedRun of
                                     Just key ->
                                         [ Api.getRun key GotRun ]
@@ -449,7 +497,10 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Task.perform FetchOrchestrator Time.now ]
+                        [ Api.getRuns GotRuns
+                        , Task.perform FetchOrchestrator Time.now
+                        , Task.perform FetchOrchestrators Time.now
+                        ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -597,6 +648,15 @@ viewHeader model =
                     Nothing ->
                         []
                )
+            ++ (case Heartbeats.summary model.heartbeats.state of
+                    Just line ->
+                        [ span [ A.class "muted", A.id "heartbeats-summary" ]
+                            [ text (" · " ++ line ++ " orchestrators") ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
             ++ (if model.sessionExpired then
                     [ notice "mnemo-notice-error" "The session expired. Reopen the one-time URL the console printed to start a new one." ]
 
@@ -693,6 +753,7 @@ viewRuns model =
     div [ A.class "mnemo-runs" ] <|
         viewNote model
             :: viewOrchestrator model
+            :: viewHeartbeats model
             :: (Maybe.map (notice "mnemo-notice") model.runsNotice
                     |> Maybe.withDefault (text "")
                )
@@ -847,6 +908,111 @@ viewOrchestratorRun model run =
             ++ [ div [ A.class "mnemo-orchestrator-open" ]
                     [ UI.btn { label = "Open run", enabled = True, onPress = SelectRun key } ]
                ]
+        )
+
+
+viewHeartbeats : Model -> Html Msg
+viewHeartbeats model =
+    div [ A.class "mnemo-heartbeats" ]
+        [ UI.panel "Heartbeats" (viewHeartbeatsBody model) ]
+
+
+viewHeartbeatsBody : Model -> List (Html Msg)
+viewHeartbeatsBody model =
+    case model.heartbeats.state of
+        Heartbeats.Loading ->
+            [ UI.emptyState "Loading the orchestrators…" ]
+
+        Heartbeats.NotServed ->
+            [ div [ A.class "mnemo-heartbeats-not-served" ]
+                [ text "This console does not serve the orchestrators (GET /api/orchestrators)." ]
+            ]
+
+        Heartbeats.Stale stale ->
+            notice "mnemo-notice" stale.notice
+                :: (case stale.data of
+                        Nothing ->
+                            []
+
+                        Just answer ->
+                            viewOrchestratorCards model answer
+                   )
+
+        Heartbeats.Loaded loaded ->
+            viewOrchestratorCards model loaded.data
+
+
+viewOrchestratorCards : Model -> Decode.Orchestrators -> List (Html Msg)
+viewOrchestratorCards model answer =
+    if List.isEmpty answer.cards then
+        [ UI.emptyState "No orchestrator is configured." ]
+
+    else
+        List.map (viewHeartbeatCard model) answer.cards
+
+
+viewHeartbeatCard : Model -> Decode.Card -> Html Msg
+viewHeartbeatCard model card =
+    div
+        [ A.class "mnemo-heartbeat-card"
+        , A.tabindex 0
+        , A.attribute "role" "group"
+        , A.attribute "aria-label"
+            ("Orchestrator " ++ card.name ++ ", " ++ Heartbeats.liveText card ++ ", space " ++ card.space)
+        ]
+        ([ div [ A.class "mnemo-run-head" ]
+            [ span [ A.class "mnemo-run-title" ] [ text card.name ]
+            , UI.badge (Heartbeats.statusTone card) (Heartbeats.liveText card)
+            ]
+         , div [ A.class "mnemo-run-meta" ]
+            [ text ("space " ++ card.space ++ " · directory " ++ card.directory) ]
+         , div [ A.class "mnemo-run-meta" ]
+            [ text
+                ("workflows: "
+                    ++ (if List.isEmpty card.workflows then
+                            "none"
+
+                        else
+                            String.join ", " card.workflows
+                       )
+                )
+            ]
+         , div [ A.class "mnemo-run-meta" ]
+            [ text ("pid " ++ Maybe.withDefault "—" (Maybe.map String.fromInt card.pid) ++ " · host " ++ Maybe.withDefault "—" card.host) ]
+         , div [ A.class "mnemo-orchestrator-heartbeat" ]
+            [ text (Heartbeats.heartbeatText model.now card) ]
+         , div [ A.class "mnemo-run-meta" ] [ text (Heartbeats.countsText card) ]
+         , div [ A.class "mnemo-run-meta" ]
+            [ text
+                ("Causes: "
+                    ++ (if List.isEmpty card.causes then
+                            "none"
+
+                        else
+                            String.join ", " card.causes
+                       )
+                )
+            ]
+         , div [ A.class "mnemo-run-meta" ]
+            [ text
+                ("Restarts: "
+                    ++ Maybe.withDefault "—" (Maybe.map String.fromInt card.restarts)
+                    ++ " · last exit: "
+                    ++ Maybe.withDefault "—" card.lastExit
+                )
+            ]
+         ]
+            ++ (case card.log of
+                    Nothing ->
+                        []
+
+                    Just path ->
+                        [ div [ A.class "mnemo-orchestrator-log" ]
+                            [ text "Log: "
+                            , code [ A.class "mnemo-copy" ] [ text path ]
+                            ]
+                        ]
+               )
         )
 
 

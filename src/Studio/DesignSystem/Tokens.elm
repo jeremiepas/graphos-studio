@@ -440,6 +440,11 @@ stylesheet theme =
         , rule ".mnemo-run-meta" ("color:" ++ t.textMuted ++ ";font-size:" ++ px t.fontXs ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-run-tokens" ("display:flex;gap:" ++ px t.s3 ++ ";font-size:" ++ px t.fontXs ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-heartbeats" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-heartbeat-card"
+            ("background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2)
+        , rule ".mnemo-heartbeat-card:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-heartbeats-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
         , rule ".mnemo-orchestrator-state" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;color:" ++ t.text ++ ";margin-bottom:" ++ px t.s1)
         , rule ".mnemo-orchestrator-heartbeat" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
         , rule ".mnemo-orchestrator-run"

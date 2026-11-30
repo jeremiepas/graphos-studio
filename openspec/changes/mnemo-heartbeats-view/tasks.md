@@ -33,11 +33,11 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 3. The view lists every configured orchestrator
 
-- [ ] 3.1 Checks first, on pure functions: the summary (the number live of the number configured),
+- [x] 3.1 Checks first, on pure functions: the summary (the number live of the number configured),
   the age shown as a time and an age and never changing the state, and the scenarios *Live*, *Dead or
   never started*, *The age never changes the state* and *No orchestrator configured* of *The view
   lists every configured orchestrator across all served spaces*.
-- [ ] 3.2 Add the view of the orchestrators to the Mnemo entry (decision 1), the read to the poll, and
+- [x] 3.2 Add the view of the orchestrators to the Mnemo entry (decision 1), the read to the poll, and
   the unchanged-`digest` rule (decision 8); make 3.1 pass. A console that answers `404` hides the
   list and says why (test first).
 
