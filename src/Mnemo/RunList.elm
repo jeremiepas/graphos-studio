@@ -82,6 +82,7 @@ viewRuns model =
             :: (Maybe.map (notice "mnemo-notice") model.runsNotice
                     |> Maybe.withDefault (text "")
                )
+            :: viewFilter model
             :: (if List.isEmpty model.runs then
                     [ if model.session == Nothing then
                         UI.emptyState "No session."
@@ -100,8 +101,63 @@ viewRuns model =
                     ]
 
                 else
-                    List.map (viewGroup model.selectedRun (runListWords model)) (Grouping.groupRuns model.runs)
-               )
+                    let
+                        words =
+                            runListWords model
+
+                        visible =
+                            filterRuns model.runFilter model.runs
+                    in
+                    if List.isEmpty visible then
+                        [ text "" ]
+
+                    else
+                        List.map (viewGroup model.now model.selectedRun words) (Grouping.groupRuns visible)
+                )
+
+
+{-| The status filter: all, running, waiting, failed and passed, each with the
+number of runs it would show. It hides rows only, so it never changes what is
+fetched, and the choice stays in the model while the page is open.
+-}
+viewFilter : Model -> Html Msg
+viewFilter model =
+    div [ A.class "mnemo-run-filter" ]
+        [ UI.segmented
+            { value = model.runFilter
+            , options =
+                [ filterOption "all" (List.length model.runs)
+                , filterOption "running" (countStatus "running" model.runs)
+                , filterOption "waiting" (countStatus "waiting" model.runs)
+                , filterOption "failed" (countStatus "failed" model.runs)
+                , filterOption "passed" (countStatus "passed" model.runs)
+                ]
+            , onSelect = SelectFilter
+            }
+        ]
+
+
+filterOption : String -> Int -> ( String, String )
+filterOption key count =
+    ( key, key ++ " (" ++ String.fromInt count ++ ")" )
+
+
+countStatus : String -> List Run -> Int
+countStatus status runs =
+    List.length (List.filter (\run -> run.status == status) runs)
+
+
+{-| The runs a filter would show: every run under `all`, only the runs of the
+chosen status otherwise. The list stays what was fetched, so polling is
+unchanged.
+-}
+filterRuns : String -> List Run -> List Run
+filterRuns filter runs =
+    List.filter
+        (\run ->
+            filter == "all" || run.status == filter
+        )
+        runs
 
 
 {-| The run list shows a word only from a served, decoded answer: a console
@@ -330,16 +386,74 @@ countsText orchestrator =
         "The heartbeat: " ++ String.join ", " parts ++ "."
 
 
-viewGroup : Maybe String -> List Decode.OrchestratorRun -> Grouping.WorkflowGroup -> Html Msg
-viewGroup selectedRun words group =
+viewGroup : Time.Posix -> Maybe String -> List Decode.OrchestratorRun -> Grouping.WorkflowGroup -> Html Msg
+viewGroup now selectedRun words group =
     div [ A.class "mnemo-group" ]
-        [ div [ A.class "mnemo-group-title" ] [ text group.workflow ]
-        , div [] (List.map (\run -> viewRun selectedRun (Orchestrator.wordFor words run.key) run) group.runs)
+        [ viewGroupHeader group
+        , div [] (List.map (\run -> viewRun now selectedRun (Orchestrator.wordFor words run.key) run) group.runs)
         ]
 
 
-viewRun : Maybe String -> Maybe Decode.OrchestratorRun -> Run -> Html Msg
-viewRun selectedRun word run =
+viewGroupHeader : Grouping.WorkflowGroup -> Html Msg
+viewGroupHeader group =
+    let
+        count =
+            List.length group.runs
+
+        ( card, prompt ) =
+            sumTokens group.runs
+    in
+    div [ A.class "mnemo-group-title" ]
+        [ text group.workflow
+        , span [ A.class "muted" ]
+            [ text " · "
+            , text (String.fromInt count
+                    ++ (if count == 1 then " run" else " runs")
+                   )
+            , text " · "
+            , span [ A.title (String.fromInt (Maybe.withDefault 0 card) ++ " card tokens") ]
+                [ text ("card " ++ Format.formatTokens card) ]
+            , text " · "
+            , span [ A.title (String.fromInt (Maybe.withDefault 0 prompt) ++ " prompt tokens") ]
+                [ text ("prompt " ++ Format.formatTokens prompt) ]
+            ]
+        ]
+
+
+{-| The token totals the runs in a group report, summed across the runs that
+report each one. A total no run reports stays `Nothing`, shown as `—`.
+-}
+sumTokens : List Run -> ( Maybe Int, Maybe Int )
+sumTokens runs =
+    ( sumField .card runs
+    , sumField .prompt runs
+    )
+
+
+sumField : (Decode.Tokens -> Maybe Int) -> List Run -> Maybe Int
+sumField field runs =
+    let
+        reported =
+            List.filterMap
+                (\run ->
+                    case run.tokens of
+                        Just tokens ->
+                            field tokens
+
+                        Nothing ->
+                            Nothing
+                )
+                runs
+    in
+    if List.isEmpty reported then
+        Nothing
+
+    else
+        Just (List.sum reported)
+
+
+viewRun : Time.Posix -> Maybe String -> Maybe Decode.OrchestratorRun -> Run -> Html Msg
+viewRun now selectedRun word run =
     button
         [ A.class
             ("mnemo-run"
@@ -361,7 +475,8 @@ viewRun selectedRun word run =
         , Ev.onClick (SelectRun run.key)
         ]
         [ div [ A.class "mnemo-run-head" ]
-            [ span [ A.class "mnemo-run-title", A.title run.key ] [ text run.key ]
+            [ span [ A.class "mnemo-run-title", A.title run.key ] [ text (Format.shortRunId run.key) ]
+            , UI.copyButton { value = run.key, label = "Copy the run key", onPress = CopyKey run.key }
             , span [ A.class "mnemo-orchestrator-badges" ]
                 (statusBadge run.status
                     :: (case word of
@@ -380,9 +495,10 @@ viewRun selectedRun word run =
                 )
             ]
         , div [ A.class "mnemo-run-meta" ]
-            [ text ("started " ++ run.started)
+            [ span [ A.title run.started ] [ text ("started " ++ Format.relative now run.started) ]
             , text " · "
-            , text ("ended " ++ Maybe.withDefault "—" run.ended)
+            , span [ A.title (Format.duration now run.started run.ended ++ (if run.ended == Nothing then ", still going" else "")) ]
+                [ text ("duration " ++ Format.duration now run.started run.ended) ]
             ]
         , div [ A.class "mnemo-run-meta" ]
             [ text (String.fromInt run.stepRuns ++ " step runs · " ++ String.fromInt run.waiting ++ " waiting") ]

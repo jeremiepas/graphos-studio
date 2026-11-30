@@ -45,6 +45,7 @@ type alias Model =
     , stepRun : Maybe StepRunDetail
     , stepRunKey : Maybe String
     , stepRunNotice : Maybe String
+    , runFilter : String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
     }
@@ -72,6 +73,7 @@ initialModel =
     , stepRun = Nothing
     , stepRunKey = Nothing
     , stepRunNotice = Nothing
+    , runFilter = "all"
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
     }
@@ -94,6 +96,8 @@ type Msg
     | GotGraph (Result Api.Error Graph)
     | OpenStepRun String
     | GotStepRun (Result Api.Error StepRunDetail)
+    | CopyKey String
+    | SelectFilter String
     | Retry
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
@@ -433,6 +437,12 @@ update msg model =
             ( { model | stepRunNotice = Just (describeError "/api/step-runs/<step-run>" err) }
             , Cmd.none
             )
+
+        CopyKey key ->
+            ( model, Api.copyString key )
+
+        SelectFilter key ->
+            ( { model | runFilter = key }, Cmd.none )
 
         Retry ->
             let
