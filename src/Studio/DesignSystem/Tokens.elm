@@ -108,8 +108,8 @@ tokens theme =
             , accent = "#2563eb"
             , accentText = "#ffffff"
             , danger = "#dc2626"
-            , warning = "#d97706"
-            , success = "#16a34a"
+            , warning = "#b45309"
+            , success = "#15803d"
             , border = "#d8dce2"
             , focus = "#93b4f5"
             , canvasBg = "#fdfdfe"
@@ -441,6 +441,25 @@ stylesheet theme =
         , rule ".mnemo-run-meta" ("color:" ++ t.textMuted ++ ";font-size:" ++ px t.fontXs ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-run-tokens" ("display:flex;gap:" ++ px t.s3 ++ ";font-size:" ++ px t.fontXs ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-heartbeats" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-heartbeat-card"
+            ("background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2)
+        , rule ".mnemo-heartbeat-card:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-heartbeats-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-heartbeat-by" ("margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-heartbeat-controls" ("display:flex;flex-wrap:wrap;gap:" ++ px t.s2 ++ ";align-items:flex-start;margin-top:" ++ px t.s2)
+        , rule ".mnemo-heartbeat-control" "display:flex;flex-direction:column;gap:2px"
+        , rule ".mnemo-held-runs" ("margin-top:" ++ px t.s3)
+        , rule ".mnemo-held-runs-scroll" "overflow:auto"
+        , rule ".mnemo-held-table"
+            ("width:100%;border-collapse:collapse;font-size:" ++ px t.fontXs ++ ";color:" ++ t.text)
+        , rule ".mnemo-held-table th"
+            ("text-align:left;padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border ++ ";color:" ++ t.textMuted ++ ";font-weight:600")
+        , rule ".mnemo-held-table td"
+            ("padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border)
+        , rule ".mnemo-held-row" "cursor:pointer"
+        , rule ".mnemo-held-row:hover" ("background:" ++ t.surfaceAlt)
+        , rule ".mnemo-held-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:-1px")
         , rule ".mnemo-orchestrator-state" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;color:" ++ t.text ++ ";margin-bottom:" ++ px t.s1)
         , rule ".mnemo-orchestrator-heartbeat" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
         , rule ".mnemo-orchestrator-run"
@@ -448,6 +467,8 @@ stylesheet theme =
         , rule ".mnemo-orchestrator-badges" "display:inline-flex;align-items:center;gap:6px"
         , rule ".mnemo-orchestrator-reason" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator-log" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
+        , rule ".mnemo-detail-grid"
+            ("display:grid;grid-template-columns:1fr 1fr;gap:" ++ px t.s4 ++ ";align-items:start")
         , rule ".mnemo-copy"
             ("font-family:monospace;background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:0 " ++ px t.s1 ++ ";user-select:all")
         , rule ".mnemo-orchestrator-open" ("margin-top:" ++ px t.s2)
@@ -461,12 +482,69 @@ stylesheet theme =
             ("width:12px;height:12px;border-radius:50%;display:inline-block;border:1px solid " ++ t.border)
         , rule ".mnemo-swatch-implied"
             ("width:18px;height:0;border:0;border-top:2px dashed " ++ t.canvasEdge ++ ";border-radius:0")
-        , rule ".mnemo-graph-scroll" "overflow:auto;max-height:70vh"
-        , rule ".mnemo-graph" "display:block"
+        , rule ".mnemo-swatch-edge"
+            ("width:18px;height:0;border:0;border-top:2px solid " ++ t.textMuted ++ ";border-radius:0")
+        , rule ".mnemo-graph-layout"
+            ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
+        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout{grid-template-columns:minmax(0,1fr) 300px}"
+        , rule ".mnemo-graph-main" "min-width:0"
+        , rule ".mnemo-graph-side" "min-width:0"
+        , rule ".mnemo-graph-scroll" "overflow:hidden"
+        , rule ".mnemo-graph-viewport"
+            ("position:relative;width:100%;height:clamp(320px,55vh,640px);overflow:hidden;background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
+        , rule ".mnemo-graph-toolbar"
+            ("display:flex;align-items:center;gap:" ++ px t.s1 ++ ";margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-graph"
+            ("display:block;cursor:grab;touch-action:none")
+        , rule ".mnemo-graph:active" "cursor:grabbing"
+        , rule ".mnemo-graph:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
         , rule ".mnemo-node" "cursor:default"
         , rule ".mnemo-node-clickable" "cursor:pointer"
         , rule ".mnemo-node:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
+
+        -- notices (a dismissible banner for a failed read)
+        , rule ".banner"
+            ("display:flex;flex-direction:column;gap:" ++ px t.s1 ++ ";background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-left:4px solid " ++ t.accent ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-bottom:" ++ px t.s3 ++ ";font-size:" ++ px t.fontSm)
+        , rule ".banner-error" ("border-left-color:" ++ t.danger)
+        , rule ".banner-warning" ("border-left-color:" ++ t.warning)
+        , rule ".banner-info" ("border-left-color:" ++ t.accent)
+        , rule ".banner-inner" ("display:flex;flex-direction:column;gap:" ++ px t.s1)
+        , rule ".banner-head" ("display:flex;align-items:center;justify-content:space-between;gap:" ++ px t.s2)
+        , rule ".banner-title" ("font-weight:600;color:" ++ t.text)
+        , rule ".banner-actions" ("display:flex;align-items:center;gap:" ++ px t.s1)
+        , rule ".banner-details" ("margin-top:" ++ px t.s1 ++ ";background:" ++ t.bg ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2)
+        , rule ".banner-details-hidden" "display:none"
+        , rule ".banner-details-text" ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";white-space:pre-wrap;word-break:break-word")
+
+        -- status filter (all / running / waiting / failed / passed)
+        , rule ".segmented"
+            ("display:inline-flex;align-items:center;gap:" ++ px t.s1 ++ ";background:" ++ t.bg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s1)
+        , rule ".segmented-button"
+            ("background:none;border:1px solid transparent;color:" ++ t.text ++ ";cursor:pointer;font-size:" ++ px t.fontXs ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-radius:" ++ px t.radiusSm ++ ";font-weight:600")
+        , rule ".segmented-button:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".segmented-button-active" ("background:" ++ t.accent ++ ";border-color:" ++ t.accent ++ ";color:" ++ t.accentText)
+
+        -- icon-only buttons (details, retry, dismiss) and the copy button
+        , rule ".icon-button,.copy-button"
+            ("display:inline-flex;align-items:center;justify-content:center;gap:" ++ px t.s1 ++ ";background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";cursor:pointer;font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";min-width:" ++ px t.s3 ++ ";height:" ++ px t.s3)
+        , rule ".icon-button:hover,.copy-button:hover" ("border-color:" ++ t.accent)
+        , rule ".icon-button:focus-visible,.copy-button:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".icon-button:disabled,.copy-button:disabled" "opacity:0.45;cursor:not-allowed"
+
         , rule ".mnemo-detail-title" ("font-size:" ++ px t.fontLg ++ ";font-weight:600;margin-bottom:" ++ px t.s2)
-        , rule ".mnemo-detail-grid"
-            ("display:grid;grid-template-columns:1fr 1fr;gap:" ++ px t.s4 ++ ";align-items:start")
+        , rule ".mnemo-thread" ("margin-top:" ++ px t.s4)
+        , rule ".mnemo-thread-steps" ("margin:" ++ px t.s2 ++ " 0")
+        , rule ".mnemo-thread-step"
+            ("border-left:2px solid " ++ t.border ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";margin-bottom:" ++ px t.s1)
+        , rule ".mnemo-thread-step-id" ("font-weight:600;font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-thread-status" ("color:" ++ t.textMuted ++ ";font-size:" ++ px t.fontXs)
+        , rule ".mnemo-thread-waiting" ("font-weight:600;color:" ++ t.text)
+        , rule ".mnemo-thread-ask"
+            ("margin-top:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.surfaceAlt)
+        , rule ".mnemo-thread-ask-text" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-thread-controls" ("margin-top:" ++ px t.s1)
+        , rule ".mnemo-thread-action" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-thread-text"
+            ("margin-top:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";background:" ++ t.canvasBg)
+        , rule ".mnemo-thread-body" ("font-size:" ++ px t.fontSm ++ ";margin-top:" ++ px t.s1 ++ ";white-space:pre-wrap")
         ]

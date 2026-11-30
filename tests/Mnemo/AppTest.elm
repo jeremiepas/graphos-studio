@@ -6,16 +6,34 @@ last data. The views keep the empty, stale and session-expired states distinct
 and the controls reachable.
 -}
 
+import Dict
 import Expect
 import Html.Attributes as A
 import Json.Decode as D
+import Json.Encode as E
 import Mnemo.Api as Api
 import Mnemo.App as App
+import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Fixtures as Fixtures
+import Mnemo.Heartbeats as Heartbeats
+import Mnemo.NewProposal as NewProposal
+import Mnemo.Thread as Thread
+import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
+import Time
+
+
+detailOf : Maybe State.Notice -> String
+detailOf notice =
+    Maybe.map .detail notice |> Maybe.withDefault ""
+
+
+titleOf : Maybe State.Notice -> String
+titleOf notice =
+    Maybe.map .title notice |> Maybe.withDefault ""
 
 
 session : Session
@@ -43,6 +61,35 @@ runs =
             (Decode.decodeRuns values).runs
 
 
+graphFixture : Decode.Graph
+graphFixture =
+    D.decodeString Decode.graphDecoder Fixtures.graphJson
+        |> Result.withDefault (Decode.Graph "" "" [] [])
+
+
+runsNoTokens : List Run
+runsNoTokens =
+    case D.decodeString Decode.runsDecoder Fixtures.runsNoTokensJson of
+        Err _ ->
+            []
+
+        Ok values ->
+            (Decode.decodeRuns values).runs
+
+
+makeRun : String -> String -> Maybe Decode.Tokens -> Run
+makeRun key status maybeTokens =
+    { key = key
+    , workflow = "workflow"
+    , status = status
+    , started = "2026-11-26T09:00:00Z"
+    , ended = Nothing
+    , stepRuns = 0
+    , waiting = 0
+    , tokens = maybeTokens
+    }
+
+
 initialModel : App.Model
 initialModel =
     App.initialModel
@@ -57,13 +104,171 @@ modelWithSession =
     }
 
 
+workflowEntries : List Decode.WorkflowEntry
+workflowEntries =
+    D.decodeString Decode.workflowsDecoder Fixtures.workflowsJson
+        |> Result.withDefault []
+
+
+proposalModel : App.Model
+proposalModel =
+    let
+        proposal =
+            NewProposal.initial
+
+        chosen =
+            { proposal
+                | workflows = workflowEntries
+                , loaded = True
+                , chosen = Just "w-startable"
+                , prompt = "plan a change"
+                , params = NewProposal.fieldsFor { params = [ "change", "topic" ], prompt = "plan a change" }
+                , by = "ana"
+            }
+    in
+    { modelWithSession | proposal = chosen }
+
+
+startAnswer : Decode.StartAnswer
+startAnswer =
+    D.decodeString Decode.startAnswerDecoder Fixtures.startJson
+        |> Result.withDefault
+            { run =
+                { key = "run|poc|r1"
+                , workflow = "mnemo-plan"
+                , status = "stopped"
+                , started = ""
+                , ended = Nothing
+                , stepRuns = 0
+                , waiting = 0
+                , tokens = Nothing
+                }
+            , steps = []
+            , launch = { pid = 0, log = Nothing }
+            }
+
+
+threadStep : String -> String -> Decode.Step
+threadStep id status =
+    { id = id
+    , status = status
+    , reason = Nothing
+    , stepRuns = []
+    , gate = Nothing
+    }
+
+
+threadInbox : List Decode.Decision
+threadInbox =
+    D.decodeString Decode.inboxDecoder Fixtures.inboxJson
+        |> Result.withDefault []
+
+
+proposalStepRun : Decode.StepRunDetail
+proposalStepRun =
+    D.decodeString Decode.stepRunDetailDecoder Fixtures.stepRunProposalJson
+        |> Result.withDefault
+            { key = "run|poc|r1/proposal/-/1"
+            , status = "passed"
+            , attempt = 1
+            , reason = Nothing
+            , cardTokens = 0
+            , promptTokens = 0
+            , output = Nothing
+            }
+
+
+threadDetail : Decode.RunDetail
+threadDetail =
+    let
+        base =
+            D.decodeString Decode.runDetailDecoder Fixtures.runJson
+                |> Result.withDefault
+                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing) (List.head runs)
+                    , steps = []
+                    }
+
+        oldRun =
+            base.run
+
+        waitingRun =
+            { oldRun | key = "run|poc|waiting-1" }
+    in
+    { base
+        | run = waitingRun
+        , steps = [ threadStep "ask" "waiting", threadStep "gate" "waiting" ]
+    }
+
+
+threadModel : App.Model
+threadModel =
+    let
+        state =
+            Thread.initial
+    in
+    { modelWithSession
+        | selectedRun = Just "run|poc|waiting-1"
+        , runDetail = Just threadDetail
+        , proposal = proposalModel.proposal
+        , thread =
+            { state
+                | inbox = threadInbox
+                , stepRuns = Dict.fromList [ ( proposalStepRun.key, proposalStepRun ) ]
+            }
+    }
+
+
+questionStepRun : String
+questionStepRun =
+    "steprun|poc|waiting-1/ask/-/1"
+
+
+approvalStepRun : String
+approvalStepRun =
+    "steprun|poc|waiting-1/gate/-/1"
+
+
+approvalModel : App.Model
+approvalModel =
+    { threadModel
+        | runDetail = Just { threadDetail | steps = [ threadStep "gate" "waiting" ] }
+    }
+
+
+recordedWrite : Int -> String -> Maybe String -> Api.WriteResult
+recordedWrite status message author =
+    { status = status
+    , message = message
+    , author = author
+    , time = Just "2026-11-22T04:00:00Z"
+    }
+
+
+heartbeatsAnswer : Decode.Orchestrators
+heartbeatsAnswer =
+    D.decodeString Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson
+        |> Result.withDefault { digest = Nothing, cards = [] }
+
+
+now : Time.Posix
+now =
+    Time.millisToPosix 1795731908000
+
+
+modelWithHeartbeats : App.Model
+modelWithHeartbeats =
+    { modelWithSession
+        | heartbeats = Heartbeats.accept now heartbeatsAnswer Heartbeats.empty
+    }
+
+
 suite : Test
 suite =
     describe "Mnemo.App"
         [ describe "update"
             [ test "the session fills the spaces, the selected space and the poll" <|
                 \_ ->
-                    App.update (App.GotSession (Ok session)) App.initialModel
+                    App.update (State.GotSession (Ok session)) App.initialModel
                         |> Tuple.first
                         |> .session
                         |> Expect.equal (Just session)
@@ -74,7 +279,7 @@ suite =
                             { modelWithSession | selectedRun = Just "run|console|r1" }
 
                         updated =
-                            App.update (App.GotSpace (Ok otherSession)) selected |> Tuple.first
+                            App.update (State.GotSpace (Ok otherSession)) selected |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just otherSession) updated.session
@@ -85,38 +290,38 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSpace (Err (Api.BadStatus 403))) modelWithSession
+                            App.update (State.GotSpace (Err (Api.BadStatus 403))) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just session) updated.session
                         , \_ -> Expect.equal runs updated.runs
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "403") updated.selectionNotice)
+                        , \_ -> Expect.equal True (String.contains "403" (detailOf updated.selectionNotice))
                         ]
                         ()
             , test "a 401 keeps the last runs and says the session expired" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err Api.Unauthorized)) modelWithSession
+                            App.update (State.GotRuns (Err Api.Unauthorized)) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
                         , \_ -> Expect.equal True updated.sessionExpired
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "expired") updated.runsNotice)
+                        , \_ -> Expect.equal True (String.contains "expired" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a failed read keeps the last runs and names the route" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503))) modelWithSession
+                            App.update (State.GotRuns (Err (Api.BadStatus 503))) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
-                        , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "/api/runs") updated.runsNotice)
+                        , \_ -> Expect.equal True (String.contains "/api/runs" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a malformed run keeps the others and names the one left out" <|
@@ -131,50 +336,47 @@ suite =
                                     Decode.decodeRuns values
 
                         updated =
-                            App.update (App.GotRuns (Ok record)) modelWithSession |> Tuple.first
+                            App.update (State.GotRuns (Ok record)) modelWithSession |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal 2 (List.length updated.runs)
                         , \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "1 run left out") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "1 run left out" (titleOf updated.runsNotice))
                         ]
                         ()
             , test "a first read that fails says none could be loaded" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503)))
+                            App.update (State.GotRuns (Err (Api.BadStatus 503)))
                                 { modelWithSession | runs = [] }
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "No run could be loaded.") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "No run could be loaded." (detailOf updated.runsNotice))
                         ]
                         ()
             , test "a later read that fails keeps the last runs below" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotRuns (Err (Api.BadStatus 503))) modelWithSession |> Tuple.first
+                            App.update (State.GotRuns (Err (Api.BadStatus 503))) modelWithSession |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal runs updated.runs
                         , \_ ->
-                            Expect.equal
-                                (Just True)
-                                (Maybe.map (String.contains "stay below") updated.runsNotice)
+                            Expect.equal True
+                                (String.contains "stay below" (detailOf updated.runsNotice))
                         ]
                         ()
             , test "no session leaves no run list and says the session expired" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSession (Err Api.Unauthorized)) App.initialModel
+                            App.update (State.GotSession (Err Api.Unauthorized)) App.initialModel
                                 |> Tuple.first
                     in
                     Expect.all
@@ -182,11 +384,42 @@ suite =
                         , \_ -> Expect.equal True updated.sessionExpired
                         ]
                         ()
+            , test "polling keeps the zoom and pan of the graph" <|
+                \_ ->
+                    let
+                        viewport =
+                            { scale = 2, x = 10, y = 20 }
+
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just viewport
+                            }
+                    in
+                    App.update (State.Poll (Time.millisToPosix 1000)) model
+                        |> Tuple.first
+                        |> .graphViewport
+                        |> Expect.equal (Just viewport)
+            , test "selecting another run resets the graph view" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just { scale = 2, x = 10, y = 20 }
+                            }
+                    in
+                    App.update (State.SelectRun "run|console|r2") model
+                        |> Tuple.first
+                        |> .graphViewport
+                        |> Expect.equal Nothing
             , test "a note with tags writes them and shows the saving notice" <|
                 \_ ->
                     let
                         updated =
-                            App.update (App.SelectNote "A note for the space." ["review", "draft"]) modelWithSession
+                            App.update (State.SelectNote "A note for the space." ["review", "draft"]) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -204,7 +437,7 @@ suite =
                             }
 
                         updated =
-                            App.update (App.GotSaveNote (Ok saved)) modelWithSession
+                            App.update (State.GotSaveNote (Ok saved)) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
@@ -217,7 +450,7 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (App.GotSaveNote (Err (Api.BadStatus 403)))
+                            App.update (State.GotSaveNote (Err (Api.BadStatus 403)))
                                 ({ modelWithSession | note = Just "A note.", tags = ["review", "draft"] })
                                 |> Tuple.first
                     in
@@ -230,10 +463,427 @@ suite =
                         ()
             , test "an empty note with no session clears the note and sends nothing" <|
                 \_ ->
-                    App.update (App.SelectNote "" []) App.initialModel
+                    App.update (State.SelectNote "" []) App.initialModel
                         |> Tuple.first
                         |> .note
                         |> Expect.equal Nothing
+            , test "every non-GET request the page can send is a documented write" <|
+                \_ ->
+                    Expect.equal
+                        [ "POST /api/session/space"
+                        , "POST /api/runs"
+                        , "POST /inbox/<step-run>/answer"
+                        , "POST /inbox/<step-run>/approve"
+                        , "POST /api/orchestrators/<name>/start"
+                        , "POST /api/orchestrators/<name>/stop"
+                        , "POST /api/orchestrators/<name>/beat"
+                        ]
+                        Api.writes
+            , test "a 403 refusal of a write keeps the last state and shows the decision" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotOrchestratorWrite "console" Heartbeats.Stop
+                                    (Ok (Decode.Refused "the console refuses to stop this orchestrator"))
+                                )
+                                modelWithHeartbeats
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just heartbeatsAnswer) (Heartbeats.data updated.heartbeats.state)
+                        , \_ ->
+                            Expect.equal (Just True)
+                                (Maybe.map
+                                    (String.contains "the console refuses to stop this orchestrator")
+                                    (Heartbeats.controlText (Heartbeats.controlFor "console" Heartbeats.Stop updated.heartbeats))
+                                )
+                        , \_ -> Expect.equal False updated.sessionExpired
+                        ]
+                        ()
+            , test "a 409 refusal of a write keeps the last state and shows the decision" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotOrchestratorWrite "graphos-studio" Heartbeats.Start
+                                    (Ok (Decode.Refused "the orchestrator is already running"))
+                                )
+                                modelWithHeartbeats
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just heartbeatsAnswer) (Heartbeats.data updated.heartbeats.state)
+                        , \_ ->
+                            Expect.equal (Just True)
+                                (Maybe.map
+                                    (String.contains "the orchestrator is already running")
+                                    (Heartbeats.controlText (Heartbeats.controlFor "graphos-studio" Heartbeats.Start updated.heartbeats))
+                                )
+                        ]
+                        ()
+            , test "a first read of the orchestrators that fails claims no earlier state" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.GotOrchestrators now (Err Api.Network)) modelWithSession
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Nothing (Heartbeats.data updated.heartbeats.state)
+                        , \_ -> Expect.equal [] (Heartbeats.cards updated.heartbeats.state)
+                        ]
+                        ()
+            , test "the start's body carries the workflow, its params and the by, and no other key" <|
+                \_ ->
+                    let
+                        value =
+                            Api.startBody
+                                { workflow = "mnemo-plan"
+                                , params = [ ( "change", "a-plan" ), ( "topic", "a plan" ) ]
+                                , by = "ana"
+                                }
+                    in
+                    case D.decodeValue (D.keyValuePairs D.value) value of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok fields ->
+                            Expect.all
+                                [ \_ -> Expect.equal [ "by", "params", "workflow" ] (List.sort (List.map Tuple.first fields))
+                                , \_ ->
+                                    Expect.equal
+                                        (Ok "ana")
+                                        (D.decodeValue (D.field "by" D.string) value)
+                                , \_ ->
+                                    Expect.equal
+                                        (Ok [ ( "change", "a-plan" ), ( "topic", "a plan" ) ])
+                                        (D.decodeValue (D.field "params" (D.dict D.string)) value
+                                            |> Result.map Dict.toList
+                                            |> Result.map List.sort
+                                            |> Result.mapError D.errorToString
+                                        )
+                                ]
+                                ()
+            , test "a start accepted opens the run's thread" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.GotStart (Ok (Api.Accepted startAnswer))) proposalModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just "run|poc|r1") updated.selectedRun
+                        , \_ -> Expect.equal (Just [ "a" ]) (Maybe.map (\detail -> List.map .id detail.steps) updated.runDetail)
+                        , \_ ->
+                            case updated.proposal.start of
+                                NewProposal.Accepted answer ->
+                                    Expect.equal 4242 answer.launch.pid
+
+                                _ ->
+                                    Expect.fail "the start is not shown as accepted"
+                        ]
+                        ()
+            , test "a refused start keeps the prompt and the name and shows the message" <|
+                \_ ->
+                    let
+                        refusal =
+                            { status = 409
+                            , message = "a run with the same parameters is not final: run|poc|r1"
+                            , key = Just "run|poc|r1"
+                            , run = Nothing
+                            }
+
+                        updated =
+                            App.update (State.GotStart (Ok (Api.Refused refusal))) proposalModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "plan a change" updated.proposal.prompt
+                        , \_ -> Expect.equal "ana" updated.proposal.by
+                        , \_ ->
+                            case updated.proposal.start of
+                                NewProposal.Refused shown ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal 409 shown.status
+                                        , \_ -> Expect.equal True (String.contains "run|poc|r1" shown.message)
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the refusal is not shown"
+                        ]
+                        ()
+            , test "every start refusal keeps the prompt and shows the console's message" <|
+                \_ ->
+                    let
+                        cases =
+                            [ ( 403, Fixtures.startNoCsrfJson )
+                            , ( 400, Fixtures.startMalformedJson )
+                            , ( 400, Fixtures.startParameterMissingJson )
+                            , ( 404, Fixtures.startNotImportedJson )
+                            , ( 404, Fixtures.startNotStartableJson )
+                            , ( 409, Fixtures.startBusyJson )
+                            , ( 409, Fixtures.startLiveRunJson )
+                            , ( 503, Fixtures.startLaunchFailedJson )
+                            ]
+
+                        check ( status, raw ) =
+                            case D.decodeString Decode.refusalDecoder raw of
+                                Err err ->
+                                    Expect.fail (D.errorToString err)
+
+                                Ok refusal ->
+                                    let
+                                        updated =
+                                            App.update
+                                                (State.GotStart (Ok (Api.Refused { refusal | status = status })))
+                                                proposalModel
+                                                |> Tuple.first
+                                    in
+                                    case updated.proposal.start of
+                                        NewProposal.Refused shown ->
+                                            Expect.all
+                                                [ \_ -> Expect.equal status shown.status
+                                                , \_ -> Expect.equal "plan a change" updated.proposal.prompt
+                                                , \_ -> Expect.equal "ana" updated.proposal.by
+                                                , \_ -> Expect.equal False (String.isEmpty shown.message)
+                                                ]
+                                                ()
+
+                                        _ ->
+                                            Expect.fail "the refusal is not shown"
+                    in
+                    Expect.all (List.map (\item _ -> check item) cases) ()
+            , test "a failed launch keeps the stored run on the refusal" <|
+                \_ ->
+                    case D.decodeString Decode.refusalDecoder Fixtures.startLaunchFailedJson of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok refusal ->
+                            let
+                                updated =
+                                    App.update
+                                        (State.GotStart (Ok (Api.Refused { refusal | status = 503 })))
+                                        proposalModel
+                                        |> Tuple.first
+                            in
+                            case updated.proposal.start of
+                                NewProposal.Refused shown ->
+                                    Expect.equal (Just "run|poc|r1") (Maybe.map .key shown.run)
+
+                                _ ->
+                                    Expect.fail "the refusal is not shown"
+            , test "the start control sends one write while sending" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update State.StartRun proposalModel |> Tuple.first
+                    in
+                    case updated.proposal.start of
+                        NewProposal.Sending ->
+                            Expect.pass
+
+                        _ ->
+                            Expect.fail "the start did not enter its sending state"
+            , test "a start that is not ready sends nothing" <|
+                \_ ->
+                    let
+                        proposal =
+                            proposalModel.proposal
+
+                        notReady =
+                            { proposalModel | proposal = { proposal | by = "" } }
+
+                        updated =
+                            App.update State.StartRun notReady |> Tuple.first
+                    in
+                    case updated.proposal.start of
+                        NewProposal.Idle ->
+                            Expect.pass
+
+                        _ ->
+                            Expect.fail "a start that is not ready still entered a state"
+            , test "no request the panel can produce cancels, resumes or retries a run" <|
+                \_ ->
+                    Expect.all
+                        [ \_ -> Expect.equal False (List.any (\request -> String.contains "cancel" request) NewProposal.requests)
+                        , \_ -> Expect.equal False (List.any (\request -> String.contains "resume" request) NewProposal.requests)
+                        , \_ -> Expect.equal False (List.any (\request -> String.contains "retry" request) NewProposal.requests)
+                        , \_ -> Expect.equal True (List.all (String.startsWith "POST /api/runs") NewProposal.requests)
+                        ]
+                        ()
+            , test "the answer control sends one write and shows it sending" <|
+                \_ ->
+                    let
+                        typed =
+                            App.update (State.SetAnswer questionStepRun "files" "rules.md") threadModel
+                                |> Tuple.first
+
+                        sending =
+                            App.update (State.Answer questionStepRun) typed
+                                |> Tuple.first
+                    in
+                    Expect.equal Thread.WriteSending (Thread.writeFor questionStepRun sending.thread)
+            , test "an answer that is not ready sends nothing" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.Answer questionStepRun) threadModel
+                                |> Tuple.first
+                    in
+                    Expect.equal Thread.WriteIdle (Thread.writeFor questionStepRun updated.thread)
+            , test "a 200 answer is shown only after the console recorded it" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotAnswer questionStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
+                                threadModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            case Thread.writeFor questionStepRun updated.thread of
+                                Thread.WriteDone write ->
+                                    Expect.equal 200 write.status
+
+                                _ ->
+                                    Expect.fail "the answer is not shown as recorded"
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The console recorded the answer of ana at 2026-11-22T04:00:00Z." ]
+                        ]
+                        ()
+            , test "a 409 answer shows the decision that won and offers no action again" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotAnswer questionStepRun (Ok (recordedWrite 409 "ana answered first" (Just "ana"))))
+                                threadModel
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            case Thread.writeFor questionStepRun updated.thread of
+                                Thread.WriteRefused write ->
+                                    Expect.equal 409 write.status
+
+                                _ ->
+                                    Expect.fail "the conflict is not shown as a refusal"
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "Another decision won (HTTP 409), of ana. ana answered first" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.hasNot [ Selector.text "Send the answer" ]
+                        ]
+                        ()
+            , test "a 422 answer keeps the typed answer and shows the message next to the form" <|
+                \_ ->
+                    let
+                        typed =
+                            App.update (State.SetAnswer questionStepRun "files" "rules.md") threadModel
+                                |> Tuple.first
+
+                        updated =
+                            App.update
+                                (State.GotAnswer questionStepRun (Ok (recordedWrite 422 "files must be an array" Nothing)))
+                                typed
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Dict.fromList [ ( "files", "rules.md" ) ]) (Thread.draftFor questionStepRun updated.thread)
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "files must be an array" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "Send the answer" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "files must be an array" ]
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "Send the answer" ]
+                        ]
+                        ()
+            , test "an approval sends one write and is shown after the console recorded it" <|
+                \_ ->
+                    let
+                        sending =
+                            App.update (State.Approve approvalStepRun) threadModel
+                                |> Tuple.first
+
+                        updated =
+                            App.update
+                                (State.GotApprove approvalStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
+                                sending
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Thread.WriteSending (Thread.writeFor approvalStepRun sending.thread)
+                        , \_ ->
+                            App.view updated
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The console recorded the approval of ana at 2026-11-22T04:00:00Z." ]
+                        ]
+                        ()
+            ]
+        , describe "theme"
+            [ test "nothing stored and a dark system opens dark" <|
+                \_ ->
+                    App.init
+                        (E.object
+                            [ ( "storedTheme", E.null )
+                            , ( "prefersDark", E.bool True )
+                            ]
+                        )
+                        |> Tuple.first
+                        |> .theme
+                        |> Expect.equal Tokens.Dark
+            , test "a stored theme wins over the system preference" <|
+                \_ ->
+                    App.init
+                        (E.object
+                            [ ( "storedTheme", E.string "light" )
+                            , ( "prefersDark", E.bool True )
+                            ]
+                        )
+                        |> Tuple.first
+                        |> .theme
+                        |> Expect.equal Tokens.Light
+            , test "the header toggle switches to the other theme" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update State.ToggleTheme { initialModel | theme = Tokens.Light }
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal Tokens.Dark updated.theme
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.attribute (A.attribute "aria-label" "Switch to the light theme") ]
+                        ]
+                        ()
             ]
         , describe "view"
             [ test "the spaces panel marks the session's space" <|
@@ -276,12 +926,129 @@ suite =
                 \_ ->
                     let
                         html =
-                            App.view { modelWithSession | runsNotice = Just "GET /api/runs is unreachable." }
+                            App.view
+                                { modelWithSession
+                                    | runsNotice =
+                                        Just
+                                            { level = "error"
+                                            , route = "/api/runs"
+                                            , title = "/api/runs is unreachable"
+                                            , detail = "GET /api/runs is unreachable."
+                                            }
+                                }
                                 |> Query.fromHtml
                     in
                     Expect.all
-                        [ \_ -> html |> Query.has [ Selector.text "run|console|r1" ]
-                        , \_ -> html |> Query.has [ Selector.text "GET /api/runs is unreachable." ]
+                        [ \_ -> html |> Query.has [ Selector.text "r1" ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "title" "run|console|r1") ]
+                        , \_ -> html |> Query.has [ Selector.text "/api/runs is unreachable" ]
+                        ]
+                        ()
+            , test "a decode error is a banner with the route, the details and the runs below" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "Problem with the given value")))
+                                modelWithSession
+                                |> Tuple.first
+
+                        opened =
+                            App.update (State.ToggleNoticeDetails "/api/runs") updated
+                                |> Tuple.first
+
+                        html =
+                            App.view opened |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.class "banner", Selector.class "banner-error" ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "role" "alert") ]
+                        , \_ -> html |> Query.has [ Selector.text "/api/runs did not decode" ]
+                        , \_ -> html |> Query.has [ Selector.text "Problem with the given value" ]
+                        , \_ -> html |> Query.has [ Selector.text "r1" ]
+                        ]
+                        ()
+            , test "a dismissed banner stays hidden until the error text changes" <|
+                \_ ->
+                    let
+                        failed =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "boom")))
+                                modelWithSession
+                                |> Tuple.first
+
+                        dismissed =
+                            App.update
+                                (State.DismissNotice "/api/runs" (detailOf failed.runsNotice))
+                                failed
+                                |> Tuple.first
+
+                        sameAgain =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "boom")))
+                                dismissed
+                                |> Tuple.first
+
+                        different =
+                            App.update
+                                (State.GotRuns (Err (Api.BadBody "another")) )
+                                dismissed
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ ->
+                            App.view sameAgain
+                                |> Query.fromHtml
+                                |> Query.hasNot [ Selector.class "banner-error" ]
+                        , \_ ->
+                            App.view different
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "/api/runs did not decode" ]
+                        ]
+                        ()
+            , test "a filter shows only its status rows and keeps the label count" <|
+                \_ ->
+                    let
+                        failed =
+                            [ makeRun "run|console|f1" "failed" Nothing
+                            , makeRun "run|console|f2" "failed" Nothing
+                            ]
+
+                        passed =
+                            List.map (\key -> makeRun key "passed" Nothing)
+                                [ "run|console|p1", "run|console|p2", "run|console|p3", "run|console|p4", "run|console|p5" ]
+
+                        model =
+                            { modelWithSession
+                                | runs = passed ++ failed
+                                , runFilter = "failed"
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "failed (2)" ]
+                        , \_ -> html |> Query.has [ Selector.text "f1" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-run" ]
+                                |> Query.count (\count -> Expect.equal 2 count)
+                        ]
+                        ()
+            , test "a workflow with no reported tokens shows the count and a dash" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession | runs = runsNoTokens }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "2 runs" ]
+                        , \_ -> html |> Query.has [ Selector.text "card —" ]
+                        , \_ -> html |> Query.has [ Selector.text "prompt —" ]
                         ]
                         ()
             , test "the session-expired message is shown" <|
@@ -293,8 +1060,7 @@ suite =
                 \_ ->
                     let
                         graph =
-                            D.decodeString Decode.graphDecoder Fixtures.graphJson
-                                |> Result.withDefault (Decode.Graph "" "" [] [])
+                            graphFixture
 
                         detail =
                             D.decodeString Decode.runDetailDecoder Fixtures.runJson
@@ -306,7 +1072,49 @@ suite =
                     App.view model
                         |> Query.fromHtml
                         |> Query.findAll [ Selector.attribute (A.attribute "tabindex" "0") ]
-                        |> Query.count (\count -> Expect.equal 2 count)
+                        |> Query.count (\count -> Expect.equal 3 count)
+            , test "the graph is drawn with the viewport transform and the zoom controls" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                                , graphViewport = Just { scale = 2, x = 10, y = 20 }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.attribute (A.attribute "transform" "translate(10,20) scale(2)") ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "aria-label" "Zoom in") ]
+                        , \_ -> html |> Query.has [ Selector.attribute (A.attribute "aria-label" "Zoom out") ]
+                        , \_ -> html |> Query.has [ Selector.text "Fit" ]
+                        ]
+                        ()
+            , test "the step panel sits beside the graph beside a complete legend" <|
+                \_ ->
+                    let
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graphFixture
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.class "mnemo-graph-side" ]
+                        , \_ -> html |> Query.has [ Selector.text "dependency" ]
+                        , \_ -> html |> Query.has [ Selector.text "implied dependency" ]
+                        , \_ -> html |> Query.has [ Selector.text "· fans out" ]
+                        ]
+                        ()
             , test "the note shows its text and the joined tags" <|
                 \_ ->
                     let
@@ -331,5 +1139,223 @@ suite =
                     App.view { modelWithSession | note = Just "A note.", noteNotice = Just "Saving the note…" }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "Saving the note…" ]
+            , test "the thread shows its steps in order with their statuses" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "ask", Selector.text "waiting" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
+                                |> Query.index 1
+                                |> Query.has [ Selector.text "gate", Selector.text "waiting" ]
+                        ]
+                        ()
+            , test "a waiting step says so in words and shows its question" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "waiting for a person"
+                            , Selector.text "Which files hold the rules?"
+                            ]
+            , test "the thread shows the proposal text with its path" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "openspec/changes/fixture-change/proposal.md"
+                            , Selector.text "A person at an approval gate cannot see what a run proposes."
+                            ]
+            , test "the thread says the brainstorm is not written yet" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "The brainstorm is not written yet." ]
+            , test "a question draws the field of its answer schema and an answer control" <|
+                \_ ->
+                    App.view threadModel
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text "Files *"
+                            , Selector.text "Send the answer"
+                            ]
+            , test "an approval draws an approve control and no answer field" <|
+                \_ ->
+                    let
+                        html =
+                            App.view approvalModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "Approve" ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Files *" ]
+                        ]
+                        ()
+            , test "the thread's fields and controls are labelled and reachable by keyboard" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.tag "label", Selector.text "Files *" ]
+                        , \_ -> html |> Query.has [ Selector.tag "input" ]
+                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.text "Send the answer" ]
+                        ]
+                        ()
+            , test "the panel lists an available and an unavailable workflow with its reason" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | workflows = workflowEntries, loaded = True }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "w-startable" ]
+                        , \_ -> html |> Query.has [ Selector.text "w-missing" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.text "the workflow is not imported in the space poc" ]
+                        ]
+                        ()
+            , test "a console without the route hides the picker and says why" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | notServed = True, workflows = [] }
+                            }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.text
+                                "This console does not list startable workflows (GET /api/workflows)."
+                            ]
+            , test "a space with no startable workflow says so" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | loaded = True, workflows = [] }
+                            }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "No workflow can be started from here." ]
+            , test "the chosen workflow draws the suggested change and the prompt" <|
+                \_ ->
+                    App.view proposalModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.attribute (A.attribute "value" "plan-a-change") ]
+            , test "the name field stays usable when the console does not list workflows" <|
+                \_ ->
+                    let
+                        proposal =
+                            NewProposal.initial
+
+                        model =
+                            { modelWithSession
+                                | proposal = { proposal | notServed = True, workflows = [] }
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "Your name" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.text
+                                        "This console does not list startable workflows (GET /api/workflows)."
+                                    ]
+                        ]
+                        ()
+            , test "a launch that fails shows the stored run, still queued" <|
+                \_ ->
+                    case D.decodeString Decode.refusalDecoder Fixtures.startLaunchFailedJson of
+                        Err err ->
+                            Expect.fail (D.errorToString err)
+
+                        Ok refusal ->
+                            let
+                                proposal =
+                                    proposalModel.proposal
+                            in
+                            App.view
+                                { proposalModel
+                                    | proposal =
+                                        { proposal | start = NewProposal.Refused { refusal | status = 503 } }
+                                }
+                                |> Query.fromHtml
+                                |> Query.has
+                                    [ Selector.text
+                                        "The run run|poc|r1 is stored and still queued; the console could not launch it."
+                                    ]
+            , test "editing the prompt keeps a parameter the person typed" <|
+                \_ ->
+                    let
+                        entry =
+                            { workflow = "w-extra"
+                            , description = Nothing
+                            , params = [ "change", "topic", "colour" ]
+                            , available = True
+                            , reason = Nothing
+                            }
+
+                        proposal =
+                            let
+                                base =
+                                    NewProposal.initial
+                            in
+                            { base
+                                | workflows = workflowEntries ++ [ entry ]
+                                , loaded = True
+                                , chosen = Just "w-extra"
+                                , prompt = "a plan"
+                                , params =
+                                    NewProposal.fieldsFor { params = entry.params, prompt = "a plan" }
+                                        |> Dict.insert "colour" "red"
+                                , by = "ana"
+                            }
+
+                        updated =
+                            App.update (State.SetPrompt "another plan")
+                                { proposalModel | proposal = proposal }
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just "red") (Dict.get "colour" updated.proposal.params)
+                        , \_ -> Expect.equal (Just "another-plan") (Dict.get "change" updated.proposal.params)
+                        , \_ -> Expect.equal (Just "another plan") (Dict.get "topic" updated.proposal.params)
+                        ]
+                        ()
+            , test "the start is a labelled control, reachable by keyboard" <|
+                \_ ->
+                    App.view proposalModel
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.tag "button", Selector.text "Start the run" ]
             ]
         ]

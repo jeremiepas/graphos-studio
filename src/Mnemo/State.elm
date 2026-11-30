@@ -1,0 +1,1583 @@
+module Mnemo.State exposing
+    ( Model
+    , Msg(..)
+    , Notice
+    , canWrite
+    , chosenEntryFor
+    , graphViewportId
+    , init
+    , initialModel
+    , subscriptions
+    , update
+    )
+
+{-| The Mnemo page state: the model, the messages it handles, and the update
+function that moves it. The views (list and graph) import this module for the
+model and messages, so App.elm does not sit in an import cycle with them.
+-}
+
+import Browser.Dom
+import Browser.Events
+import Dict
+import Json.Decode as D
+import Mnemo.Api as Api
+import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
+import Mnemo.Heartbeats as Heartbeats
+import Mnemo.Layout as Layout
+import Mnemo.NewProposal as NewProposal
+import Mnemo.Orchestrator as Orchestrator
+import Mnemo.Proposal as Proposal
+import Mnemo.Thread as Thread
+import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
+import Task
+import Time
+
+
+
+-- MODEL
+
+
+type alias Model =
+    { theme : Theme
+    , origin : String
+    , session : Maybe Session
+    , note : Maybe String
+    , tags : List String
+    , noteNotice : Maybe String
+    , sessionNotice : Maybe Notice
+    , sessionExpired : Bool
+    , runs : List Run
+    , runsNotice : Maybe Notice
+    , runsLoading : Bool
+    , runsLoaded : Bool
+    , selectionNotice : Maybe Notice
+    , selectedRun : Maybe String
+    , runDetail : Maybe RunDetail
+    , runDetailNotice : Maybe Notice
+    , graph : Maybe Graph
+    , graphNotice : Maybe Notice
+    , stepRun : Maybe StepRunDetail
+    , stepRunKey : Maybe String
+    , stepRunNotice : Maybe Notice
+    , runFilter : String
+    , now : Time.Posix
+    , orchestrator : Orchestrator.State
+    , runProposal : Proposal.State
+    , noticeDetailsOpen : List String
+    , dismissed : List ( String, String )
+    , graphViewport : Maybe Layout.Viewport
+    , graphSize : Maybe Layout.Size
+    , graphDrag : Maybe ( Float, Float )
+    , proposal : NewProposal.State
+    , thread : Thread.State
+    , heartbeats : Heartbeats.Model
+    , by : String
+    , pendingHeldRun : Maybe String
+    }
+
+
+{-| A failed or partial read shown as a dismissible banner: the level picks the
+tone (info, warning or error), the title names the route and the failure kind,
+and the full error text is folded under the Details toggle. `(route, detail)`
+pairs live in `Model.dismissed`, so a banner only carries what to show.
+-}
+type alias Notice =
+    { level : String
+    , route : String
+    , title : String
+    , detail : String
+    }
+
+
+initialModel : Model
+initialModel =
+    { theme = Light
+    , origin = ""
+    , session = Nothing
+    , note = Nothing
+    , noteNotice = Nothing
+    , tags = []
+    , sessionNotice = Nothing
+    , sessionExpired = False
+    , runs = []
+    , runsNotice = Nothing
+    , runsLoading = False
+    , runsLoaded = False
+    , proposal = NewProposal.initial
+    , thread = Thread.initial
+    , heartbeats = Heartbeats.empty
+    , runProposal = Proposal.Loading
+    , by = ""
+    , pendingHeldRun = Nothing
+    , selectionNotice = Nothing
+    , selectedRun = Nothing
+    , runDetail = Nothing
+    , runDetailNotice = Nothing
+    , graph = Nothing
+    , graphNotice = Nothing
+    , stepRun = Nothing
+    , stepRunKey = Nothing
+    , stepRunNotice = Nothing
+    , runFilter = "all"
+    , now = Time.millisToPosix 0
+    , orchestrator = Orchestrator.Loading
+    , noticeDetailsOpen = []
+    , dismissed = []
+    , graphViewport = Nothing
+    , graphSize = Nothing
+    , graphDrag = Nothing
+    }
+
+
+
+-- MESSAGES
+
+
+type Msg
+    = GotSession (Result Api.Error Session)
+    | GotSpace (Result Api.Error Session)
+    | SelectSpace String
+    | GotRuns (Result Api.Error Api.RunList)
+    | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
+    | FetchOrchestrator Time.Posix
+    | GotOrchestrators Time.Posix (Result Api.Error Decode.Orchestrators)
+    | FetchOrchestrators Time.Posix
+    | GotProposal Time.Posix (Result Api.Error Decode.Proposal)
+    | Poll Time.Posix
+    | SelectRun String
+    | SelectHeldRun String String
+    | SetBy String
+    | StartOrchestrator String
+    | StopOrchestrator String
+    | BeatOrchestrator String
+    | GotOrchestratorWrite String Heartbeats.Action (Result Api.Error Decode.WriteOutcome)
+    | GotRun (Result Api.Error RunDetail)
+    | GotGraph (Result Api.Error Graph)
+    | OpenStepRun String
+    | GotStepRun (Result Api.Error StepRunDetail)
+    | CopyKey String
+    | SelectFilter String
+    | Retry
+    | CopyDetail String
+    | ToggleNoticeDetails String
+    | DismissNotice String String
+    | ToggleTheme
+    | GotGraphSize (Result Browser.Dom.Error Browser.Dom.Element)
+    | WindowResized Int Int
+    | ZoomBy Float
+    | PanBy Float Float
+    | FitGraph
+    | WheelZoom Float
+    | StartDrag Float Float
+    | DragTo Float Float
+    | EndDrag
+    | GraphKey String
+    | SelectNote String (List String)
+    | GotSaveNote (Result Api.Error Decode.SavedNote)
+    | GotWorkflows (Result Api.Error (List Decode.WorkflowEntry))
+    | SetPrompt String
+    | PickWorkflow String
+    | SetParam String String
+    | SetHeartbeatsBy String
+    | StartRun
+    | GotStart (Result Api.Error Api.StartOutcome)
+    | GotInbox (Result Api.Error (List Decode.Decision))
+    | GotThreadStepRun String (Result Api.Error Decode.StepRunDetail)
+    | SetAnswer String String String
+    | Answer String
+    | Approve String
+    | GotAnswer String (Result Api.Error Api.WriteResult)
+    | GotApprove String (Result Api.Error Api.WriteResult)
+
+
+
+-- INIT / UPDATE
+
+
+{-| What `boot.js` passes: the theme stored under `graphos-studio:theme` (or
+`Nothing` when storage is empty or unavailable) and the system's
+`prefers-color-scheme`. Storage that cannot be read never fails the page.
+-}
+type alias Flags =
+    { storedTheme : Maybe String
+    , prefersDark : Bool
+    , origin : String
+    }
+
+
+flagsDecoder : D.Decoder Flags
+flagsDecoder =
+    D.map3 Flags
+        (D.oneOf [ D.field "storedTheme" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "prefersDark" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "origin" D.string, D.succeed "" ])
+
+
+init : D.Value -> ( Model, Cmd Msg )
+init flagsValue =
+    let
+        flags =
+            D.decodeValue flagsDecoder flagsValue
+                |> Result.withDefault { storedTheme = Nothing, prefersDark = False, origin = "" }
+    in
+    ( { initialModel | theme = themeFromFlags flags, origin = flags.origin }
+    , Api.getSession GotSession
+    )
+
+
+themeFromFlags : Flags -> Theme
+themeFromFlags flags =
+    case flags.storedTheme of
+        Just stored ->
+            Tokens.themeFromString stored
+
+        Nothing ->
+            if flags.prefersDark then
+                Dark
+
+            else
+                Light
+
+
+update : Msg -> Model -> ( Model, Cmd Msg )
+update msg model =
+    case msg of
+        GotSession (Ok session) ->
+            ( { model
+                | session = Just session
+                , sessionNotice = Nothing
+                , sessionExpired = False
+                , runsLoading = True
+                , orchestrator = Orchestrator.Loading
+                , runProposal = Proposal.Loading
+              }
+            , Cmd.batch
+                [ Api.getRuns GotRuns
+                , Api.getWorkflows GotWorkflows
+                , Api.getInbox GotInbox
+                , Task.perform FetchOrchestrator Time.now
+                , Task.perform FetchOrchestrators Time.now
+                ]
+            )
+
+        GotSession (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True, sessionNotice = Nothing }
+            , Cmd.none
+            )
+
+        GotSession (Err err) ->
+            ( { model | sessionNotice = Just (noticeFor "/api/session" err "") }
+            , Cmd.none
+            )
+
+        SelectSpace name ->
+            case model.session of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just session ->
+                    if session.space == name then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | selectionNotice = Nothing }
+                        , Api.selectSpace { csrf = session.csrf, space = name } GotSpace
+                        )
+
+        GotSpace (Ok session) ->
+            let
+                cleared =
+                    { model
+                        | session = Just session
+                        , selectionNotice = Nothing
+                        , runsLoading = True
+                        , runsNotice = Nothing
+                        , selectedRun = Nothing
+                        , runDetail = Nothing
+                        , runDetailNotice = Nothing
+                        , graph = Nothing
+                        , graphNotice = Nothing
+                        , stepRun = Nothing
+                        , stepRunKey = Nothing
+                        , stepRunNotice = Nothing
+                        , orchestrator = Orchestrator.Loading
+                        , proposal = NewProposal.initial
+                        , thread = Thread.initial
+                        , pendingHeldRun = Nothing
+                    }
+
+                ( selected, runCommands ) =
+                    case model.pendingHeldRun of
+                        Nothing ->
+                            ( cleared, [] )
+
+                        Just key ->
+                            ( { cleared | selectedRun = Just key }
+                            , [ Api.getRun key GotRun, Api.getGraph key GotGraph ]
+                            )
+            in
+            ( selected
+            , Cmd.batch
+                ([ Api.getRuns GotRuns
+                 , Api.getWorkflows GotWorkflows
+                 , Api.getInbox GotInbox
+                 , Task.perform FetchOrchestrator Time.now
+                 , Task.perform FetchOrchestrators Time.now
+                 ]
+                    ++ runCommands
+                )
+            )
+
+        GotSpace (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , selectionNotice = Nothing
+                , pendingHeldRun = Nothing
+              }
+            , Cmd.none
+            )
+
+        GotSpace (Err err) ->
+            ( { model | selectionNotice = Just (noticeFor "/api/session/space" err ""), pendingHeldRun = Nothing }
+            , Cmd.none
+            )
+
+        {- The note and its tags for the selected space. The note says nothing
+           about the space's runs or a decision; it carries only what a person
+           wrote. With no session the note is cleared and nothing is sent.
+        -}
+        SelectNote note tags ->
+            let
+                savedNote =
+                    if note == "" then
+                        Nothing
+
+                    else
+                        Just note
+            in
+            case model.session of
+                Nothing ->
+                    ( { model
+                        | note = Nothing
+                        , tags = []
+                        , noteNotice = Nothing
+                      }
+                    , Cmd.none
+                    )
+
+                Just session ->
+                    ( { model
+                        | note = savedNote
+                        , tags = tags
+                        , noteNotice = Just "Saving the note…"
+                      }
+                    , Api.saveNote { csrf = session.csrf, space = session.space, note = savedNote, tags = tags } GotSaveNote
+                    )
+
+        GotSaveNote (Ok saved) ->
+            ( { model
+                | note = saved.note
+                , tags = saved.tags
+                , noteNotice = Nothing
+              }
+            , Cmd.none
+            )
+
+        GotSaveNote (Err err) ->
+            ( { model
+                | noteNotice = Just (describeError "/api/session/space" err)
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Ok entries) ->
+            ( { model
+                | proposal =
+                    let
+                        proposal =
+                            model.proposal
+                    in
+                    { proposal
+                        | workflows = entries
+                        , loaded = True
+                        , notServed = False
+                        , notice = Nothing
+                        , chosen =
+                            case proposal.chosen of
+                                Nothing ->
+                                    Nothing
+
+                                Just name ->
+                                    if List.any (\entry -> entry.workflow == name) entries then
+                                        Just name
+
+                                    else
+                                        Nothing
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.NotFound) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal | workflows = [], loaded = False, notServed = True, notice = Nothing, chosen = Nothing }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | notice = Just "401 from /api/workflows: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotWorkflows (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    { proposal
+                        | notice =
+                            Just
+                                (describeError "/api/workflows" err
+                                    ++ (if List.isEmpty proposal.workflows then
+                                            ""
+
+                                        else
+                                            " The last workflows stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        SetPrompt value ->
+            ( { model | proposal = updatePrompt value model.proposal }, Cmd.none )
+
+        PickWorkflow name ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | proposal =
+                    case chosenEntryFor (Just name) proposal.workflows of
+                        Just entry ->
+                            if entry.available then
+                                { proposal
+                                    | chosen = Just name
+                                    , params = NewProposal.fieldsFor { params = entry.params, prompt = proposal.prompt }
+                                    , start = NewProposal.Idle
+                                }
+
+                            else
+                                proposal
+
+                        Nothing ->
+                            proposal
+              }
+            , Cmd.none
+            )
+
+        SetParam name value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | params = Dict.insert name value proposal.params } }
+            , Cmd.none
+            )
+
+        SetBy value ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | by = value } }
+            , Cmd.none
+            )
+
+        StartRun ->
+            let
+                proposal =
+                    model.proposal
+            in
+            case ( model.session, proposal.chosen ) of
+                ( Just session, Just workflow ) ->
+                    if NewProposal.startReady proposal then
+                        ( { model | proposal = { proposal | start = NewProposal.Sending } }
+                        , Api.startRun
+                            { csrf = session.csrf
+                            , workflow = workflow
+                            , params = NewProposal.startParams proposal
+                            , by = proposal.by
+                            }
+                            GotStart
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotStart (Ok (Api.Accepted answer)) ->
+            let
+                proposal =
+                    model.proposal
+
+                thread =
+                    model.thread
+            in
+            ( { model
+                | proposal = { proposal | start = NewProposal.Accepted answer }
+                , selectedRun = Just answer.run.key
+                , runDetail = Just { run = answer.run, steps = answer.steps }
+                , runDetailNotice = Nothing
+                , graph = Nothing
+                , graphNotice = Nothing
+                , thread = { thread | notice = Nothing, stepRuns = Dict.empty }
+              }
+            , Cmd.batch
+                [ Api.getGraph answer.run.key GotGraph
+                , threadStepRunsCommand { model | thread = { thread | stepRuns = Dict.empty } } answer.steps
+                ]
+            )
+
+        GotStart (Ok (Api.Refused refusal)) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Refused refusal } }
+            , Cmd.none
+            )
+
+        GotStart (Err Api.Unauthorized) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model
+                | sessionExpired = True
+                , proposal = { proposal | start = NewProposal.Failed "401 from /api/runs: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotStart (Err err) ->
+            let
+                proposal =
+                    model.proposal
+            in
+            ( { model | proposal = { proposal | start = NewProposal.Failed (describeError "/api/runs" err) } }
+            , Cmd.none
+            )
+
+        GotInbox (Ok items) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | inbox = items, notice = Nothing } }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.Unauthorized) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | sessionExpired = True
+                , thread = { thread | notice = Just "401 from /api/inbox: the session expired." }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err Api.NotFound) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice = Just "This console does not serve the questions and gates of a run (GET /api/inbox)."
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotInbox (Err err) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | thread =
+                    { thread
+                        | notice =
+                            Just
+                                (describeError "/api/inbox" err
+                                    ++ (if List.isEmpty thread.inbox then
+                                            ""
+
+                                        else
+                                            " The last decisions stay."
+                                       )
+                                )
+                    }
+              }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Ok detail) ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model | thread = { thread | stepRuns = Dict.insert detail.key detail thread.stepRuns } }
+            , Cmd.none
+            )
+
+        GotThreadStepRun _ (Err _) ->
+            ( model, Cmd.none )
+
+        SetAnswer stepRun name value ->
+            ( { model | thread = Thread.setDraft stepRun name value model.thread }
+            , Cmd.none
+            )
+
+        Answer stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    let
+                        fields =
+                            Thread.answerFields decision
+
+                        draft =
+                            Thread.draftFor stepRun model.thread
+                    in
+                    if canWrite model fields draft then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.answerQuestion
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , answer = Thread.answerPairs fields draft
+                            , by = model.proposal.by
+                            }
+                            (GotAnswer stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        Approve stepRun ->
+            case ( model.session, Thread.decisionFor stepRun model.thread.inbox ) of
+                ( Just session, Just decision ) ->
+                    if decision.kind == Decode.Approval && not (String.isEmpty model.proposal.by) then
+                        ( { model | thread = Thread.setWrite stepRun Thread.WriteSending model.thread }
+                        , Api.approveGate
+                            { csrf = session.csrf
+                            , stepRun = decision.stepRun
+                            , by = model.proposal.by
+                            }
+                            (GotApprove stepRun)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotAnswer stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/answer: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotAnswer stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/answer" err))
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Ok write) ->
+            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed "401 from /inbox/<step-run>/approve: the session expired.")
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotApprove stepRun (Err err) ->
+            ( { model
+                | thread =
+                    Thread.setWrite stepRun
+                        (Thread.WriteFailed (describeError "/inbox/<step-run>/approve" err))
+                        model.thread
+              }
+            , Cmd.none
+            )
+
+        GotRuns (Ok runList) ->
+            ( { model
+                | runs = runList.runs
+                , runsNotice =
+                    if runList.skipped > 0 then
+                        let
+                            count =
+                                String.fromInt runList.skipped
+
+                            noun =
+                                if runList.skipped == 1 then
+                                    "run"
+
+                                else
+                                    "runs"
+                        in
+                        Just
+                            { level = "warning"
+                            , route = "/api/runs"
+                            , title = count ++ " " ++ noun ++ " left out by /api/runs"
+                            , detail = Maybe.withDefault "A run did not decode." runList.firstError
+                            }
+
+                    else
+                        Nothing
+                , runsLoading = False
+                , runsLoaded = True
+              }
+            , Cmd.none
+            )
+
+        GotRuns (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , runsNotice = Just (noticeFor "/api/runs" Api.Unauthorized (" " ++ runsLeft model))
+                , runsLoading = False
+              }
+            , Cmd.none
+            )
+
+        GotRuns (Err err) ->
+            ( { model
+                | runsNotice = Just (noticeFor "/api/runs" err (" " ++ runsLeft model))
+                , runsLoading = False
+              }
+            , Cmd.none
+            )
+
+        FetchOrchestrator posix ->
+            ( { model | now = posix }
+            , Api.getOrchestrator (GotOrchestrator posix)
+            )
+
+        GotOrchestrator readAt (Ok report) ->
+            ( { model
+                | now = readAt
+                , orchestrator = Orchestrator.Loaded { report = report, readAt = readAt }
+              }
+            , Cmd.none
+            )
+
+        GotOrchestrator _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotOrchestrator _ (Err Api.NotFound) ->
+            ( { model | orchestrator = Orchestrator.NotServed }
+            , Cmd.none
+            )
+
+        GotOrchestrator readAt (Err err) ->
+            let
+                message =
+                    describeError "/api/orchestrator" err
+            in
+            ( { model
+                | orchestrator =
+                    case model.orchestrator of
+                        Orchestrator.Loaded loaded ->
+                            Orchestrator.Stale
+                                { report = Just loaded.report
+                                , readAt = loaded.readAt
+                                , notice = message ++ " The last state stays."
+                                }
+
+                        Orchestrator.Stale stale ->
+                            Orchestrator.Stale { stale | notice = message ++ " The last state stays." }
+
+                        _ ->
+                            Orchestrator.Stale { report = Nothing, readAt = readAt, notice = message }
+              }
+            , Cmd.none
+            )
+
+        FetchOrchestrators posix ->
+            ( { model | now = posix }
+            , Api.getOrchestrators (GotOrchestrators posix)
+            )
+
+        GotOrchestrators readAt (Ok answer) ->
+            ( { model
+                | now = readAt
+                , heartbeats = Heartbeats.accept readAt answer model.heartbeats
+              }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotOrchestrators _ (Err Api.NotFound) ->
+            ( { model | heartbeats = Heartbeats.notServed model.heartbeats }
+            , Cmd.none
+            )
+
+        GotOrchestrators readAt (Err err) ->
+            let
+                message =
+                    describeError "/api/orchestrators" err
+                        ++ (if Heartbeats.data model.heartbeats.state == Nothing then
+                                ""
+
+                            else
+                                " The last state stays."
+                           )
+            in
+            ( { model | heartbeats = Heartbeats.fail readAt message model.heartbeats }
+            , Cmd.none
+            )
+
+        GotProposal readAt (Ok proposal) ->
+            ( { model
+                | runProposal = Proposal.Loaded { proposal = proposal, readAt = readAt }
+              }
+            , Cmd.none
+            )
+
+        GotProposal _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotProposal _ (Err Api.NotFound) ->
+            ( { model | runProposal = Proposal.NotFound }
+            , Cmd.none
+            )
+
+        GotProposal readAt (Err err) ->
+            ( { model
+                | runProposal =
+                    Proposal.Error
+                        { message = describeError "/api/runs/<run>/proposal" err
+                        , readAt = readAt
+                        , last = Proposal.last model.runProposal
+                        }
+              }
+            , Cmd.none
+            )
+
+        Poll posix ->
+            case model.session of
+                Nothing ->
+                    ( { model | now = posix }, Cmd.none )
+
+                Just _ ->
+                    ( { model | now = posix }
+                    , Cmd.batch
+                        (Api.getRuns GotRuns
+                            :: Api.getWorkflows GotWorkflows
+                            :: Api.getInbox GotInbox
+                            :: Api.getOrchestrator (GotOrchestrator posix)
+                            :: Api.getOrchestrators (GotOrchestrators posix)
+                            :: (case model.selectedRun of
+                                    Just key ->
+                                        Api.getRun key GotRun
+                                            :: (if Proposal.active model.runProposal then
+                                                    [ Api.getProposal key (GotProposal posix) ]
+
+                                                else
+                                                    []
+                                               )
+
+                                    Nothing ->
+                                        []
+                               )
+                        )
+                    )
+
+        SelectRun key ->
+            selectRun key model
+
+        SelectHeldRun space key ->
+            case model.session of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just session ->
+                    if session.space == space then
+                        selectRun key model
+
+                    else
+                        ( { model | pendingHeldRun = Just key }
+                        , Api.selectSpace { csrf = session.csrf, space = space } GotSpace
+                        )
+
+        SetHeartbeatsBy value ->
+            ( { model | by = value }, Cmd.none )
+
+        StartOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Start name model
+
+        StopOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Stop name model
+
+        BeatOrchestrator name ->
+            sendOrchestratorWrite Heartbeats.Beat name model
+
+        GotOrchestratorWrite name action result ->
+            let
+                updated =
+                    { model | heartbeats = Heartbeats.finish name action result model.heartbeats }
+            in
+            case result of
+                Err Api.Unauthorized ->
+                    ( { updated | sessionExpired = True }, Cmd.none )
+
+                _ ->
+                    ( updated, Cmd.none )
+
+        GotRun (Ok detail) ->
+            ( { model | runDetail = Just detail, runDetailNotice = Nothing }
+            , threadStepRunsCommand model detail.steps
+            )
+
+        GotRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , runDetailNotice = Just (noticeFor "/api/runs/<run>" Api.Unauthorized "")
+              }
+            , Cmd.none
+            )
+
+        GotRun (Err err) ->
+            ( { model | runDetailNotice = Just (noticeFor "/api/runs/<run>" err "") }
+            , Cmd.none
+            )
+
+        GotGraph (Ok graph) ->
+            ( { model
+                | graph = Just graph
+                , graphNotice = Nothing
+                , graphViewport = Nothing
+                , graphDrag = Nothing
+              }
+            , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
+            )
+
+        GotGraph (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , graph = Nothing
+                , graphNotice = Just (noticeFor "/api/runs/<run>/graph" Api.Unauthorized "")
+              }
+            , Cmd.none
+            )
+
+        GotGraph (Err err) ->
+            ( { model
+                | graph = Nothing
+                , graphNotice = Just (noticeFor "/api/runs/<run>/graph" err "")
+              }
+            , Cmd.none
+            )
+
+        OpenStepRun key ->
+            ( { model | stepRunKey = Just key, stepRunNotice = Nothing }
+            , Api.getStepRun key GotStepRun
+            )
+
+        GotStepRun (Ok detail) ->
+            ( { model | stepRun = Just detail, stepRunNotice = Nothing }
+            , Cmd.none
+            )
+
+        GotStepRun (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" Api.Unauthorized "")
+              }
+            , Cmd.none
+            )
+
+        GotStepRun (Err err) ->
+            ( { model | stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" err "") }
+            , Cmd.none
+            )
+
+        CopyKey key ->
+            ( model, Api.copyString key )
+
+        SelectFilter key ->
+            ( { model | runFilter = key }, Cmd.none )
+
+        Retry ->
+            let
+                runsCommand =
+                    if model.session == Nothing || model.sessionExpired then
+                        [ Api.getSession GotSession ]
+
+                    else
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now ]
+
+                detailCommand =
+                    case model.selectedRun of
+                        Just key ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getRun key GotRun ]
+
+                        Nothing ->
+                            []
+
+                graphCommand =
+                    case ( model.selectedRun, model.graph ) of
+                        ( Just key, Just graph ) ->
+                            if graph.run == key || model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getGraph key GotGraph ]
+
+                        ( Just key, Nothing ) ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getGraph key GotGraph ]
+
+                        ( Nothing, _ ) ->
+                            []
+
+                stepRunCommand =
+                    case model.stepRunKey of
+                        Just key ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getStepRun key GotStepRun ]
+
+                        Nothing ->
+                            []
+
+                proposalCommand =
+                    case ( model.selectedRun, Proposal.active model.runProposal ) of
+                        ( Just key, True ) ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getProposal key (GotProposal model.now) ]
+
+                        ( _, _ ) ->
+                            []
+            in
+            ( clearNotices model
+            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ proposalCommand)
+            )
+
+        CopyDetail detail ->
+            ( model, Api.copyString detail )
+
+        ToggleNoticeDetails route ->
+            ( { model
+                | noticeDetailsOpen =
+                    if List.member route model.noticeDetailsOpen then
+                        List.filter ((/=) route) model.noticeDetailsOpen
+
+                    else
+                        route :: model.noticeDetailsOpen
+              }
+            , Cmd.none
+            )
+
+        DismissNotice route detail ->
+            ( { model | dismissed = ( route, detail ) :: model.dismissed }
+            , Cmd.none
+            )
+
+        ToggleTheme ->
+            let
+                theme =
+                    case model.theme of
+                        Light ->
+                            Dark
+
+                        Dark ->
+                            Light
+            in
+            ( { model | theme = theme }
+            , Api.saveTheme (Tokens.themeToString theme)
+            )
+
+        GotGraphSize (Ok element) ->
+            ( { model
+                | graphSize =
+                    Just
+                        { width = element.element.width
+                        , height = element.element.height
+                        }
+              }
+            , Cmd.none
+            )
+
+        GotGraphSize (Err _) ->
+            ( model, Cmd.none )
+
+        WindowResized _ _ ->
+            ( model, Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) )
+
+        ZoomBy factor ->
+            let
+                ( centerX, centerY ) =
+                    viewportCenter model
+            in
+            ( { model
+                | graphViewport =
+                    Just (Layout.zoomAt centerX centerY factor (currentViewport model))
+              }
+            , Cmd.none
+            )
+
+        PanBy dx dy ->
+            ( { model
+                | graphViewport = Just (Layout.pan dx dy (currentViewport model))
+              }
+            , Cmd.none
+            )
+
+        FitGraph ->
+            ( { model | graphViewport = Nothing, graphDrag = Nothing }
+            , Cmd.none
+            )
+
+        WheelZoom delta ->
+            update (ZoomBy (if delta < 0 then 1.25 else 0.8)) model
+
+        StartDrag x y ->
+            ( { model | graphDrag = Just ( x, y ) }
+            , Cmd.none
+            )
+
+        DragTo x y ->
+            case model.graphDrag of
+                Just ( previousX, previousY ) ->
+                    ( { model
+                        | graphViewport =
+                            Just
+                                (Layout.pan
+                                    (x - previousX)
+                                    (y - previousY)
+                                    (currentViewport model)
+                                )
+                        , graphDrag = Just ( x, y )
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        EndDrag ->
+            ( { model | graphDrag = Nothing }
+            , Cmd.none
+            )
+
+        GraphKey key ->
+            let
+                ( dx, dy ) =
+                    case key of
+                        "ArrowRight" ->
+                            ( Layout.panStep, 0 )
+
+                        "ArrowLeft" ->
+                            ( -Layout.panStep, 0 )
+
+                        "ArrowUp" ->
+                            ( 0, -Layout.panStep )
+
+                        "ArrowDown" ->
+                            ( 0, Layout.panStep )
+
+                        _ ->
+                            ( 0, 0 )
+            in
+            if dx == 0 && dy == 0 then
+                ( model, Cmd.none )
+
+            else
+                update (PanBy dx dy) model
+
+
+{-| Send one Start, Stop or Beat now. The model takes the control only when it
+is not already being posted, so one click sends one write; the card changes
+only when the console answers.
+-}
+sendOrchestratorWrite : Heartbeats.Action -> String -> Model -> ( Model, Cmd Msg )
+sendOrchestratorWrite action name model =
+    case model.session of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just session ->
+            if Heartbeats.isSending (Heartbeats.controlFor name action model.heartbeats) then
+                ( model, Cmd.none )
+
+            else
+                let
+                    config =
+                        { csrf = session.csrf, by = model.by }
+
+                    toMsg =
+                        GotOrchestratorWrite name action
+
+                    command =
+                        case action of
+                            Heartbeats.Start ->
+                                Api.startOrchestrator name config toMsg
+
+                            Heartbeats.Stop ->
+                                Api.stopOrchestrator name config toMsg
+
+                            Heartbeats.Beat ->
+                                Api.beatOrchestrator name config toMsg
+                in
+                ( { model | heartbeats = Heartbeats.begin name action model.heartbeats }
+                , command
+                )
+
+
+{-| Select a run in the runs view and fetch what the detail needs. A graph the
+page already holds for the run is kept.
+-}
+selectRun : String -> Model -> ( Model, Cmd Msg )
+selectRun key model =
+    if model.selectedRun == Just key then
+        ( model, Cmd.none )
+
+    else
+        let
+            cached =
+                Maybe.map .run model.graph == Just key
+
+            thread =
+                model.thread
+        in
+        ( { model
+            | selectedRun = Just key
+            , runDetail = Nothing
+            , runDetailNotice = Nothing
+            , graph =
+                if cached then
+                    model.graph
+
+                else
+                    Nothing
+            , graphNotice = Nothing
+            , stepRun = Nothing
+            , stepRunKey = Nothing
+            , stepRunNotice = Nothing
+            , graphViewport = Nothing
+            , graphDrag = Nothing
+            , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
+            , runProposal = Proposal.Loading
+          }
+        , Cmd.batch
+            (Api.getRun key GotRun
+                :: (if cached then
+                        []
+
+                    else
+                        [ Api.getGraph key GotGraph ]
+                   )
+                ++ [ Api.getProposal key (GotProposal model.now) ]
+                ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
+            )
+        )
+
+
+clearNotices : Model -> Model
+clearNotices model =
+    { model
+        | sessionNotice = Nothing
+        , runsNotice = Nothing
+        , selectionNotice = Nothing
+        , runDetailNotice = Nothing
+        , graphNotice = Nothing
+        , stepRunNotice = Nothing
+    }
+
+
+{-| The element the graph is drawn in, measured with `Browser.Dom.getElement`.
+-}
+graphViewportId : String
+graphViewportId =
+    "mnemo-graph-viewport"
+
+
+viewportSize : Model -> Layout.Size
+viewportSize model =
+    Layout.sizeOrDefault model.graphSize
+
+
+viewportCenter : Model -> ( Float, Float )
+viewportCenter model =
+    let
+        size =
+            viewportSize model
+    in
+    ( size.width / 2, size.height / 2 )
+
+
+{-| The viewport the page draws with: the person's zoom and pan once they have
+moved it, and the fitted view otherwise.
+-}
+currentViewport : Model -> Layout.Viewport
+currentViewport model =
+    case model.graphViewport of
+        Just viewport ->
+            viewport
+
+        Nothing ->
+            case model.graph of
+                Just graph ->
+                    Layout.fit (viewportSize model) (Layout.layout graph)
+
+                Nothing ->
+                    { scale = 1, x = 0, y = 0 }
+
+
+{-| The banner of a failed read: the title names the route and the kind of
+failure, and the detail is the full error text. The level decides the tone and
+the ARIA role (`alert` for an error, `status` otherwise).
+-}
+noticeFor : String -> Api.Error -> String -> Notice
+noticeFor route err suffix =
+    { level = "error"
+    , route = route
+    , title = noticeTitle route err
+    , detail = describeError route err ++ suffix
+    }
+
+
+noticeTitle : String -> Api.Error -> String
+noticeTitle route err =
+    case err of
+        Api.Unauthorized ->
+            route ++ " refused the session"
+
+        Api.NotFound ->
+            route ++ " was not found"
+
+        Api.BadStatus code ->
+            route ++ " answered HTTP " ++ String.fromInt code
+
+        Api.BadBody _ ->
+            route ++ " did not decode"
+
+        Api.Network ->
+            route ++ " is unreachable"
+
+
+{-| The prompt is the one field every picker field derives from: `change` is
+suggested from it, `idea` or `topic` takes it whole. Editing the prompt again
+refills those three and leaves every other parameter to the person.
+-}
+updatePrompt : String -> NewProposal.State -> NewProposal.State
+updatePrompt value proposal =
+    { proposal
+        | prompt = value
+        , params =
+            case chosenEntryFor proposal.chosen proposal.workflows of
+                Just entry ->
+                    let
+                        derived =
+                            NewProposal.fieldsFor { params = entry.params, prompt = value }
+
+                        refill name filled params =
+                            if name == "change" || name == "idea" || name == "topic" then
+                                Dict.insert name filled params
+
+                            else
+                                params
+                    in
+                    Dict.foldl refill proposal.params derived
+
+                Nothing ->
+                    proposal.params
+    }
+
+
+chosenEntryFor : Maybe String -> List Decode.WorkflowEntry -> Maybe Decode.WorkflowEntry
+chosenEntryFor chosen workflows =
+    chosen
+        |> Maybe.andThen
+            (\name -> List.filter (\entry -> entry.workflow == name) workflows |> List.head)
+
+
+{-| Read the step runs the thread has not read yet, so a step output that names
+the brainstorm or the proposal can be shown. Only the selected run's steps are
+read, and a read already made is not repeated at the next poll. -}
+threadStepRunsCommand : Model -> List Decode.Step -> Cmd Msg
+threadStepRunsCommand model steps =
+    let
+        keys =
+            List.foldl
+                (\step found ->
+                    List.foldl
+                        (\stepRun seen ->
+                            if List.member stepRun.key seen then
+                                seen
+
+                            else
+                                seen ++ [ stepRun.key ]
+                        )
+                        found
+                        step.stepRuns
+                )
+                []
+                steps
+
+        missing =
+            List.filter (\key -> not (Dict.member key model.thread.stepRuns)) keys
+    in
+    Cmd.batch (List.map (\key -> Api.getStepRun key (GotThreadStepRun key)) missing)
+
+
+{-| An answer control sends only a whole answer signed with a name; one click
+sends one write, so a control in flight cannot send again.
+-}
+canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
+canWrite model fields draft =
+    not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| The state of a write after the console answered: done only on `200`, a
+decision that won on `409`, and the console's message otherwise.
+-}
+writeOutcome : Api.WriteResult -> Thread.WriteState
+writeOutcome write =
+    if write.status == 200 then
+        Thread.WriteDone write
+
+    else if write.status == 409 then
+        Thread.WriteRefused write
+
+    else
+        Thread.WriteFailed (writeMessage write)
+
+
+writeMessage : Api.WriteResult -> String
+writeMessage write =
+    if String.isEmpty write.message then
+        "The console answered HTTP " ++ String.fromInt write.status ++ " without a message."
+
+    else
+        write.message
+
+
+describeError : String -> Api.Error -> String
+describeError route err =
+    case err of
+        Api.Unauthorized ->
+            "401 from " ++ route ++ ": the session expired."
+
+        Api.NotFound ->
+            "404 from " ++ route ++ "."
+
+        Api.BadStatus code ->
+            "HTTP " ++ String.fromInt code ++ " from " ++ route ++ "."
+
+        Api.BadBody message ->
+            "The answer of " ++ route ++ " did not decode: " ++ message
+
+        Api.Network ->
+            route ++ " is unreachable."
+
+
+{-| What to say after a failed run read. Earlier runs stay below only when the
+page holds earlier runs; on a first read that fails, none could be loaded.
+-}
+runsLeft : Model -> String
+runsLeft model =
+    if List.isEmpty model.runs then
+        "No run could be loaded."
+
+    else
+        "The last runs stay below."
+
+
+subscriptions : Model -> Sub Msg
+subscriptions model =
+    Sub.batch
+        [ Browser.Events.onResize WindowResized
+        , if model.sessionExpired then
+            Sub.none
+
+          else
+            case model.session of
+                Just session ->
+                    Time.every (toFloat (max 1 session.poll) * 1000) Poll
+
+                Nothing ->
+                    Sub.none
+        ]

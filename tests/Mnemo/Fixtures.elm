@@ -1,5 +1,15 @@
 module Mnemo.Fixtures exposing
     ( graphJson
+    , orchestratorsLiveAndDeadJson
+    , orchestratorsNoneConfiguredJson
+    , writeStartSuccessJson
+    , writeStopSuccessJson
+    , writeBeatSuccessJson
+    , writeUnauthorizedJson
+    , writeForbiddenJson
+    , writeConflictJson
+    , writeUnprocessableJson
+    , inboxJson
     , orchestratorGoneJson
     , orchestratorLiveJson
     , orchestratorNeverJson
@@ -12,7 +22,18 @@ module Mnemo.Fixtures exposing
     , runsNoTokensJson
     , sessionJson
     , sessionMnemoJson
+    , startBusyJson
+    , startJson
+    , startLaunchFailedJson
+    , startLiveRunJson
+    , startMalformedJson
+    , startNoCsrfJson
+    , startNotImportedJson
+    , startNotStartableJson
+    , startParameterMissingJson
     , stepRunJson
+    , stepRunProposalJson
+    , workflowsJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -436,6 +457,332 @@ orchestratorWordsJson =
     }
   ]
 }
+"""
+
+
+{-| The copied fixtures of `console-start-run` (`poc-graphos`): the startable
+workflows of the space, the `202` answer of `POST /api/runs` and one file per
+refusal. They are copied byte for byte from
+`mnemo/test/fixtures/console-api/`; until that change is merged they are
+marked provisional by `.scripts/mnemo-fixture-check.sh`.
+-}
+workflowsJson : String
+workflowsJson =
+    """{"digest":"bcf483a6f04f10abc9ead3dc89bd0f58","workflows":[{"available":true,"description":"Plan a change","params":["change","topic"],"reason":null,"workflow":"w-startable"},{"available":false,"description":null,"params":null,"reason":"the workflow is not imported in the space poc","workflow":"w-missing"}]}
+"""
+
+
+startJson : String
+startJson =
+    """{"digest":"a7f86149fad1f12ecc0303cd81246fa5","launch":{"log":"/log/r1.log","pid":4242},"run":{"ended":null,"key":"run|poc|r1","pause":null,"process":{"held":false},"started":"2026-11-22T00:00:00Z","status":"stopped","step_runs":0,"stopped_by":"queued","tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"mnemo-plan"},"steps":[{"id":"a","reason":null,"status":"pending","step_runs":[]}]}
+"""
+
+
+startBusyJson : String
+startBusyJson =
+    """{"error":"the start of mnemo-plan is busy: another process is starting it, try again"}
+"""
+
+
+startLaunchFailedJson : String
+startLaunchFailedJson =
+    """{"error":"cannot launch the run: no such program","run":{"ended":null,"key":"run|poc|r1","pause":null,"process":{"held":false},"started":"2026-11-22T00:00:00Z","status":"stopped","step_runs":0,"stopped_by":"queued","tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"mnemo-plan"}}
+"""
+
+
+startLiveRunJson : String
+startLiveRunJson =
+    """{"error":"a run with the same parameters is not final: run|poc|r1 (cancel it or wait for it)"}
+"""
+
+
+startMalformedJson : String
+startMalformedJson =
+    """{"error":"the body must be a JSON object with exactly workflow (text), params (an object of text values) and by (text)"}
+"""
+
+
+startNoCsrfJson : String
+startNoCsrfJson =
+    """{"error":"forbidden: a CSRF token bound to the session is required"}
+"""
+
+
+startNotImportedJson : String
+startNotImportedJson =
+    """{"error":"no workflow openspec-release in this space; import it with `mnemo workflow import`"}
+"""
+
+
+startNotStartableJson : String
+startNotStartableJson =
+    """{"error":"the workflow other-flow is not startable in the space poc (see console.startable)"}
+"""
+
+
+startParameterMissingJson : String
+startParameterMissingJson =
+    """{"error":"the workflow mnemo-plan needs the parameter topic (--param topic=...)"}
+"""
+
+
+{-| The waiting questions and approvals of the space (`GET /api/inbox`), the
+fixture the console already serves on `poc-graphos` origin/main. The thread
+keeps the items of the run it follows.
+-}
+inboxJson : String
+inboxJson =
+    """{"digest":"7c27a3525f39387dbebd478af0864fa2","history":[{"attempt":1,"author":"ana","kind":"approval","run":"run|poc|passed-1","step":"b","step_run":"steprun|poc|passed-1/b/-/1","time":"2026-11-22T01:00:00Z"}],"inbox":[{"attempt":1,"item":null,"kind":"question","prompt":"Which files hold the rules?","run":"run|poc|waiting-1","schema":{"additionalProperties":true,"properties":{"files":{"items":{"type":"string"},"type":"array"}},"required":["files"],"type":"object"},"since":"2026-11-22T00:00:00Z","step":"ask","step_run":"steprun|poc|waiting-1/ask/-/1"},{"attempt":1,"item":null,"kind":"approval","prompt":"Sign the report.","run":"run|poc|waiting-1","schema":null,"since":"2026-11-22T00:00:00Z","step":"gate","step_run":"steprun|poc|waiting-1/gate/-/1"}]}
+"""
+
+
+{-| A provisional step run whose output names the proposal file and carries
+its text. `console-start-run` does not serve a step-run output yet, so this
+file is written here and marked provisional.
+-}
+stepRunProposalJson : String
+stepRunProposalJson =
+    """{
+  "key": "run|poc|r1/proposal/-/1",
+  "run": "run|poc|r1",
+  "step": "proposal",
+  "item": null,
+  "attempt": 1,
+  "status": "passed",
+  "reason": null,
+  "started": "2026-11-22T00:00:00Z",
+  "ended": "2026-11-22T00:01:00Z",
+  "card_tokens": 0,
+  "prompt_tokens": 0,
+  "output": "openspec/changes/fixture-change/proposal.md: A person at an approval gate cannot see what a run proposes.",
+  "digest": "provisional-step-run-proposal"
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/orchestrators-list/live-and-dead.json`.
+-}
+orchestratorsLiveAndDeadJson : String
+orchestratorsLiveAndDeadJson =
+    """
+{
+  "digest": "a1b2c3d4",
+  "orchestrators": [
+    {
+      "name": "console",
+      "space": "console",
+      "directory": "/home/console/workspace/console",
+      "live": true,
+      "pid": 4242,
+      "host": "console.local",
+      "last_heartbeat": "2026-11-26T22:25:08Z",
+      "sequence": 3,
+      "held": 2,
+      "launched": 1,
+      "left_to_person": 4,
+      "causes": ["decided", "granted"],
+      "restarts": 0,
+      "last_exit": null,
+      "log": "/xdg-state/mnemo/orchestrator/console/console.log",
+      "workflows": ["dev-plan", "release"],
+      "controls": { "start": false, "stop": true, "beat": true },
+      "holding": [
+        {
+          "run": "run|console|r1",
+          "workflow": "dev-plan",
+          "space": "console",
+          "pid": 4300,
+          "host": "console.local",
+          "since": "2026-11-26T22:20:00Z",
+          "what": "the cause decided moves it"
+        },
+        {
+          "run": "run|graphos-studio|r2",
+          "workflow": "build",
+          "space": "graphos-studio",
+          "pid": 4301,
+          "host": "console.local",
+          "since": "2026-11-26T22:10:00Z",
+          "what": "the next heartbeat launches it"
+        }
+      ]
+    },
+    {
+      "name": "graphos-studio",
+      "space": "graphos-studio",
+      "directory": "/home/console/workspace/graphos-studio",
+      "live": false,
+      "pid": null,
+      "host": null,
+      "last_heartbeat": "2026-11-26T10:00:00Z",
+      "sequence": 12,
+      "held": 0,
+      "launched": 5,
+      "left_to_person": 0,
+      "causes": [],
+      "restarts": 1,
+      "last_exit": "2026-11-26T21:00:00Z",
+      "log": "/xdg-state/mnemo/orchestrator/graphos-studio/graphos-studio.log",
+      "workflows": ["build"],
+      "controls": { "start": true, "stop": false, "beat": false },
+      "holding": []
+    }
+  ]
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/orchestrators-list/none-configured.json`.
+-}
+orchestratorsNoneConfiguredJson : String
+orchestratorsNoneConfiguredJson =
+    """
+{
+  "digest": "00000000",
+  "orchestrators": []
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/start-success.json`.
+-}
+writeStartSuccessJson : String
+writeStartSuccessJson =
+    """
+{
+  "digest": "b2c3d4e5",
+  "recorded": "The graphos-studio orchestrator is now live",
+  "orchestrator": {
+    "name": "graphos-studio",
+    "space": "graphos-studio",
+    "directory": "/home/console/workspace/graphos-studio",
+    "live": true,
+    "pid": 4242,
+    "host": "console.local",
+    "last_heartbeat": "2026-11-26T22:26:08Z",
+    "sequence": 13,
+    "held": 0,
+    "launched": 6,
+    "left_to_person": 0,
+    "causes": [],
+    "restarts": 1,
+    "last_exit": null,
+    "log": "/xdg-state/mnemo/orchestrator/graphos-studio/graphos-studio.log",
+    "workflows": ["build"],
+    "controls": { "start": false, "stop": true, "beat": true },
+    "holding": []
+  }
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/stop-success.json`.
+-}
+writeStopSuccessJson : String
+writeStopSuccessJson =
+    """
+{
+  "digest": "c3d4e5f6",
+  "recorded": "The console orchestrator is stopped",
+  "orchestrator": {
+    "name": "console",
+    "space": "console",
+    "directory": "/home/console/workspace/console",
+    "live": false,
+    "pid": null,
+    "host": null,
+    "last_heartbeat": "2026-11-26T22:25:08Z",
+    "sequence": 3,
+    "held": 0,
+    "launched": 1,
+    "left_to_person": 4,
+    "causes": ["decided", "granted"],
+    "restarts": 0,
+    "last_exit": "2026-11-26T22:25:08Z",
+    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
+    "workflows": ["dev-plan", "release"],
+    "controls": { "start": true, "stop": false, "beat": false },
+    "holding": []
+  }
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/beat-success.json`.
+-}
+writeBeatSuccessJson : String
+writeBeatSuccessJson =
+    """
+{
+  "digest": "d4e5f6a7",
+  "recorded": "A beat is recorded for the console orchestrator",
+  "orchestrator": {
+    "name": "console",
+    "space": "console",
+    "directory": "/home/console/workspace/console",
+    "live": true,
+    "pid": 4242,
+    "host": "console.local",
+    "last_heartbeat": "2026-11-26T22:27:08Z",
+    "sequence": 4,
+    "held": 2,
+    "launched": 1,
+    "left_to_person": 4,
+    "causes": ["decided", "granted"],
+    "restarts": 0,
+    "last_exit": null,
+    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
+    "workflows": ["dev-plan", "release"],
+    "controls": { "start": false, "stop": true, "beat": true },
+    "holding": [
+      {
+        "run": "run|console|r1",
+        "workflow": "dev-plan",
+        "space": "console",
+        "pid": 4300,
+        "host": "console.local",
+        "since": "2026-11-26T22:20:00Z",
+        "what": "the cause decided moves it"
+      }
+    ]
+  }
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/unauthorized.json`.
+-}
+writeUnauthorizedJson : String
+writeUnauthorizedJson =
+    """
+{ "error": "unauthorized", "decision": "the session expired" }
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/forbidden.json`.
+-}
+writeForbiddenJson : String
+writeForbiddenJson =
+    """
+{ "error": "forbidden", "decision": "the console refuses to stop this orchestrator" }
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/conflict.json`.
+-}
+writeConflictJson : String
+writeConflictJson =
+    """
+{ "error": "conflict", "decision": "the orchestrator is already running" }
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/unprocessable.json`.
+-}
+writeUnprocessableJson : String
+writeUnprocessableJson =
+    """
+{ "error": "unprocessable", "decision": "there is no run to start on this orchestrator" }
 """
 
 

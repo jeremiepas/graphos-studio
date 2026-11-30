@@ -1,30 +1,58 @@
 module Mnemo.Decode exposing
-    ( CardItem
+    ( AnswerField
+    , CardItem
+    , Decision
+    , DecisionKind(..)
     , Graph
     , GraphEdge
     , GraphNode
+    , Launch
     , Orchestrator
     , OrchestratorRun
-    , Proposal
+    , Refusal
+    , SavedNote
+    , Schema
+    , StartAnswer
     , Run
     , RunDetail
-    , SavedNote
     , Session
     , Step
     , StepRun
     , StepRunDetail
     , Tokens
+    , WorkflowEntry
+    , Write
+    , Card
+    , Controls
+    , HeldRun
+    , Orchestrators
+    , WriteOutcome(..)
+    , Proposal
+    , writeOutcomeDecoder
     , cardItemDecoder
+    , decisionDecoder
     , decodeRuns
+    , fieldsForSchema
+    , inboxDecoder
     , graphDecoder
     , orchestratorDecoder
-    , proposalDecoder
+    , refusalDecoder
     , runDecoder
     , runDetailDecoder
-    , runsDecoder
     , saveNoteDecoder
+    , startAnswerDecoder
+    , runsDecoder
     , sessionDecoder
+    , stepDecoder
     , stepRunDetailDecoder
+    , workflowDecoder
+    , workflowsDecoder
+    , writeDecoder
+    , cardDecoder
+    , heldRunDecoder
+    , orchestratorsDecoder
+    , controlsDecoder
+    , proposalDecoder
     )
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
@@ -87,12 +115,143 @@ type alias Step =
     , status : String
     , reason : Maybe String
     , stepRuns : List StepRun
+    , gate : Maybe Decision
     }
 
 
 type alias RunDetail =
     { run : Run
     , steps : List Step
+    }
+
+
+{-| A workflow the console may start, one per `console.startable` entry, in
+the configuration order `GET /api/workflows` gives them. `available` is the
+console's verdict; when it is false the `reason` says why, so the page says
+before a start what the console would refuse. The `params` are the declared
+parameters of the imported workflow; an unavailable workflow has none to
+start from.
+-}
+type alias WorkflowEntry =
+    { workflow : String
+    , description : Maybe String
+    , params : List String
+    , available : Bool
+    , reason : Maybe String
+    }
+
+
+{-| The launch a start `202` records alongside the run: the process `pid` the
+console queued it into, and the log it writes to, when the console names one.
+-}
+type alias Launch =
+    { pid : Int
+    , log : Maybe String
+    }
+
+
+{-| The `202` answer of `POST /api/runs`: the run object of `/api/runs/<run>`,
+its steps, and its `launch`. The steps let the thread open on the run the
+console accepted without a second read.
+-}
+type alias StartAnswer =
+    { run : Run
+    , steps : List Step
+    , launch : Launch
+    }
+
+
+{-| A start refusal. Every status carries a `message` the page shows; a `409`
+also names the live run that won, as `key`, and a `503` keeps the stored run,
+still `queued`, as `run`.
+-}
+type alias Refusal =
+    { status : Int
+    , message : String
+    , key : Maybe String
+    , run : Maybe Run
+    }
+
+
+{-| What a write of a question or a gate recorded: the status the console
+answered, its message when it says one, and the author and time it recorded.
+A `409` names the decision that won and its author; a `422` carries the
+console's message.
+-}
+type alias Write =
+    { status : Int
+    , message : String
+    , author : Maybe String
+    , time : Maybe String
+    }
+
+
+{-| Whether a gate the run waits on is a question, answered from a schema, or
+an approval. -}
+type DecisionKind
+    = Question
+    | Approval
+
+
+{-| A JSON schema of the answer form of a question: the fields it declares, as
+names mapped to their own schema, the names the schema requires, and the
+element type of an array field. A gate with no answer form has a `null`
+schema, shown as the empty schema.
+
+`Schema` is a `type`, not an alias: a property of an object schema is itself a
+schema, and Elm refuses a cycle of aliases.
+-}
+type Schema
+    = Schema
+        { type_ : String
+        , properties : List ( String, Schema )
+        , required : List String
+        , itemType : Maybe String
+        }
+
+
+{-| The type a schema declares, `"object"` when it declares none. -}
+schemaType : Schema -> String
+schemaType (Schema details) =
+    details.type_
+
+
+{-| The properties an object schema declares, in the order the console gives
+them. -}
+schemaProperties : Schema -> List ( String, Schema )
+schemaProperties (Schema details) =
+    details.properties
+
+
+{-| The names the schema requires of an answer. -}
+schemaRequired : Schema -> List String
+schemaRequired (Schema details) =
+    details.required
+
+
+{-| A field of the answer form, drawn from a schema: its name, a label, and
+whether the schema requires it. -}
+type alias AnswerField =
+    { name : String
+    , label : String
+    , required : Bool
+    }
+
+
+{-| A question or a gate a run waits on, in the thread, with the write route
+identifiers. `kind` is a question or an approval; a question carries the
+answer `schema`, an approval a `null` one. The `prompt` is the ask the thread
+shows. `step` and `step_run` are the console's write-route identifiers.
+-}
+type alias Decision =
+    { kind : DecisionKind
+    , prompt : String
+    , schema : Schema
+    , step : String
+    , stepRun : String
+    , item : Maybe Int
+    , since : Maybe String
+    , run : String
     }
 
 
@@ -126,6 +285,7 @@ type alias StepRunDetail =
     , reason : Maybe String
     , cardTokens : Int
     , promptTokens : Int
+    , output : Maybe String
     }
 
 
@@ -161,6 +321,73 @@ type alias OrchestratorRun =
     , reason : String
     , logFile : Maybe String
     }
+
+
+{-| One configured orchestrator of `GET /api/orchestrators`, across all the
+spaces the console serves. It carries the identity of the orchestrator and its
+space, the run processes it holds now (`holding`), and the three writes the
+console offers for it (`controls`).
+-}
+type alias Card =
+    { name : String
+    , space : String
+    , directory : String
+    , live : Bool
+    , pid : Maybe Int
+    , host : Maybe String
+    , lastHeartbeat : Maybe String
+    , sequence : Maybe Int
+    , held : Maybe Int
+    , launched : Maybe Int
+    , leftToPerson : Maybe Int
+    , causes : List String
+    , restarts : Maybe Int
+    , lastExit : Maybe String
+    , log : Maybe String
+    , workflows : List String
+    , controls : Controls
+    , holding : List HeldRun
+    }
+
+
+{-| The three writes an orchestrator card offers. A control the console does
+not offer is never shown.
+-}
+type alias Controls =
+    { start : Bool
+    , stop : Bool
+    , beat : Bool
+    }
+
+
+{-| One run process an orchestrator holds now, one row of the held-run table.
+-}
+type alias HeldRun =
+    { run : String
+    , workflow : String
+    , space : String
+    , pid : Maybe Int
+    , host : Maybe String
+    , since : String
+    , what : String
+    }
+
+
+{-| The whole answer of `GET /api/orchestrators`: the digest the page compares
+so an unchanged answer replaces nothing, and the configured orchestrators.
+-}
+type alias Orchestrators =
+    { digest : Maybe String
+    , cards : List Card
+    }
+
+
+{-| What the console answered to one of Start, Stop or Beat now: the record it
+holds with the orchestrator's new state, or its refusal with the decision.
+-}
+type WriteOutcome
+    = Recorded Card String
+    | Refused String
 
 
 {-| The content of a `/api/runs/<run>/proposal` answer: the summary of the
@@ -280,11 +507,12 @@ stepRunDecoder =
 
 stepDecoder : Decoder Step
 stepDecoder =
-    D.map4 Step
+    D.map5 Step
         (D.field "id" D.string)
         (D.field "status" D.string)
         (D.maybe (D.field "reason" D.string))
         (D.field "step_runs" (D.list stepRunDecoder))
+        (D.maybe decisionDecoder)
 
 
 runDetailDecoder : Decoder RunDetail
@@ -322,13 +550,14 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map6 StepRunDetail
+    D.map7 StepRunDetail
         (D.field "key" D.string)
         (D.field "status" D.string)
         (D.field "attempt" D.int)
         (D.maybe (D.field "reason" D.string))
         (D.oneOf [ D.field "card_tokens" D.int, D.succeed 0 ])
         (D.oneOf [ D.field "prompt_tokens" D.int, D.succeed 0 ])
+        (D.oneOf [ D.map Just (D.field "output" D.string), D.succeed Nothing ])
 
 
 cardItemDecoder : Decoder CardItem
@@ -379,3 +608,319 @@ proposalDecoder =
         (D.at [ "tasks", "done" ] D.int)
         (D.at [ "tasks", "open" ] D.int)
         (D.at [ "paths", "proposal" ] D.string)
+
+
+controlsDecoder : Decoder Controls
+controlsDecoder =
+    D.map3 Controls
+        (D.field "start" D.bool)
+        (D.field "stop" D.bool)
+        (D.field "beat" D.bool)
+
+
+heldRunDecoder : Decoder HeldRun
+heldRunDecoder =
+    D.map7 HeldRun
+        (D.field "run" D.string)
+        (D.field "workflow" D.string)
+        (D.field "space" D.string)
+        (D.maybe (D.field "pid" D.int))
+        (D.maybe (D.field "host" D.string))
+        (D.field "since" D.string)
+        (D.field "what" D.string)
+
+
+{-| The identity of a card, the fields used to look it up and to say which
+space it is on.
+-}
+type alias CardIdentity =
+    { name : String
+    , space : String
+    , directory : String
+    , live : Bool
+    }
+
+
+type alias CardDetails =
+    { pid : Maybe Int
+    , host : Maybe String
+    , lastHeartbeat : Maybe String
+    , sequence : Maybe Int
+    , held : Maybe Int
+    , launched : Maybe Int
+    , leftToPerson : Maybe Int
+    , causes : List String
+    }
+
+
+type alias CardMeta =
+    { restarts : Maybe Int
+    , lastExit : Maybe String
+    , log : Maybe String
+    , workflows : List String
+    , controls : Controls
+    , holding : List HeldRun
+    }
+
+
+cardIdentityDecoder : Decoder CardIdentity
+cardIdentityDecoder =
+    D.map4 CardIdentity
+        (D.field "name" D.string)
+        (D.field "space" D.string)
+        (D.field "directory" D.string)
+        (D.field "live" D.bool)
+
+
+cardDetailsDecoder : Decoder CardDetails
+cardDetailsDecoder =
+    D.map8 CardDetails
+        (D.maybe (D.field "pid" D.int))
+        (D.maybe (D.field "host" D.string))
+        (D.maybe (D.field "last_heartbeat" D.string))
+        (D.maybe (D.field "sequence" D.int))
+        (D.maybe (D.field "held" D.int))
+        (D.maybe (D.field "launched" D.int))
+        (D.maybe (D.field "left_to_person" D.int))
+        (D.field "causes" (D.list D.string))
+
+
+cardMetaDecoder : Decoder CardMeta
+cardMetaDecoder =
+    D.map6 CardMeta
+        (D.maybe (D.field "restarts" D.int))
+        (D.maybe (D.field "last_exit" D.string))
+        (D.maybe (D.field "log" D.string))
+        (D.field "workflows" (D.list D.string))
+        (D.field "controls" controlsDecoder)
+        (D.field "holding" (D.list heldRunDecoder))
+
+
+makeCard : CardIdentity -> CardDetails -> CardMeta -> Card
+makeCard identity details meta =
+    { name = identity.name
+    , space = identity.space
+    , directory = identity.directory
+    , live = identity.live
+    , pid = details.pid
+    , host = details.host
+    , lastHeartbeat = details.lastHeartbeat
+    , sequence = details.sequence
+    , held = details.held
+    , launched = details.launched
+    , leftToPerson = details.leftToPerson
+    , causes = details.causes
+    , restarts = meta.restarts
+    , lastExit = meta.lastExit
+    , log = meta.log
+    , workflows = meta.workflows
+    , controls = meta.controls
+    , holding = meta.holding
+    }
+
+
+cardDecoder : Decoder Card
+cardDecoder =
+    D.map3 makeCard cardIdentityDecoder cardDetailsDecoder cardMetaDecoder
+
+
+orchestratorsDecoder : Decoder Orchestrators
+orchestratorsDecoder =
+    D.map2 Orchestrators
+        (D.maybe (D.field "digest" D.string))
+        (D.field "orchestrators" (D.list cardDecoder))
+
+
+{-| The answer of a Start, Stop or Beat now. A `200` carries the console's
+record and the orchestrator's new state; a refusal carries its decision. `Api`
+maps the HTTP status to the outcome, so a `401` never reaches this decoder.
+-}
+writeOutcomeDecoder : Decoder WriteOutcome
+writeOutcomeDecoder =
+    D.oneOf
+        [ D.map2 Recorded
+            (D.field "orchestrator" cardDecoder)
+            (D.field "recorded" D.string)
+        , D.map Refused (D.field "decision" D.string)
+        ]
+
+
+{-| A workflow the console may start, as `GET /api/workflows` gives it. The
+answer carries the list under `workflows` and a `digest`; a console that
+answers a bare list still decodes, so the page does not depend on the wrapper.
+-}
+workflowDecoder : Decoder WorkflowEntry
+workflowDecoder =
+    D.map5 WorkflowEntry
+        (D.field "workflow" D.string)
+        (D.maybe (D.field "description" D.string))
+        (D.oneOf [ D.field "params" (D.list D.string), D.succeed [] ])
+        (D.oneOf [ D.field "available" D.bool, D.succeed False ])
+        (D.maybe (D.field "reason" D.string))
+
+
+workflowsDecoder : Decoder (List WorkflowEntry)
+workflowsDecoder =
+    D.oneOf
+        [ D.field "workflows" (D.list workflowDecoder)
+        , D.list workflowDecoder
+        ]
+
+
+{-| The `launch` a start `202` records with the run. -}
+launchDecoder : Decoder Launch
+launchDecoder =
+    D.map2 Launch
+        (D.field "pid" D.int)
+        (D.maybe (D.field "log" D.string))
+
+
+{-| The `202` answer of `POST /api/runs`: the run, its steps and its launch.
+A console that omits `steps` still decodes the run and the launch.
+-}
+startAnswerDecoder : Decoder StartAnswer
+startAnswerDecoder =
+    D.map3 StartAnswer
+        (D.field "run" runDecoder)
+        (D.oneOf [ D.field "steps" (D.list stepDecoder), D.succeed [] ])
+        (D.field "launch" launchDecoder)
+
+
+{-| A start refusal, decoded from the body of any `4xx`/`5xx` answer: the
+`status` the page read, the `message` it shows (the console's `error` field),
+the live run that won on `409` as `key`, and the stored run still `queued` on
+`503` as `run`.
+-}
+refusalDecoder : Decoder Refusal
+refusalDecoder =
+    D.map4 Refusal
+        (D.oneOf [ D.field "status" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "error" D.string, D.field "message" D.string, D.succeed "" ])
+        (D.maybe (D.field "key" D.string))
+        (D.maybe (D.field "run" runDecoder))
+
+
+{-| A JSON schema of the answer form of a question or the null schema of an
+approval, decoded lazily so a property of a schema can be another schema. The
+`type` defaults to `object`, the `required` list to empty, the `properties`
+map to empty, and a missing `item_type` to `null`. -}
+schemaFrom : String -> List String -> List ( String, Schema ) -> Maybe String -> Schema
+schemaFrom type_ required properties itemType =
+    Schema { type_ = type_, required = required, properties = properties, itemType = itemType }
+
+
+schemaDecoder : Decoder Schema
+schemaDecoder =
+    D.lazy
+        (\_ ->
+            D.map4 schemaFrom
+                (D.oneOf [ D.field "type" D.string, D.succeed "object" ])
+                (D.oneOf [ D.field "required" (D.list D.string), D.succeed [] ])
+                (D.oneOf
+                    [ D.field "properties" (D.keyValuePairs schemaDecoder)
+                    , D.succeed []
+                    ]
+                )
+                (D.field "item_type" D.string |> D.maybe)
+        )
+
+
+decisionDecoder : Decoder Decision
+decisionDecoder =
+    D.map8 Decision
+        kindDecoder
+        (D.field "prompt" D.string)
+        (D.oneOf [ D.field "schema" (D.maybe schemaDecoder), D.succeed Nothing ]
+            |> D.map (Maybe.withDefault emptySchema)
+        )
+        (D.field "step" D.string)
+        (D.field "step_run" D.string)
+        (D.maybe (D.field "item" D.int))
+        (D.maybe (D.field "since" D.string))
+        (D.field "run" D.string)
+
+
+{-| The waiting questions and approvals of the space, as `GET /api/inbox`
+gives them under `inbox`. The thread keeps the items whose `run` is the run it
+follows.
+-}
+inboxDecoder : Decoder (List Decision)
+inboxDecoder =
+    D.field "inbox" (D.list decisionDecoder)
+
+
+{-| The answer of a question or gate write: what it recorded. The console
+carries the refusal's text in `error`; a conflict also carries the decision
+that won under `recorded`.
+-}
+writeDecoder : Decoder Write
+writeDecoder =
+    D.map4 Write
+        (D.oneOf [ D.field "status" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "error" D.string, D.field "message" D.string, D.succeed "" ])
+        (D.oneOf
+            [ D.field "author" D.string |> D.map Just
+            , D.at [ "recorded", "author" ] D.string |> D.map Just
+            , D.succeed Nothing
+            ]
+        )
+        (D.oneOf
+            [ D.field "time" D.string |> D.map Just
+            , D.at [ "recorded", "time" ] D.string |> D.map Just
+            , D.succeed Nothing
+            ]
+        )
+
+
+kindDecoder : Decoder DecisionKind
+kindDecoder =
+    D.field "kind" D.string
+        |> D.map
+            (\kind ->
+                if kind == "question" then
+                    Question
+
+                else
+                    Approval
+            )
+
+
+emptySchema : Schema
+emptySchema =
+    Schema { type_ = "object", properties = [], required = [], itemType = Nothing }
+
+
+{-| The answer form of a question, one field per schema property the person
+can fill: a string property, an array of strings, or an object's own string
+properties, each marked required when the schema requires it. -}
+fieldsForSchema : Schema -> List AnswerField
+fieldsForSchema schema =
+    List.concatMap
+        (\(name, fieldSchema) ->
+            let
+                required = List.member name (schemaRequired schema)
+            in
+            case fieldSchema of
+                Schema _ ->
+                    case schemaType fieldSchema of
+                        "string" -> [ AnswerField name (humanize name) required ]
+                        "array" -> [ AnswerField name (humanize name) required ]
+                        _ -> []
+        )
+        (schemaProperties schema)
+
+
+humanize : String -> String
+humanize name =
+    let
+        spaced =
+            name
+                |> String.replace "_" " "
+                |> String.replace "-" " "
+    in
+    case String.uncons spaced of
+        Just ( first, rest ) ->
+            String.cons (Char.toUpper first) rest
+
+        Nothing ->
+            spaced

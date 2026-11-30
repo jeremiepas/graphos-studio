@@ -1,8 +1,128 @@
-module Mnemo.Format exposing (describeAge, formatTokens, isoFromMillis, millisFromIso)
+module Mnemo.Format exposing
+    ( describeAge
+    , duration
+    , formatTokens
+    , isoFromMillis
+    , millisFromIso
+    , relative
+    , shortRunId
+    )
 
-{-| Compact totals and the times of the orchestrator view: the age of a
-heartbeat is shown as an age and never changes a state.
+{-| Compact totals and the times of the orchestrator view and of the run list:
+the age of a heartbeat is shown as an age and never changes a state; the short
+run id, the relative start and the duration keep a dense row readable.
 -}
+
+
+import Time
+
+
+{-| The short run id: the last `|`-separated segment of a run key, so a dense
+row reads `c4f3` instead of a full key. The full key stays as a tooltip and a
+copy action, so the short id is only a label.
+-}
+shortRunId : String -> String
+shortRunId key =
+    String.split "|" key
+        |> List.reverse
+        |> List.head
+        |> Maybe.withDefault key
+
+
+{-| The start time relative to now: `12 min ago`, `just now`, `3 hours ago`.
+The absolute UTC time is shown as a tooltip instead. A start time that is not a
+decodable ISO-8601 UTC time is shown as given.
+-}
+relative : Time.Posix -> String -> String
+relative now iso =
+    case millisFromIso iso of
+        Nothing ->
+            iso
+
+        Just startMillis ->
+            let
+                seconds =
+                    (Time.posixToMillis now - startMillis) // 1000
+            in
+            if seconds < 5 then
+                "just now"
+
+            else if seconds < 60 then
+                String.fromInt seconds ++ " s ago"
+
+            else if seconds < 3600 then
+                String.fromInt (seconds // 60) ++ " min ago"
+
+            else if seconds < 86400 then
+                String.fromInt (seconds // 3600) ++ " h ago"
+
+            else
+                String.fromInt (seconds // 86400) ++ " days ago"
+
+
+{-| The duration from `started` to `ended`, or the time elapsed since `started`
+for a run without `ended`. A start time that is not a decodable ISO-8601 UTC
+time gives `—`, so a bad timestamp never crashes the row.
+-}
+duration : Time.Posix -> String -> Maybe String -> String
+duration now started maybeEnded =
+    let
+        startMillis =
+            millisFromIso started
+
+        endMillis =
+            case maybeEnded of
+                Just ended ->
+                    millisFromIso ended
+
+                Nothing ->
+                    Just (Time.posixToMillis now)
+    in
+    case ( startMillis, endMillis ) of
+        ( Just start, Just end ) ->
+            describeDuration (end // 1000 - start // 1000)
+
+        _ ->
+            "—"
+
+
+{-| A number of seconds as compact words: `28 min 35 s`, `1 h`, `42 s`.
+-}
+describeDuration : Int -> String
+describeDuration seconds =
+    let
+        absSeconds =
+            abs seconds
+
+        hours =
+            absSeconds // 3600
+
+        minutes =
+            modBy 3600 absSeconds // 60
+
+        secs =
+            modBy 60 absSeconds
+    in
+    if hours > 0 then
+        String.fromInt hours ++ " h"
+            ++ (if minutes > 0 then
+                    " " ++ String.fromInt minutes ++ " min"
+
+                else
+                    ""
+               )
+
+    else if minutes == 0 then
+        String.fromInt secs ++ " s"
+
+    else
+        String.fromInt minutes ++ " min"
+            ++ (if secs > 0 then
+                    " " ++ String.fromInt secs ++ " s"
+
+                else
+                    ""
+               )
 
 
 formatTokens : Maybe Int -> String

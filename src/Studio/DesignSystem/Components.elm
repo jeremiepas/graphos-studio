@@ -1,13 +1,17 @@
 module Studio.DesignSystem.Components exposing
-    ( badge
+    ( banner
+    , badge
     , btn
     , btnDanger
     , btnPrimary
+    , copyButton
     , dialog
     , emptyState
     , field
+    , iconButton
     , navItem
     , panel
+    , segmented
     , selectInput
     , slider
     , textInput
@@ -19,7 +23,7 @@ elements compose these, never raw styled HTML. All styling comes from the
 Tokens-generated stylesheet classes.
 -}
 
-import Html exposing (Html, button, div, input, label, option, select, span, text)
+import Html exposing (Html, button, code, div, input, label, option, select, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
@@ -270,3 +274,153 @@ toast cfg =
             )
         ]
         [ text cfg.message ]
+
+
+
+-- BANNERS (a dismissible notice for the Mnemo page)
+
+
+banner :
+    { level : String
+    , title : String
+    , details : String
+    , showDetails : Bool
+    , onToggleDetails : msg
+    , onCopy : msg
+    , onRetry : msg
+    , onDismiss : msg
+    }
+    -> Html msg
+banner cfg =
+    let
+        cls =
+            case cfg.level of
+                "error" ->
+                    "banner banner-error"
+
+                "warning" ->
+                    "banner banner-warning"
+
+                _ ->
+                    "banner banner-info"
+
+        role =
+            if cfg.level == "error" then
+                "alert"
+
+            else
+                "status"
+    in
+    div [ A.class cls, A.attribute "role" role ]
+        [ div [ A.class "banner-inner" ]
+            [ div [ A.class "banner-head" ]
+                [ span [ A.class "banner-title" ] [ text cfg.title ] ]
+            , div [ A.class "banner-actions" ]
+                [ iconButton
+                    { icon = "▾"
+                    , label = "Show the details"
+                    , enabled = True
+                    , onPress = cfg.onToggleDetails
+                    }
+                , copyButton
+                    { value = cfg.details
+                    , label = "Copy the details"
+                    , onPress = cfg.onCopy
+                    }
+                , iconButton
+                    { icon = "↻"
+                    , label = "Retry"
+                    , enabled = True
+                    , onPress = cfg.onRetry
+                    }
+                , iconButton
+                    { icon = "✕"
+                    , label = "Dismiss the notice"
+                    , enabled = True
+                    , onPress = cfg.onDismiss
+                    }
+                ]
+            , detailsBlock cfg
+            ]
+        ]
+
+
+detailsBlock :
+    { level : String
+    , title : String
+    , details : String
+    , showDetails : Bool
+    , onToggleDetails : msg
+    , onCopy : msg
+    , onRetry : msg
+    , onDismiss : msg
+    }
+    -> Html msg
+detailsBlock cfg =
+    if cfg.showDetails then
+        div [ A.class "banner-details" ]
+            [ code [ A.class "banner-details-text" ] [ text cfg.details ] ]
+
+    else
+        div [ A.class "banner-details-hidden" ] []
+
+
+
+-- SEGMENTED FILTER (all / running / waiting / failed / passed)
+
+
+segmented :
+    { value : String
+    , options : List ( String, String )
+    , onSelect : String -> msg
+    }
+    -> Html msg
+segmented cfg =
+    div [ A.class "segmented" ]
+        (List.map
+            (\( v, label ) ->
+                button
+                    [ A.class
+                        ("segmented-button"
+                            ++ (if v == cfg.value then " segmented-button-active" else "")
+                        )
+                    , A.type_ "button"
+                    , A.attribute "aria-pressed" (if v == cfg.value then "true" else "false")
+                    , Ev.onClick (cfg.onSelect v)
+                    ]
+                    [ text label ]
+            )
+            cfg.options
+        )
+
+
+
+-- ICON BUTTON (an element with only an icon and an accessible label)
+
+
+iconButton : { icon : String, label : String, enabled : Bool, onPress : msg } -> Html msg
+iconButton cfg =
+    button
+        [ A.class "icon-button"
+        , A.type_ "button"
+        , A.disabled (not cfg.enabled)
+        , A.attribute "aria-label" cfg.label
+        , Ev.onClick cfg.onPress
+        ]
+        [ text cfg.icon ]
+
+
+
+-- COPY BUTTON (copies a value to the clipboard through the copy port)
+
+
+copyButton : { value : String, label : String, onPress : msg } -> Html msg
+copyButton cfg =
+    button
+        [ A.class "copy-button"
+        , A.type_ "button"
+        , A.attribute "aria-label" cfg.label
+        , A.attribute "title" cfg.label
+        , Ev.onClick cfg.onPress
+        ]
+        [ text "⧉" ]

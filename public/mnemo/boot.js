@@ -1,5 +1,61 @@
 (function () {
   "use strict";
+  var THEME_KEY = "graphos-studio:theme";
   var app = document.getElementById("app");
-  Elm.Mnemo.Main.init({ node: app });
+
+  // The theme the graph Studio stores, read under the same key. Storage can be
+  // unavailable (private mode, denied cookies); the page then falls back to the
+  // system preference instead of failing.
+  function readStoredTheme() {
+    try {
+      var raw = localStorage.getItem(THEME_KEY);
+      if (typeof raw !== "string") {
+        return null;
+      }
+      var parsed = JSON.parse(raw);
+      return typeof parsed === "string" ? parsed : null;
+    } catch (_e) {
+      return null;
+    }
+  }
+
+  function prefersDark() {
+    try {
+      return !!(
+        window.matchMedia &&
+        window.matchMedia("(prefers-color-scheme: dark)").matches
+      );
+    } catch (_e) {
+      return false;
+    }
+  }
+
+  var elm = Elm.Mnemo.Main.init({
+    node: app,
+    flags: {
+      storedTheme: readStoredTheme(),
+      prefersDark: prefersDark(),
+      origin: window.location.origin || "",
+    },
+  });
+
+  // Store the theme the person chose, under the key the graph Studio reads.
+  elm.ports.saveTheme.subscribe(function (theme) {
+    try {
+      localStorage.setItem(THEME_KEY, JSON.stringify(theme));
+    } catch (_e) {
+      /* quota/private mode: the choice still applies for this page */
+    }
+  });
+
+  // The run row's copy action. Clipboard access is best-effort.
+  elm.ports.copyString.subscribe(function (value) {
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(value);
+      }
+    } catch (_e) {
+      /* denied clipboard: nothing to do */
+    }
+  });
 })();

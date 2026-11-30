@@ -1,0 +1,34 @@
+{
+  "digest": "d4e5f6a7",
+  "recorded": "A beat is recorded for the console orchestrator",
+  "orchestrator": {
+    "name": "console",
+    "space": "console",
+    "directory": "/home/console/workspace/console",
+    "live": true,
+    "pid": 4242,
+    "host": "console.local",
+    "last_heartbeat": "2026-11-26T22:27:08Z",
+    "sequence": 4,
+    "held": 2,
+    "launched": 1,
+    "left_to_person": 4,
+    "causes": ["decided", "granted"],
+    "restarts": 0,
+    "last_exit": null,
+    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
+    "workflows": ["dev-plan", "release"],
+    "controls": { "start": false, "stop": true, "beat": true },
+    "holding": [
+      {
+        "run": "run|console|r1",
+        "workflow": "dev-plan",
+        "space": "console",
+        "pid": 4300,
+        "host": "console.local",
+        "since": "2026-11-26T22:20:00Z",
+        "what": "the cause decided moves it"
+      }
+    ]
+  }
+}
