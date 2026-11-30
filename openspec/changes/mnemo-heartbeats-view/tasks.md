@@ -61,7 +61,7 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 
 ## 6. The page stays usable when the API fails
 
-- [ ] 6.1 Check first, as a test that lists every non-`GET` request the update can produce: the
+- [x] 6.1 Check first, as a test that lists every non-`GET` request the update can produce: the
   scenarios *A write of an orchestrator is refused* and *The first read fails* of *The page stays
   usable when the API fails* in `mnemo-workbench`. Then make it pass.
 

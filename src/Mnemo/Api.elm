@@ -1,6 +1,7 @@
 module Mnemo.Api exposing
     ( Error(..)
     , RunList
+    , writes
     , beatOrchestrator
     , getGraph
     , getOrchestrator
@@ -48,6 +49,19 @@ type alias RunList =
     , skipped : Int
     , firstError : Maybe String
     }
+
+
+{-| Every request the page can send that is not a read. A test lists it, so a
+write added later without being named here fails that test. The note and the
+space selection share one route and one write.
+-}
+writes : List String
+writes =
+    [ "POST /api/session/space"
+    , "POST /api/orchestrators/<name>/start"
+    , "POST /api/orchestrators/<name>/stop"
+    , "POST /api/orchestrators/<name>/beat"
+    ]
 
 
 expectJson : D.Decoder a -> (Result Error a -> msg) -> Http.Expect msg
