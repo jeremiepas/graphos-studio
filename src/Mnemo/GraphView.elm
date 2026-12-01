@@ -15,8 +15,8 @@ import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
 import Mnemo.Layout as Layout
 import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
-import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId)
 import Mnemo.Proposal as Proposal
+import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId)
 import Mnemo.Status as Status
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Components as UI
@@ -24,6 +24,7 @@ import Studio.DesignSystem.Tokens as Tokens exposing (Theme)
 import Svg
 import Svg.Attributes as SA
 import Svg.Events as SE
+import Time
 
 
 viewDetail : Model -> Html Msg
@@ -135,12 +136,21 @@ viewThreadStep model item =
                         []
 
                     Just decision ->
-                        [ div [ A.class "mnemo-thread-ask" ]
+                        div [ A.class "mnemo-thread-ask" ]
                             [ div [ A.class "mnemo-run-meta" ] [ text (Thread.decisionKindText decision.kind) ]
                             , div [ A.class "mnemo-thread-ask-text" ] [ text decision.prompt ]
                             , viewDecision model decision
                             ]
-                        ]
+                            :: (if Proposal.isAcceptProposalGate decision then
+                                    List.map
+                                        (\section ->
+                                            div [ A.class "mnemo-gate-proposal" ] [ section ]
+                                        )
+                                        (viewProposal model)
+
+                                else
+                                    []
+                               )
                )
         )
 
@@ -314,7 +324,7 @@ viewThreadTexts stepRuns =
 viewThreadText : String -> String -> Maybe Thread.TextItem -> Html Msg
 viewThreadText label missing item =
     div [ A.class "mnemo-thread-text" ] <|
-        (div [ A.class "mnemo-run-title" ]
+        div [ A.class "mnemo-run-title" ]
             [ text
                 (case item of
                     Nothing ->
@@ -324,7 +334,6 @@ viewThreadText label missing item =
                         label ++ " · " ++ found.path
                 )
             ]
-        )
             :: (case item of
                     Nothing ->
                         [ div [ A.class "muted" ] [ text missing ] ]
@@ -337,8 +346,8 @@ viewThreadText label missing item =
 {-| The proposal section of the run view. A `404` shows no section at all, an
 error shows the console's message, and a loaded proposal shows the summary, the
 Why, the What Changes, the new and modified capabilities, the task counts and
-the source path, as the console gave them. The section reads the proposal and
-writes nothing.
+the source path, as the console gave them. A later failed read keeps the last
+proposal and offers a retry. The section reads the proposal and writes nothing.
 -}
 viewProposal : Model -> List (Html Msg)
 viewProposal model =
@@ -347,13 +356,55 @@ viewProposal model =
             []
 
         Proposal.Loading ->
-            [ UI.panel "Proposal" [ UI.emptyState "Loading the proposal…" ] ]
+            [ proposalSection [ UI.emptyState "Loading the proposal…" ] ]
 
         Proposal.Error error ->
-            [ UI.panel "Proposal" [ noticeText "mnemo-notice-error" error.message ] ]
+            [ proposalSection
+                ((case error.last of
+                    Nothing ->
+                        []
+
+                    Just proposal ->
+                        viewProposalBody proposal
+                 )
+                    ++ [ noticeText "mnemo-notice-error" error.message
+                       , div [ A.class "mnemo-run-meta" ]
+                            [ text
+                                ("Last read "
+                                    ++ Format.isoFromMillis (Time.posixToMillis error.readAt)
+                                    ++ (if error.last == Nothing then
+                                            "."
+
+                                        else
+                                            ". The last proposal stays; retry to read it again."
+                                       )
+                                )
+                            ]
+                       , UI.btn
+                            { label = "Retry the proposal"
+                            , enabled = True
+                            , onPress = Retry
+                            }
+                       ]
+                )
+            ]
 
         Proposal.Loaded loaded ->
-            [ UI.panel "Proposal" (viewProposalBody loaded.proposal) ]
+            [ proposalSection (viewProposalBody loaded.proposal) ]
+
+
+{-| The panel of the section, focusable as one group so a keyboard reader can
+reach the whole proposal, with a label that names it.
+-}
+proposalSection : List (Html Msg) -> Html Msg
+proposalSection children =
+    div
+        [ A.class "mnemo-proposal-section"
+        , A.tabindex 0
+        , A.attribute "role" "group"
+        , A.attribute "aria-label" "Proposal of the selected run"
+        ]
+        [ UI.panel "Proposal" children ]
 
 
 viewProposalBody : Decode.Proposal -> List (Html Msg)
@@ -364,12 +415,28 @@ viewProposalBody proposal =
     , UI.field "New capabilities" (viewCaps proposal.newCapabilities)
     , UI.field "Modified capabilities" (viewCaps proposal.modifiedCapabilities)
     , UI.field "Tasks"
-        (text (String.fromInt proposal.tasksDone
+        (text
+            (String.fromInt proposal.tasksDone
                 ++ " done, "
                 ++ String.fromInt proposal.tasksOpen
-                ++ " open"))
+                ++ " open"
+            )
+        )
     , UI.field "Source"
-        (code [ A.class "mnemo-copy" ] [ text proposal.sourcePath ])
+        (div [ A.class "mnemo-proposal-source" ]
+            [ code
+                [ A.class "mnemo-copy"
+                , A.tabindex 0
+                , A.attribute "aria-label" "Proposal source path"
+                ]
+                [ text proposal.sourcePath ]
+            , UI.copyButton
+                { value = proposal.sourcePath
+                , label = "Copy the proposal source path"
+                , onPress = CopyDetail proposal.sourcePath
+                }
+            ]
+        )
     ]
 
 

@@ -1,6 +1,7 @@
 module Mnemo.Proposal exposing
     ( State(..)
     , active
+    , isAcceptProposalGate
     , last
     , message
     , proposal
@@ -11,10 +12,11 @@ module Mnemo.Proposal exposing
 {-| The state of the proposal section and how the run view shows it. A `404`
 shows no section at all, another error shows the console's message in its place,
 a loaded proposal shows as the console gave it, and the last one stays to be
-retried. The section reads the proposal and writes nothing.
+retried. The gate that asks a person to accept a proposal shows the same
+section. The section reads the proposal and writes nothing.
 -}
 
-import Mnemo.Decode exposing (Proposal)
+import Mnemo.Decode as Decode exposing (Proposal)
 import Time
 
 
@@ -100,3 +102,12 @@ a read. The page's only write, the space selection, is not the section's.
 requests : List String
 requests =
     [ "GET /api/runs/<run>/proposal" ]
+
+
+{-| Whether a question or gate of the thread is the one that asks a person to
+accept the proposal: the `accept-proposal` step of the change's workflow. The
+section is shown at that gate, and at no other.
+-}
+isAcceptProposalGate : Decode.Decision -> Bool
+isAcceptProposalGate decision =
+    decision.step == "accept-proposal"

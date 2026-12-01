@@ -901,8 +901,21 @@ update msg model =
             , Cmd.none
             )
 
-        GotProposal _ (Err Api.Unauthorized) ->
-            ( { model | sessionExpired = True }
+        GotProposal readAt (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , runProposal =
+                    case Proposal.last model.runProposal of
+                        Nothing ->
+                            Proposal.NotFound
+
+                        Just last ->
+                            Proposal.Error
+                                { message = describeError "/api/runs/<run>/proposal" Api.Unauthorized
+                                , readAt = readAt
+                                , last = Just last
+                                }
+              }
             , Cmd.none
             )
 
