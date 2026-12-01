@@ -43,9 +43,9 @@ module Mnemo.Deliveries exposing
 {-| The Deliveries view's state: the deliveries of the selected space, the
 board of one, and the approval of an approval the board reached. The page
 repeats what the console says: a failed read keeps the last answer marked
-stale, a console that does not serve `/api/deliveries` hides the view, no board
-is shown before its read answered, and no approval is shown as given before the
-console said so.
+stale, a console that does not serve `/api/deliveries` says "not served", no
+board is shown before its read answered, and no approval is shown as given
+before the console said so.
 
 The pure functions of the list (the rule that a delivery waits for a person,
 the row order and the filter counts) live here so the view and the tests read
