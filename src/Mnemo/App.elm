@@ -15,11 +15,12 @@ The session holds the selected space; the only write is its selection.
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A
 import Json.Decode as D
+import Mnemo.Deliveries as Deliveries
 import Mnemo.GraphView exposing (viewDetail)
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (viewNotice)
-import Mnemo.RunList exposing (viewRuns)
+import Mnemo.RunList exposing (viewDeliveryDetail, viewRuns)
 import Mnemo.State as State exposing (Msg(..), Notice)
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens
@@ -69,7 +70,11 @@ view model =
         , div [ A.class "mnemo-main" ]
             [ viewSpaces model
             , viewRuns model
-            , viewDetail model
+            , if model.listView == "deliveries" then
+                viewDeliveryDetail model
+
+              else
+                viewDetail model
             ]
         ]
 
@@ -102,6 +107,15 @@ viewHeader model =
                     Just line ->
                         [ span [ A.class "muted", A.id "heartbeats-summary" ]
                             [ text (" · " ++ line ++ " orchestrators") ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
+            ++ (case Deliveries.waitingCount model.deliveries of
+                    Just count ->
+                        [ span [ A.class "muted", A.id "deliveries-waiting" ]
+                            [ text (" · " ++ String.fromInt count ++ " waiting for a person") ]
                         ]
 
                     Nothing ->

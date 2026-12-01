@@ -572,7 +572,7 @@ suite =
                             Expect.fail "a renamed recorded field still decoded"
             ]
         , describe "deliveries"
-            [ test "the list: two deliveries and the approval each declares" <|
+            [ test "the list: the four deliveries and the approval each declares" <|
                 \_ ->
                     case decode Decode.deliveriesDecoder Fixtures.deliveriesJson of
                         Err err ->
@@ -580,40 +580,46 @@ suite =
 
                         Ok answer ->
                             case answer.deliveries of
-                                [ first, second ] ->
+                                [ first, second, third, fourth ] ->
                                     Expect.all
-                                        [ \_ -> Expect.equal "SOL-1" first.workflow
-                                        , \_ -> Expect.equal (Just "wt") first.current
-                                        , \_ -> Expect.equal ( 1, 4 ) ( first.done, first.total )
-                                        , \_ -> Expect.equal [ "#12 OPEN" ] first.prs
-                                        , \_ -> Expect.equal (Just { by = "ana", at = "2026-12-01T10:07:23Z" }) (List.head first.approvals |> Maybe.andThen .given)
+                                        [ \_ -> Expect.equal "SOL-2062" first.workflow
+                                        , \_ -> Expect.equal (Just "s10") first.current
+                                        , \_ -> Expect.equal (Just "human") first.model
+                                        , \_ -> Expect.equal ( 10, 14 ) ( first.done, first.total )
+                                        , \_ -> Expect.equal [ "org/repo#98 OPEN" ] first.prs
+                                        , \_ -> Expect.equal (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" }) (List.head first.approvals |> Maybe.andThen .given)
+                                        , \_ -> Expect.equal "SOL-2" second.workflow
                                         , \_ -> Expect.equal Nothing (List.head second.approvals |> Maybe.andThen .given)
                                         , \_ -> Expect.equal ["the pull request #14 has a failed check"] second.blockers
+                                        , \_ -> Expect.equal Nothing third.linear
+                                        , \_ -> Expect.equal Nothing fourth.current
                                         ]
                                         ()
 
                                 _ ->
-                                    Expect.fail "the fixture does not hold two deliveries"
-            , test "the board: lc current, wt done, w3 given by Jeremie at 10:07" <|
+                                    Expect.fail "the fixture does not hold four deliveries"
+            , test "the board: s10 current and human, w3 given by Jeremie at 10:07" <|
                 \_ ->
                     case decode Decode.boardDecoder Fixtures.deliveryJson of
                         Err err ->
                             Expect.fail err
 
                         Ok board ->
+                            let
+                                currentStep =
+                                    List.filter .current board.steps |> List.head
+                            in
                             Expect.all
-                                [ \_ -> Expect.equal (Just "lc") board.current
-                                , \_ -> Expect.equal [ "wt", "lc", "w3" ] (List.map .id board.steps)
-                                , \_ ->
-                                    Expect.equal [ "done", "running", "passed" ]
-                                        (List.map .state board.steps)
-                                , \_ -> Expect.equal [ False, True, False ] (List.map .current board.steps)
+                                [ \_ -> Expect.equal (Just "s10") board.current
+                                , \_ -> Expect.equal 14 (List.length board.steps)
+                                , \_ -> Expect.equal (Just "s10") (Maybe.map .id currentStep)
+                                , \_ -> Expect.equal (Just "waiting") (Maybe.map .state currentStep)
                                 , \_ ->
                                     Expect.equal
                                         (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" })
                                         (board.approvals |> List.head |> Maybe.andThen .given)
                                 , \_ -> Expect.equal (Just True) (board.approvals |> List.head |> Maybe.map .reached)
-                                , \_ -> Expect.equal (Just "wt") (board.approvals |> List.head |> Maybe.map .gates)
+                                , \_ -> Expect.equal (Just "s10") (board.approvals |> List.head |> Maybe.map .gates)
                                 , \_ -> Expect.equal 1 (List.length board.events)
                                 ]
                                 ()
@@ -624,9 +630,14 @@ suite =
                             Expect.fail err
 
                         Ok board ->
-                            Expect.equal
-                                (Just { by = "ana", at = "2026-12-01T10:12:00Z" })
-                                (board.approvals |> List.head |> Maybe.andThen .given)
+                            Expect.all
+                                [ \_ -> Expect.equal (Just "wt") board.current
+                                , \_ ->
+                                    Expect.equal
+                                        (Just { by = "ana", at = "2026-12-01T10:12:00Z" })
+                                        (board.approvals |> List.head |> Maybe.andThen .given)
+                                ]
+                                ()
             , test "a 409 names who gave it first and when" <|
                 \_ ->
                     let

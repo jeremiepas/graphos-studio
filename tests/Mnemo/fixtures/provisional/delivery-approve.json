@@ -1,27 +1,48 @@
 {
-  "workflow": "SOL-2060",
-  "current": "lc",
+  "workflow": "SOL-2",
+  "current": "wt",
   "blockers": [],
   "steps": [
     {
-      "id": "wt",
-      "title": "Worktree",
+      "id": "s0",
+      "title": "Fetch the Linear issue",
       "state": "done",
       "gate": false,
       "current": false
     },
     {
-      "id": "lc",
-      "title": "Lint and CI",
+      "id": "s1",
+      "title": "Dossier index",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s2",
+      "title": "plan.md",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "wt",
+      "title": "Worktree",
       "state": "running",
       "gate": false,
       "current": true
     },
     {
-      "id": "w3",
-      "title": "W.3. Approbation",
-      "state": "passed",
-      "gate": true,
+      "id": "lc",
+      "title": "Linear comment and In Progress",
+      "state": "todo",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s6",
+      "title": "Code and tests",
+      "state": "todo",
+      "gate": false,
       "current": false
     }
   ],
@@ -30,7 +51,10 @@
       "id": "w3",
       "label": "W.3. Approbation",
       "gates": "wt",
-      "given": { "by": "ana", "at": "2026-12-01T10:12:00Z" },
+      "given": {
+        "by": "ana",
+        "at": "2026-12-01T10:12:00Z"
+      },
       "reached": true
     }
   ],
@@ -41,13 +65,6 @@
       "summary": "w3",
       "by": "ana",
       "at": "2026-12-01T10:12:00Z"
-    },
-    {
-      "step": "wt",
-      "kind": "approve",
-      "summary": "w3",
-      "by": "Jeremie",
-      "at": "2026-12-01T10:07:23Z"
     }
   ],
   "digest": "c05be1f7"

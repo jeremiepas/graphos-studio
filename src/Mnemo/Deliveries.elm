@@ -1,6 +1,7 @@
 module Mnemo.Deliveries exposing
     ( BoardState(..)
     , Control(..)
+    , Counts
     , ListState(..)
     , Model
     , RowText
@@ -10,28 +11,45 @@ module Mnemo.Deliveries exposing
     , begin
     , board
     , boardFail
-    , by
+    , boardGone
     , canApprove
     , controlFor
+    , counts
     , data
+    , deliveryFor
     , empty
     , fail
+    , filtered
     , finish
+    , isClosed
+    , isDone
+    , isMoving
     , isSending
+    , linearText
     , list
+    , modelFor
     , notServed
+    , ordered
+    , rowApprovalText
     , rowText
     , selected
-    , setBy
     , startBoard
+    , stepText
+    , waitsForPerson
+    , waitingCount
+    , who
     )
 
 {-| The Deliveries view's state: the deliveries of the selected space, the
 board of one, and the approval of an approval the board reached. The page
 repeats what the console says: a failed read keeps the last answer marked
-stale, a console that does not serve `/api/deliveries` hides the view, no board
-is shown before its read answered, and no approval is shown as given before the
-console said so.
+stale, a console that does not serve `/api/deliveries` says "not served", no
+board is shown before its read answered, and no approval is shown as given
+before the console said so.
+
+The pure functions of the list (the rule that a delivery waits for a person,
+the row order and the filter counts) live here so the view and the tests read
+the same rule.
 -}
 
 import Dict
@@ -51,32 +69,45 @@ type ListState
     | Stale { data : Maybe Deliveries, readAt : Time.Posix, notice : String }
 
 
-{-| The board of the selected delivery: none, being read, read, or stale with
-its last answer kept.
+{-| The board of the selected delivery: none, being read, read, stale with its
+last answer kept, or gone because the console answered `404`.
 -}
 type BoardState
     = NoBoard
     | BoardLoading
     | BoardLoaded Board
     | BoardStale { data : Maybe Board, notice : String }
+    | BoardGone String
 
 
 type alias Model =
     { list : ListState
     , board : BoardState
     , selected : Maybe String
-    , by : String
     , controls : Dict.Dict String Control
     , notice : Maybe String
     }
 
 
-{-| One approval control: waiting for a click, or being posted. It is never
-shown as done before the console answered.
+{-| One approval control: waiting for a click, being posted, or closed because
+the console answered `409` that someone else gave it first. It is never shown as
+done before the console answered `200`.
 -}
 type Control
     = Waiting
     | Sending
+    | GivenElsewhere
+
+
+{-| What the filter offers and how many rows each choice would show. `moving`
+is every delivery that is neither waiting for a person nor done.
+-}
+type alias Counts =
+    { all : Int
+    , waiting : Int
+    , moving : Int
+    , done : Int
+    }
 
 
 empty : Model
@@ -84,7 +115,6 @@ empty =
     { list = Loading
     , board = NoBoard
     , selected = Nothing
-    , by = ""
     , controls = Dict.empty
     , notice = Nothing
     }
@@ -105,16 +135,6 @@ selected model =
     model.selected
 
 
-by : Model -> String
-by model =
-    model.by
-
-
-setBy : String -> Model -> Model
-setBy value model =
-    { model | by = value }
-
-
 {-| The last list the page holds, whether fresh or kept stale. -}
 data : ListState -> Maybe Deliveries
 data state =
@@ -130,6 +150,24 @@ data state =
 
         NotServed ->
             Nothing
+
+
+{-| One delivery of the last list, by its issue. The board does not carry the
+step's `model`; the page reads it from the row it selected.
+-}
+deliveryFor : String -> Model -> Maybe Delivery
+deliveryFor issue model =
+    data model.list
+        |> Maybe.andThen
+            (\answer ->
+                List.filter (\delivery -> delivery.workflow == issue) answer.deliveries
+                    |> List.head
+            )
+
+
+modelFor : String -> Model -> Maybe String
+modelFor issue model =
+    Maybe.andThen .model (deliveryFor issue model)
 
 
 {-| A successful answer replaces the previous one, unless its `digest` is the
@@ -236,6 +274,123 @@ boardFail notice model =
     }
 
 
+{-| The console answered `404` for the selected delivery: the space no longer
+holds it, so the selection is cleared and the detail column keeps the message.
+-}
+boardGone : String -> Model -> Model
+boardGone notice model =
+    { model | board = BoardGone notice, selected = Nothing, controls = Dict.empty, notice = Nothing }
+
+
+{-| A delivery waits for a person when its current step is a human step, or when
+one of its approvals is pending and gates the current step. Both facts come
+from the list answer; the order of the steps is not needed.
+-}
+waitsForPerson : Delivery -> Bool
+waitsForPerson delivery =
+    delivery.model == Just "human"
+        || List.any
+            (\approval ->
+                approval.given == Nothing && Just approval.gates == delivery.current
+            )
+            delivery.approvals
+
+
+isDone : Delivery -> Bool
+isDone delivery =
+    delivery.current == Nothing
+
+
+isMoving : Delivery -> Bool
+isMoving delivery =
+    not (isDone delivery) && not (waitsForPerson delivery)
+
+
+{-| The rows in the order the page shows them: waiting for a person first, then
+the other deliveries not done, then the done ones, each by issue.
+-}
+ordered : List Delivery -> List Delivery
+ordered deliveries =
+    List.sortBy orderKey deliveries
+
+
+orderKey : Delivery -> ( Int, String )
+orderKey delivery =
+    ( if waitsForPerson delivery then
+        0
+
+      else if isDone delivery then
+        2
+
+      else
+        1
+    , delivery.workflow
+    )
+
+
+{-| The rows a filter would show. It hides rows only: the list and the poll are
+unchanged.
+-}
+filtered : String -> List Delivery -> List Delivery
+filtered key deliveries =
+    case key of
+        "waiting" ->
+            List.filter waitsForPerson deliveries
+
+        "moving" ->
+            List.filter isMoving deliveries
+
+        "done" ->
+            List.filter isDone deliveries
+
+        _ ->
+            deliveries
+
+
+counts : List Delivery -> Counts
+counts deliveries =
+    { all = List.length deliveries
+    , waiting = List.length (List.filter waitsForPerson deliveries)
+    , moving = List.length (List.filter isMoving deliveries)
+    , done = List.length (List.filter isDone deliveries)
+    }
+
+
+{-| How many deliveries wait for a person, once the list has been read. A list
+that is still loading, or one the console does not serve, has no count.
+-}
+waitingCount : Model -> Maybe Int
+waitingCount model =
+    Maybe.map (\answer -> (counts answer.deliveries).waiting) (data model.list)
+
+
+linearText : Delivery -> String
+linearText delivery =
+    case delivery.linear of
+        Just state ->
+            state
+
+        Nothing ->
+            "not synced"
+
+
+stepText : Delivery -> String
+stepText delivery =
+    Maybe.withDefault "done" delivery.current
+
+
+{-| Who does the current step: a person for a human step, otherwise the model
+the list names.
+-}
+who : Delivery -> String
+who delivery =
+    if delivery.model == Just "human" then
+        "a person"
+
+    else
+        Maybe.withDefault "an agent" delivery.model
+
+
 {-| How one declared approval stands, in words: given by whom and when, or
 waiting. The page never shows an approval as given before the console says so.
 -}
@@ -247,6 +402,17 @@ approvalText approval =
 
         Nothing ->
             approval.id ++ " waiting"
+
+
+{-| The same on a list row, where the time is left to the board. -}
+rowApprovalText : DeclaredApproval -> String
+rowApprovalText approval =
+    case approval.given of
+        Just given ->
+            approval.id ++ " given by " ++ given.by
+
+        Nothing ->
+            approval.id ++ " pending"
 
 
 {-| One delivery's row facts, from the status line: its Linear state, its
@@ -263,14 +429,8 @@ type alias RowText =
 
 rowText : Delivery -> RowText
 rowText delivery =
-    { linear =
-        case delivery.linear of
-            Just state ->
-                state
-
-            Nothing ->
-                "not synced"
-    , step = Maybe.withDefault "done" delivery.current
+    { linear = linearText delivery
+    , step = stepText delivery
     , counts = String.fromInt delivery.done ++ " of " ++ String.fromInt delivery.total
     , prs =
         if List.isEmpty delivery.prs then
@@ -278,12 +438,7 @@ rowText delivery =
 
         else
             String.join ", " delivery.prs
-    , blockers =
-        if List.isEmpty delivery.blockers then
-            "none"
-
-        else
-            String.join "; " delivery.blockers
+    , blockers = String.fromInt (List.length delivery.blockers)
     }
 
 
@@ -311,22 +466,31 @@ isSending issue approval model =
     controlFor issue approval model == Sending
 
 
+{-| A `409` closed the control: the console named who gave the approval first,
+so the page offers no second post. The board keeps the approval pending until a
+read returns it given.
+-}
+isClosed : String -> String -> Model -> Bool
+isClosed issue approval model =
+    controlFor issue approval model == GivenElsewhere
+
+
 {-| One click sends one write: an approval already being posted is not posted
 again.
 -}
 begin : String -> String -> Model -> Model
 begin issue approval model =
-    if isSending issue approval model then
-        model
+    if controlFor issue approval model == Waiting then
+        { model | controls = Dict.insert (controlKey issue approval) Sending model.controls }
 
     else
-        { model | controls = Dict.insert (controlKey issue approval) Sending model.controls }
+        model
 
 
 {-| Record what the console answered. A `200` replaces the board with the one
-the console recorded; a `409` marks the approval given by the person the
-console named and offers no second one; a `404` keeps the board and names the
-declared approvals. An approval is never shown as given before this answer.
+the console recorded; a `409` keeps the board, closes the control and shows who
+the console named; a `404` keeps the board and names the declared approvals. An
+approval is never shown as given before this answer.
 -}
 finish : String -> String -> Result Api.Error Api.ApprovalOutcome -> Model -> Model
 finish issue approval result model =
@@ -344,61 +508,23 @@ finish issue approval result model =
 
         Ok (Api.RefusedApproval refusal) ->
             let
-                marked =
+                answered =
                     if refusal.status == 409 then
-                        markGiven issue approval
-                            (Maybe.withDefault { by = "someone else", at = "" } refusal.given)
-                            cleared
+                        { cleared
+                            | controls =
+                                Dict.insert (controlKey issue approval) GivenElsewhere cleared.controls
+                        }
 
                     else
                         cleared
             in
-            { marked | notice = Just (refusalNotice approval refusal) }
+            { answered | notice = Just (refusalNotice approval refusal) }
 
         Err Api.Unauthorized ->
             { cleared | notice = Just "The session expired." }
 
         Err err ->
             { cleared | notice = Just (approvalFailure issue approval err) }
-
-
-{-| Mark one approval given by the person and time the console named. The rest
-of the board stays as it was.
--}
-markGiven : String -> String -> { by : String, at : String } -> Model -> Model
-markGiven issue approval given model =
-    { model
-        | board =
-            case model.board of
-                BoardLoaded value ->
-                    BoardLoaded (replaceApproval issue approval given value)
-
-                BoardStale stale ->
-                    BoardStale { stale | data = Maybe.map (replaceApproval issue approval given) stale.data }
-
-                _ ->
-                    model.board
-    }
-
-
-replaceApproval : String -> String -> { by : String, at : String } -> Board -> Board
-replaceApproval issue approval given value =
-    if value.workflow == issue then
-        { value
-            | approvals =
-                List.map
-                    (\declared ->
-                        if declared.id == approval then
-                            { declared | given = Just given, reached = True }
-
-                        else
-                            declared
-                    )
-                    value.approvals
-        }
-
-    else
-        value
 
 
 refusalNotice : String -> ApprovalRefusal -> String
