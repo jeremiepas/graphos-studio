@@ -3,15 +3,21 @@ port module Mnemo.Api exposing
     , RunList
     , copyString
     , StartOutcome(..)
+    , ApprovalOutcome(..)
     , WriteResult
     , answerBody
     , answerQuestion
     , answerRoute
     , approveBody
+    , approveDelivery
     , approveGate
     , approveRoute
+    , deliveryApproval
+    , deliveryApprovalRoute
     , OrchestratorWrite
     , beatOrchestrator
+    , getDeliveries
+    , getDelivery
     , getGraph
     , getOrchestrators
     , orchestratorWrite
@@ -78,6 +84,7 @@ writes =
     , "POST /api/orchestrators/<name>/start"
     , "POST /api/orchestrators/<name>/stop"
     , "POST /api/orchestrators/<name>/beat"
+    , "POST /api/deliveries/<issue>/approvals/<approval>"
     ]
 
 
@@ -201,6 +208,43 @@ getOrchestrators toMsg =
         { url = "/api/orchestrators"
         , expect = expectJson Decode.orchestratorsDecoder toMsg
         }
+
+
+{-| The deliveries of the selected space (`GET /api/deliveries`), the line
+`mnemo delivery status --json` prints for each, with the approvals the
+catalogue declares. A console that does not serve it answers `404`, which the
+page shows as "not served".
+-}
+getDeliveries : (Result Error Decode.Deliveries -> msg) -> Cmd msg
+getDeliveries toMsg =
+    Http.get
+        { url = "/api/deliveries"
+        , expect = expectJson Decode.deliveriesDecoder toMsg
+        }
+
+
+{-| The board of one delivery (`GET /api/deliveries/<issue>`): its steps and
+gates in order, its blockers, its approvals and its last events. An unknown
+delivery answers `404`.
+-}
+getDelivery : String -> (Result Error Decode.Board -> msg) -> Cmd msg
+getDelivery issue toMsg =
+    Http.get
+        { url = deliveryRoute issue
+        , expect = expectJson Decode.boardDecoder toMsg
+        }
+
+
+deliveryRoute : String -> String
+deliveryRoute issue =
+    "/api/deliveries/" ++ Url.percentEncode issue
+
+
+{-| The console's own approval route: `POST
+/api/deliveries/<issue>/approvals/<approval>`. -}
+deliveryApprovalRoute : String -> String -> String
+deliveryApprovalRoute issue approval =
+    deliveryRoute issue ++ "/approvals/" ++ Url.percentEncode approval
 
 
 getRun : String -> (Result Error RunDetail -> msg) -> Cmd msg
@@ -522,6 +566,92 @@ approveGate config toMsg =
         , url = approveRoute config.stepRun
         , body = Http.stringBody "application/x-www-form-urlencoded" (approveBody { by = config.by })
         , expect = expectWrite toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+{-| What the console answered to the approval of a delivery: the board on
+`200`, or its refusal with who gave it first or the declared approvals.
+-}
+type ApprovalOutcome
+    = Approved Decode.Board
+    | RefusedApproval Decode.ApprovalRefusal
+
+
+{-| The approval request of a delivery, as values a test can read: the route,
+the header the console checks the session with, and the JSON body `{"by"}`.
+-}
+type alias DeliveryApproval =
+    { method : String
+    , url : String
+    , headers : List ( String, String )
+    , body : E.Value
+    }
+
+
+deliveryApproval : String -> String -> { csrf : String, by : String } -> DeliveryApproval
+deliveryApproval issue approval config =
+    { method = "POST"
+    , url = deliveryApprovalRoute issue approval
+    , headers =
+        [ ( "X-CSRF-Token", config.csrf )
+        , ( "Accept", "application/json" )
+        ]
+    , body = E.object [ ( "by", E.string config.by ) ]
+    }
+
+
+expectApproval : (Result Error ApprovalOutcome -> msg) -> Http.Expect msg
+expectApproval toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        Ok (RefusedApproval (Decode.approvalRefusalFrom metadata.statusCode body))
+
+                Http.GoodStatus_ _ body ->
+                    case D.decodeString Decode.boardDecoder body of
+                        Ok board ->
+                            Ok (Approved board)
+
+                        Err err ->
+                            Err (BadBody (D.errorToString err))
+
+
+{-| The approval of a declared approval: `POST
+/api/deliveries/<issue>/approvals/<approval>` with the session's
+`X-CSRF-Token`, the JSON body `{"by"}` and no credential. Nothing is shown as
+approved before the console answered.
+-}
+approveDelivery :
+    { csrf : String, issue : String, approval : String, by : String }
+    -> (Result Error ApprovalOutcome -> msg)
+    -> Cmd msg
+approveDelivery config toMsg =
+    let
+        request =
+            deliveryApproval config.issue config.approval { csrf = config.csrf, by = config.by }
+    in
+    Http.request
+        { method = request.method
+        , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+        , url = request.url
+        , body = Http.jsonBody request.body
+        , expect = expectApproval toMsg
         , timeout = Nothing
         , tracker = Nothing
         }

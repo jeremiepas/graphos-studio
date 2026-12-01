@@ -477,6 +477,7 @@ suite =
                         , "POST /api/orchestrators/<name>/start"
                         , "POST /api/orchestrators/<name>/stop"
                         , "POST /api/orchestrators/<name>/beat"
+                        , "POST /api/deliveries/<issue>/approvals/<approval>"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|
