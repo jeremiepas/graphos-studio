@@ -459,6 +459,25 @@ stylesheet theme =
         , rule ".mnemo-held-row" "cursor:pointer"
         , rule ".mnemo-held-row:hover" ("background:" ++ t.surfaceAlt)
         , rule ".mnemo-held-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:-1px")
+        , rule ".mnemo-deliveries" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-deliveries-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-delivery-row"
+            ("display:block;width:100%;text-align:left;cursor:pointer;background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
+        , rule ".mnemo-delivery-row:hover" ("border-color:" ++ t.accent)
+        , rule ".mnemo-delivery-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-delivery-row-selected" ("background:" ++ t.surfaceAlt ++ ";border-color:" ++ t.accent ++ ";border-left:3px solid " ++ t.accent)
+        , rule ".mnemo-delivery-approvals" ("margin-top:" ++ px t.s1)
+        , rule ".mnemo-delivery-approval" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-delivery-board"
+            ("margin-top:" ++ px t.s3 ++ ";padding:" ++ px t.s3 ++ ";background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
+        , rule ".mnemo-delivery-steps" ("margin:" ++ px t.s2 ++ " 0")
+        , rule ".mnemo-delivery-step"
+            ("display:flex;flex-wrap:wrap;align-items:center;gap:" ++ px t.s1 ++ ";border-left:2px solid " ++ t.border ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";margin-bottom:" ++ px t.s1 ++ ";font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
+        , rule ".mnemo-delivery-step-current" ("border-left-color:" ++ t.accent ++ ";font-weight:600")
+        , rule ".mnemo-delivery-step-id" "font-weight:600"
+        , rule ".mnemo-delivery-step-title" ("color:" ++ t.textMuted)
+        , rule ".mnemo-delivery-events" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-delivery-event" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator-state" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;color:" ++ t.text ++ ";margin-bottom:" ++ px t.s1)
         , rule ".mnemo-orchestrator-heartbeat" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text)
         , rule ".mnemo-orchestrator-run"

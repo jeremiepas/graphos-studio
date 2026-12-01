@@ -22,6 +22,7 @@ import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
+import Mnemo.Deliveries as Deliveries
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
@@ -69,6 +70,7 @@ type alias Model =
     , proposal : NewProposal.State
     , thread : Thread.State
     , heartbeats : Heartbeats.Model
+    , deliveries : Deliveries.Model
     , by : String
     , pendingHeldRun : Maybe String
     }
@@ -104,6 +106,7 @@ initialModel =
     , proposal = NewProposal.initial
     , thread = Thread.initial
     , heartbeats = Heartbeats.empty
+    , deliveries = Deliveries.empty
     , by = ""
     , pendingHeldRun = Nothing
     , selectionNotice = Nothing
@@ -139,6 +142,11 @@ type Msg
     | FetchOrchestrator Time.Posix
     | GotOrchestrators Time.Posix (Result Api.Error Decode.Orchestrators)
     | FetchOrchestrators Time.Posix
+    | FetchDeliveries Time.Posix
+    | GotDeliveries Time.Posix (Result Api.Error Decode.Deliveries)
+    | SelectDelivery String
+    | GotDelivery String (Result Api.Error Decode.Board)
+    | SetDeliveryBy String
     | Poll Time.Posix
     | SelectRun String
     | SelectHeldRun String String
@@ -252,6 +260,7 @@ update msg model =
                 , Api.getInbox GotInbox
                 , Task.perform FetchOrchestrator Time.now
                 , Task.perform FetchOrchestrators Time.now
+                , Task.perform FetchDeliveries Time.now
                 ]
             )
 
@@ -298,6 +307,7 @@ update msg model =
                         , orchestrator = Orchestrator.Loading
                         , proposal = NewProposal.initial
                         , thread = Thread.initial
+                        , deliveries = Deliveries.empty
                         , pendingHeldRun = Nothing
                     }
 
@@ -318,6 +328,7 @@ update msg model =
                  , Api.getInbox GotInbox
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
+                 , Task.perform FetchDeliveries Time.now
                  ]
                     ++ runCommands
                 )
@@ -889,6 +900,82 @@ update msg model =
             , Cmd.none
             )
 
+        FetchDeliveries posix ->
+            ( { model | now = posix }
+            , Api.getDeliveries (GotDeliveries posix)
+            )
+
+        GotDeliveries readAt (Ok answer) ->
+            ( { model
+                | now = readAt
+                , deliveries = Deliveries.accept readAt answer model.deliveries
+              }
+            , Cmd.none
+            )
+
+        GotDeliveries _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }
+            , Cmd.none
+            )
+
+        GotDeliveries _ (Err Api.NotFound) ->
+            ( { model | deliveries = Deliveries.notServed model.deliveries }
+            , Cmd.none
+            )
+
+        GotDeliveries readAt (Err err) ->
+            let
+                message =
+                    describeError "/api/deliveries" err
+                        ++ (if Deliveries.data (Deliveries.list model.deliveries) == Nothing then
+                                " No delivery could be loaded."
+
+                            else
+                                " The last deliveries stay."
+                           )
+            in
+            ( { model | deliveries = Deliveries.fail readAt message model.deliveries }
+            , Cmd.none
+            )
+
+        SelectDelivery issue ->
+            if Deliveries.selected model.deliveries == Just issue then
+                ( model, Cmd.none )
+
+            else
+                ( { model | deliveries = Deliveries.startBoard issue model.deliveries }
+                , Api.getDelivery issue (GotDelivery issue)
+                )
+
+        GotDelivery issue (Ok board) ->
+            ( { model | deliveries = Deliveries.acceptBoard board model.deliveries }
+            , Cmd.none
+            )
+
+        GotDelivery issue (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , deliveries =
+                    Deliveries.boardFail "401 from /api/deliveries/<issue>: the session expired." model.deliveries
+              }
+            , Cmd.none
+            )
+
+        GotDelivery issue (Err err) ->
+            ( { model
+                | deliveries =
+                    Deliveries.boardFail
+                        (describeError ("/api/deliveries/" ++ issue) err)
+                        model.deliveries
+              }
+            , Cmd.none
+            )
+
+        SetDeliveryBy value ->
+            ( { model | deliveries = Deliveries.setBy value model.deliveries }
+            , Cmd.none
+            )
+
         Poll posix ->
             case model.session of
                 Nothing ->
@@ -902,6 +989,7 @@ update msg model =
                             :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: Api.getOrchestrators (GotOrchestrators posix)
+                            :: Api.getDeliveries (GotDeliveries posix)
                             :: (case model.selectedRun of
                                     Just key ->
                                         [ Api.getRun key GotRun ]
@@ -1034,7 +1122,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now, Task.perform FetchDeliveries Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -1078,9 +1166,21 @@ update msg model =
 
                         Nothing ->
                             []
+
+                deliveryCommand =
+                    case Deliveries.selected model.deliveries of
+                        Just issue ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getDelivery issue (GotDelivery issue) ]
+
+                        Nothing ->
+                            []
             in
             ( clearNotices model
-            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand)
+            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ deliveryCommand)
             )
 
         CopyDetail detail ->

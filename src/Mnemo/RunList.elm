@@ -11,6 +11,7 @@ import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.Decode as Decode exposing (Orchestrator, Run)
+import Mnemo.Deliveries as Deliveries
 import Mnemo.Format as Format
 import Mnemo.Grouping as Grouping
 import Mnemo.Heartbeats as Heartbeats
@@ -275,6 +276,7 @@ viewRuns model =
         viewNote model
             :: viewOrchestrator model
             :: viewHeartbeats model
+            :: viewDeliveries model
             :: viewNewProposal model
             :: (Maybe.map (viewNotice model) model.runsNotice
                     |> Maybe.withDefault (text "")
@@ -491,6 +493,235 @@ viewOrchestratorRun model run =
                     [ UI.btn { label = "Open run", enabled = True, onPress = SelectRun key } ]
                ]
         )
+
+
+viewDeliveries : Model -> Html Msg
+viewDeliveries model =
+    div [ A.class "mnemo-deliveries" ]
+        [ UI.panel "Deliveries" (viewDeliveriesBody model) ]
+
+
+viewDeliveriesBody : Model -> List (Html Msg)
+viewDeliveriesBody model =
+    case Deliveries.list model.deliveries of
+        Deliveries.Loading ->
+            [ UI.emptyState "Loading the deliveries…" ]
+
+        Deliveries.NotServed ->
+            [ div [ A.class "mnemo-deliveries-not-served" ]
+                [ text "This console does not serve deliveries (GET /api/deliveries)." ]
+            ]
+
+        Deliveries.Stale stale ->
+            inlineNotice "mnemo-notice" stale.notice
+                :: viewDeliveryRows model (Maybe.map .deliveries stale.data |> Maybe.withDefault [])
+                ++ viewDeliveryBoard model
+
+        Deliveries.Loaded loaded ->
+            viewDeliveryRows model loaded.data.deliveries
+                ++ viewDeliveryBoard model
+
+
+viewDeliveryRows : Model -> List Decode.Delivery -> List (Html Msg)
+viewDeliveryRows model rows =
+    if List.isEmpty rows then
+        [ UI.emptyState "This space has no delivery." ]
+
+    else
+        List.map (viewDeliveryRow model) rows
+
+
+viewDeliveryRow : Model -> Decode.Delivery -> Html Msg
+viewDeliveryRow model delivery =
+    let
+        facts =
+            Deliveries.rowText delivery
+
+        selected =
+            Deliveries.selected model.deliveries == Just delivery.workflow
+    in
+    button
+        [ A.class
+            ("mnemo-delivery-row"
+                ++ (if selected then
+                        " mnemo-delivery-row-selected"
+
+                    else
+                        ""
+                   )
+            )
+        , A.type_ "button"
+        , A.attribute "aria-current" (if selected then "true" else "false")
+        , Ev.onClick (SelectDelivery delivery.workflow)
+        ]
+        [ div [ A.class "mnemo-run-head" ]
+            [ span [ A.class "mnemo-run-title" ] [ text delivery.workflow ]
+            , UI.badge "muted" facts.linear
+            ]
+        , div [ A.class "mnemo-run-meta" ]
+            [ text ("step " ++ facts.step ++ " · " ++ facts.counts) ]
+        , div [ A.class "mnemo-run-meta" ] [ text ("Pull requests: " ++ facts.prs) ]
+        , div [ A.class "mnemo-run-meta" ] [ text ("Blockers: " ++ facts.blockers) ]
+        , div [ A.class "mnemo-delivery-approvals" ]
+            (List.map
+                (\approval ->
+                    div [ A.class "mnemo-delivery-approval" ] [ text (Deliveries.approvalText approval) ]
+                )
+                delivery.approvals
+            )
+        ]
+
+
+viewDeliveryBoard : Model -> List (Html Msg)
+viewDeliveryBoard model =
+    case Deliveries.board model.deliveries of
+        Deliveries.NoBoard ->
+            [ text "" ]
+
+        Deliveries.BoardLoading ->
+            [ UI.emptyState "Loading the board…" ]
+
+        Deliveries.BoardStale stale ->
+            inlineNotice "mnemo-notice" stale.notice
+                :: (case stale.data of
+                        Nothing ->
+                            []
+
+                        Just board ->
+                            viewDeliveryBoardContent model board
+                   )
+
+        Deliveries.BoardLoaded board ->
+            viewDeliveryBoardContent model board
+
+
+viewDeliveryBoardContent : Model -> Decode.Board -> List (Html Msg)
+viewDeliveryBoardContent model board =
+    [ div [ A.class "mnemo-delivery-board" ]
+        [ div [ A.class "mnemo-run-head" ]
+            [ span [ A.class "mnemo-run-title" ] [ text ("Board of " ++ board.workflow) ]
+            , UI.badge "muted" ("current step " ++ Maybe.withDefault "done" board.current)
+            ]
+        , div [ A.class "mnemo-run-meta" ]
+            [ text
+                ("Blockers: "
+                    ++ (if List.isEmpty board.blockers then
+                            "none"
+
+                        else
+                            String.join "; " board.blockers
+                       )
+                )
+            ]
+        , div [ A.class "mnemo-group-title" ] [ text "Steps and gates" ]
+        , div [ A.class "mnemo-delivery-steps" ]
+            (List.map viewDeliveryStep board.steps)
+        , div [ A.class "mnemo-group-title" ] [ text "Approvals" ]
+        , div [ A.class "mnemo-delivery-approvals" ]
+            (List.map (viewDeliveryApproval board.workflow) board.approvals)
+        , div [ A.class "mnemo-group-title" ] [ text "Last events" ]
+        , viewDeliveryEvents board.events
+        ]
+    ]
+
+
+viewDeliveryStep : Decode.DeliveryStep -> Html Msg
+viewDeliveryStep step =
+    div
+        [ A.class
+            ("mnemo-delivery-step"
+                ++ (if step.current then
+                        " mnemo-delivery-step-current"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+        [ span [ A.class "mnemo-delivery-step-id" ] [ text step.id ]
+        , span [ A.class "mnemo-delivery-step-title" ] [ text step.title ]
+        , UI.badge (deliveryStateTone step.state) step.state
+        , text
+            ((if step.gate then
+                " · gate"
+
+              else
+                ""
+             )
+                ++ (if step.current then
+                        " · current"
+
+                    else
+                        ""
+                   )
+            )
+        ]
+
+
+viewDeliveryApproval : String -> Decode.DeclaredApproval -> Html Msg
+viewDeliveryApproval _ approval =
+    div [ A.class "mnemo-delivery-approval" ]
+        [ text (Deliveries.approvalText approval)
+        , text (" · gates " ++ approval.gates)
+        , text
+            (if approval.reached then
+                ""
+
+             else
+                " · not reached"
+            )
+        ]
+
+
+viewDeliveryEvents : List Decode.DeliveryEvent -> Html Msg
+viewDeliveryEvents events =
+    if List.isEmpty events then
+        UI.emptyState "No event."
+
+    else
+        div [ A.class "mnemo-delivery-events" ]
+            (List.map
+                (\event ->
+                    div [ A.class "mnemo-delivery-event" ]
+                        [ text
+                            (event.at
+                                ++ " · "
+                                ++ event.kind
+                                ++ " · "
+                                ++ event.step
+                                ++ " · "
+                                ++ event.summary
+                                ++ Maybe.withDefault "" (Maybe.map (\by -> " · by " ++ by) event.by)
+                            )
+                        ]
+                )
+                events
+            )
+
+
+deliveryStateTone : String -> String
+deliveryStateTone state =
+    case state of
+        "done" ->
+            "success"
+
+        "passed" ->
+            "success"
+
+        "running" ->
+            "accent"
+
+        "waiting" ->
+            "warning"
+
+        "failed" ->
+            "danger"
+
+        "problem" ->
+            "danger"
+
+        _ ->
+            "muted"
 
 
 viewHeartbeats : Model -> Html Msg

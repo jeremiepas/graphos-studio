@@ -12,7 +12,7 @@ no test reaches a console. Each group ends with `devenv tasks run studio:ci` gre
 
 ## 2. The list and the board
 
-- [ ] 2.1 Checks first: the scenarios of *The page lists the deliveries of the space* and *The page
+- [x] 2.1 Checks first: the scenarios of *The page lists the deliveries of the space* and *The page
   shows the board of one delivery*. Then `Mnemo.Deliveries` and its state; make them pass.
 
 ## 3. Approve
