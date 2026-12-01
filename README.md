@@ -318,36 +318,55 @@ console serves the route.
 
 ### Deliveries view
 
-The Deliveries view (`mnemo-deliveries`) shows, for the selected space, one row
-per delivery of `GET /api/deliveries`: its issue (the workflow's name), its
-Linear state, its current step (or "done"), its done-of-total count, its pull
-requests, its blockers, and for each approval the catalogue declares whether it
-is given and by whom. A space with no delivery says so.
+The Mnemo page lists, for the selected space, either its runs or its deliveries
+(`mnemo-deliveries-view`). One switch above the list column chooses; the page
+opens on Runs, keeps the choice while it is open and across a space change, and
+stores it nowhere. The runs list, its filter and the run graph are unchanged.
+The header counts the deliveries that wait for a person once `/api/deliveries`
+has been read.
 
-Selecting a row reads `GET /api/deliveries/<issue>` and shows the board: the
-steps and gates in order with their state, the current one marked by the text
-"current" and not by colour alone, the blockers, the approvals with the step
-each gates and who gave it and when (or that it waits), and the last events. An
-approval given is shown once, at the step it gates, whichever step its event is
-stored under.
+The Deliveries list reads `GET /api/deliveries` when it is opened, when the
+space changes, after an approval, and on the poll while it is shown. One row per
+delivery gives its issue, its Linear state (or "not synced"), its current step
+(or "done"), who does that step ("a person" for a human step, otherwise the
+model named), its done-of-total count, its pull requests, its blocker count and
+each declared approval, given by whom or pending. A delivery waits for a person
+when its current step is human, or when a pending approval gates the current
+step. The rows are ordered waiting first, then the other deliveries not done,
+then the done ones, each by issue. A filter offers all, waiting for a person,
+moving and done with the number of rows each would show; it hides rows only and
+reads nothing again.
+
+Selecting a row reads `GET /api/deliveries/<issue>` and shows its board in the
+detail column: the steps and gates in order with their state and title, the
+current one marked by the text "current" and not by colour alone, the blockers,
+the approvals with the step each gates, whether the delivery has reached it,
+who gave it and when (or that it waits), and the last events newest first with
+step, kind, summary, author and time. The step's `model` comes from the list
+row, so a human step shows the command a person runs to record it, `mnemo
+delivery backfill <issue> --through <step> --summary "<what was delivered>"`,
+as copyable text and never a control that records it.
 
 An approval the delivery has reached and that is not given offers an Approve
-control with the person's name. It posts `POST
+control with the page's name field. It posts `POST
 /api/deliveries/<issue>/approvals/<approval>` with the session's
 `X-CSRF-Token` and the JSON body `{"by"}`, and is disabled while it is sent. The
-page shows what the console answered: the new board on `200`; who gave it first
-and when on `409`, with no second approval offered; the declared approvals on
-`404`; the session-expired message on `401`. No approval is shown as given
-before the console says so, and no control is offered for an approval already
-given or not reached.
+page shows what the console answered: the new board on `200` (and reads the
+list again); the board kept pending, the person who gave it first and when, and
+no second approval offered on `409`; the declared approvals on `404`; the
+session-expired message on `401`. No approval is shown as given before the
+console says so, and no control is offered for an approval already given or not
+reached.
 
-A console that does not serve `/api/deliveries` (`404`) hides the view and says
-why. A failed poll keeps the last rows and the last board, names the route and
-offers a retry. The view never records a step, raises or resolves a problem,
-changes a gate, resumes a run, or reads the delivery canvas. The provisional
-fixtures, written from the `console-delivery` contract before that change is
-merged in `poc-graphos`, are in `tests/Mnemo/fixtures/provisional/`; group 4 of
-the change moves them out when the console serves the routes.
+A console that does not serve `/api/deliveries` (`404`) says "not served" and
+the poll does not read the route again; a retry is still offered. A failed poll
+keeps the last rows and the last board, names the route and offers a retry. A
+`404` of a board says the space no longer holds that delivery and clears the
+selection. The view never records a step, raises or resolves a problem, changes
+a gate, resumes a run, or reads the delivery canvas. The provisional fixtures,
+written from the `console-delivery` contract before that change is merged in
+`poc-graphos`, are in `tests/Mnemo/fixtures/provisional/`; group 5 of the change
+moves them out when the console serves the routes.
 
 ### Note
 

@@ -60,6 +60,8 @@ type alias Model =
     , stepRunKey : Maybe String
     , stepRunNotice : Maybe Notice
     , runFilter : String
+    , listView : String
+    , deliveryFilter : String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
     , noticeDetailsOpen : List String
@@ -119,6 +121,8 @@ initialModel =
     , stepRunKey = Nothing
     , stepRunNotice = Nothing
     , runFilter = "all"
+    , listView = "runs"
+    , deliveryFilter = "all"
     , now = Time.millisToPosix 0
     , orchestrator = Orchestrator.Loading
     , noticeDetailsOpen = []
@@ -144,9 +148,10 @@ type Msg
     | FetchOrchestrators Time.Posix
     | FetchDeliveries Time.Posix
     | GotDeliveries Time.Posix (Result Api.Error Decode.Deliveries)
+    | SelectListView String
+    | SelectDeliveryFilter String
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
-    | SetDeliveryBy String
     | ApproveDelivery String String
     | GotDeliveryApproval String String (Result Api.Error Api.ApprovalOutcome)
     | Poll Time.Posix
@@ -257,13 +262,19 @@ update msg model =
                 , orchestrator = Orchestrator.Loading
               }
             , Cmd.batch
-                [ Api.getRuns GotRuns
-                , Api.getWorkflows GotWorkflows
-                , Api.getInbox GotInbox
-                , Task.perform FetchOrchestrator Time.now
-                , Task.perform FetchOrchestrators Time.now
-                , Task.perform FetchDeliveries Time.now
-                ]
+                ([ Api.getRuns GotRuns
+                 , Api.getWorkflows GotWorkflows
+                 , Api.getInbox GotInbox
+                 , Task.perform FetchOrchestrator Time.now
+                 , Task.perform FetchOrchestrators Time.now
+                 ]
+                    ++ (if model.listView == "deliveries" then
+                            [ Task.perform FetchDeliveries Time.now ]
+
+                        else
+                            []
+                       )
+                )
             )
 
         GotSession (Err Api.Unauthorized) ->
@@ -330,8 +341,13 @@ update msg model =
                  , Api.getInbox GotInbox
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
-                 , Task.perform FetchDeliveries Time.now
                  ]
+                    ++ (if model.listView == "deliveries" then
+                            [ Task.perform FetchDeliveries Time.now ]
+
+                        else
+                            []
+                       )
                     ++ runCommands
                 )
             )
@@ -940,6 +956,34 @@ update msg model =
             , Cmd.none
             )
 
+        SelectListView next ->
+            if next == model.listView then
+                ( model, Cmd.none )
+
+            else
+                let
+                    updated =
+                        { model | listView = next }
+                in
+                case next of
+                    "deliveries" ->
+                        case model.session of
+                            Just _ ->
+                                if model.sessionExpired then
+                                    ( updated, Cmd.none )
+
+                                else
+                                    ( updated, Task.perform FetchDeliveries Time.now )
+
+                            Nothing ->
+                                ( updated, Cmd.none )
+
+                    _ ->
+                        ( updated, Cmd.none )
+
+        SelectDeliveryFilter key ->
+            ( { model | deliveryFilter = key }, Cmd.none )
+
         SelectDelivery issue ->
             if Deliveries.selected model.deliveries == Just issue then
                 ( model, Cmd.none )
@@ -963,6 +1007,16 @@ update msg model =
             , Cmd.none
             )
 
+        GotDelivery issue (Err Api.NotFound) ->
+            ( { model
+                | deliveries =
+                    Deliveries.boardGone
+                        ("The space no longer holds " ++ issue ++ ".")
+                        model.deliveries
+              }
+            , Cmd.none
+            )
+
         GotDelivery issue (Err err) ->
             ( { model
                 | deliveries =
@@ -970,11 +1024,6 @@ update msg model =
                         (describeError ("/api/deliveries/" ++ issue) err)
                         model.deliveries
               }
-            , Cmd.none
-            )
-
-        SetDeliveryBy value ->
-            ( { model | deliveries = Deliveries.setBy value model.deliveries }
             , Cmd.none
             )
 
@@ -986,7 +1035,8 @@ update msg model =
                 Just session ->
                     if
                         Deliveries.isSending issue approval model.deliveries
-                            || String.isEmpty (Deliveries.by model.deliveries)
+                            || Deliveries.isClosed issue approval model.deliveries
+                            || String.isEmpty model.proposal.by
                     then
                         ( model, Cmd.none )
 
@@ -996,7 +1046,7 @@ update msg model =
                             { csrf = session.csrf
                             , issue = issue
                             , approval = approval
-                            , by = Deliveries.by model.deliveries
+                            , by = model.proposal.by
                             }
                             (GotDeliveryApproval issue approval)
                         )
@@ -1007,6 +1057,9 @@ update msg model =
                     { model | deliveries = Deliveries.finish issue approval result model.deliveries }
             in
             case result of
+                Ok (Api.Approved _) ->
+                    ( updated, Task.perform FetchDeliveries Time.now )
+
                 Err Api.Unauthorized ->
                     ( { updated | sessionExpired = True }, Cmd.none )
 
@@ -1026,8 +1079,8 @@ update msg model =
                             :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: Api.getOrchestrators (GotOrchestrators posix)
-                            :: Api.getDeliveries (GotDeliveries posix)
-                            :: (case model.selectedRun of
+                            :: deliveryPollCommands posix model
+                            ++ (case model.selectedRun of
                                     Just key ->
                                         [ Api.getRun key GotRun ]
 
@@ -1159,7 +1212,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now, Task.perform FetchDeliveries Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -1205,16 +1258,19 @@ update msg model =
                             []
 
                 deliveryCommand =
-                    case Deliveries.selected model.deliveries of
-                        Just issue ->
-                            if model.session == Nothing || model.sessionExpired then
-                                []
+                    if model.listView /= "deliveries" || model.session == Nothing || model.sessionExpired then
+                        []
 
-                            else
-                                [ Api.getDelivery issue (GotDelivery issue) ]
+                    else
+                        (Task.perform FetchDeliveries Time.now
+                            :: (case Deliveries.selected model.deliveries of
+                                    Just issue ->
+                                        [ Api.getDelivery issue (GotDelivery issue) ]
 
-                        Nothing ->
-                            []
+                                    Nothing ->
+                                        []
+                               )
+                        )
             in
             ( clearNotices model
             , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ deliveryCommand)
@@ -1351,6 +1407,37 @@ update msg model =
 
             else
                 update (PanBy dx dy) model
+
+
+{-| The delivery reads of one poll: the list while Deliveries is shown, and the
+board of the selected delivery. A console that answered `404` to the list is
+not asked again by a poll; the view offers a retry instead. Nothing is read
+while Runs is shown.
+-}
+deliveryPollCommands : Time.Posix -> Model -> List (Cmd Msg)
+deliveryPollCommands posix model =
+    if model.listView /= "deliveries" then
+        []
+
+    else
+        let
+            listCommands =
+                case Deliveries.list model.deliveries of
+                    Deliveries.NotServed ->
+                        []
+
+                    _ ->
+                        [ Api.getDeliveries (GotDeliveries posix) ]
+
+            boardCommands =
+                case Deliveries.selected model.deliveries of
+                    Just issue ->
+                        [ Api.getDelivery issue (GotDelivery issue) ]
+
+                    Nothing ->
+                        []
+        in
+        listCommands ++ boardCommands
 
 
 {-| Send one Start, Stop or Beat now. The model takes the control only when it

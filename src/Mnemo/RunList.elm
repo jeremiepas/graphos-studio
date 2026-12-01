@@ -1,4 +1,4 @@
-module Mnemo.RunList exposing (viewRuns)
+module Mnemo.RunList exposing (viewDeliveryDetail, viewRuns)
 
 {-| The run list: the space's note, the orchestrator view, and the workflows
 with their runs. The graph view is its own module (`Mnemo.GraphView`); these
@@ -273,46 +273,71 @@ viewStartAnswer start =
 viewRuns : Model -> Html Msg
 viewRuns model =
     div [ A.class "mnemo-runs" ] <|
-        viewNote model
-            :: viewOrchestrator model
-            :: viewHeartbeats model
-            :: viewDeliveries model
-            :: viewNewProposal model
-            :: (Maybe.map (viewNotice model) model.runsNotice
-                    |> Maybe.withDefault (text "")
-               )
-            :: viewFilter model
-            :: (if List.isEmpty model.runs then
-                    [ if model.session == Nothing then
-                        UI.emptyState "No session."
-
-                      else if model.sessionExpired then
-                        text ""
-
-                      else if model.runsLoading then
-                        UI.emptyState "Loading runs…"
-
-                      else if model.runsNotice == Nothing then
-                        UI.emptyState "This space has no run."
-
-                      else
-                        text ""
-                    ]
+        viewListViewSwitch model
+            :: (if model.listView == "deliveries" then
+                    [ viewDeliveries model ]
 
                 else
-                    let
-                        words =
-                            runListWords model
+                    viewRunsContent model
+               )
 
-                        visible =
-                            filterRuns model.runFilter model.runs
-                    in
-                    if List.isEmpty visible then
-                        [ text "" ]
 
-                    else
-                        List.map (viewGroup model.now model.selectedRun words) (Grouping.groupRuns visible)
-                )
+{-| The one control above the list column: the runs and the deliveries of the
+selected space. The choice stays in the page while it is open and is kept when
+the space changes; it is never stored elsewhere.
+-}
+viewListViewSwitch : Model -> Html Msg
+viewListViewSwitch model =
+    div [ A.class "mnemo-list-switch" ]
+        [ UI.segmented
+            { value = model.listView
+            , options = [ ( "runs", "Runs" ), ( "deliveries", "Deliveries" ) ]
+            , onSelect = SelectListView
+            }
+        ]
+
+
+viewRunsContent : Model -> List (Html Msg)
+viewRunsContent model =
+    viewNote model
+        :: viewOrchestrator model
+        :: viewHeartbeats model
+        :: viewNewProposal model
+        :: (Maybe.map (viewNotice model) model.runsNotice
+                |> Maybe.withDefault (text "")
+           )
+        :: viewFilter model
+        :: (if List.isEmpty model.runs then
+                [ if model.session == Nothing then
+                    UI.emptyState "No session."
+
+                  else if model.sessionExpired then
+                    text ""
+
+                  else if model.runsLoading then
+                    UI.emptyState "Loading runs…"
+
+                  else if model.runsNotice == Nothing then
+                    UI.emptyState "This space has no run."
+
+                  else
+                    text ""
+                ]
+
+            else
+                let
+                    words =
+                        runListWords model
+
+                    visible =
+                        filterRuns model.runFilter model.runs
+                in
+                if List.isEmpty visible then
+                    [ text "" ]
+
+                else
+                    List.map (viewGroup model.now model.selectedRun words) (Grouping.groupRuns visible)
+           )
 
 
 {-| The status filter: all, running, waiting, failed and passed, each with the
@@ -508,27 +533,64 @@ viewDeliveriesBody model =
             [ UI.emptyState "Loading the deliveries…" ]
 
         Deliveries.NotServed ->
-            [ div [ A.class "mnemo-deliveries-not-served" ]
-                [ text "This console does not serve deliveries (GET /api/deliveries)." ]
+            [ inlineNotice "mnemo-notice"
+                "This console does not serve deliveries (GET /api/deliveries): not served."
             ]
 
         Deliveries.Stale stale ->
-            inlineNotice "mnemo-notice" stale.notice
-                :: viewDeliveryRows model (Maybe.map .deliveries stale.data |> Maybe.withDefault [])
-                ++ viewDeliveryBoard model
+            case stale.data of
+                Nothing ->
+                    [ inlineNotice "mnemo-notice" stale.notice ]
+
+                Just answer ->
+                    inlineNotice "mnemo-notice" stale.notice
+                        :: viewDeliveryRows model answer.deliveries
 
         Deliveries.Loaded loaded ->
             viewDeliveryRows model loaded.data.deliveries
-                ++ viewDeliveryBoard model
 
 
 viewDeliveryRows : Model -> List Decode.Delivery -> List (Html Msg)
-viewDeliveryRows model rows =
-    if List.isEmpty rows then
+viewDeliveryRows model deliveries =
+    if List.isEmpty deliveries then
         [ UI.emptyState "This space has no delivery." ]
 
     else
-        List.map (viewDeliveryRow model) rows
+        let
+            visible =
+                Deliveries.filtered model.deliveryFilter (Deliveries.ordered deliveries)
+        in
+        viewDeliveryFilter model (Deliveries.counts deliveries)
+            :: (if List.isEmpty visible then
+                    [ UI.emptyState "No delivery matches this filter." ]
+
+                else
+                    List.map (viewDeliveryRow model) visible
+               )
+
+
+{-| The deliveries filter: all, waiting for a person, moving and done, each with
+the number of rows it would show. It hides rows only and reads nothing again.
+-}
+viewDeliveryFilter : Model -> Deliveries.Counts -> Html Msg
+viewDeliveryFilter model counts =
+    div [ A.class "mnemo-run-filter" ]
+        [ UI.segmented
+            { value = model.deliveryFilter
+            , options =
+                [ deliveryFilterOption "all" "all" counts.all
+                , deliveryFilterOption "waiting" "waiting for a person" counts.waiting
+                , deliveryFilterOption "moving" "moving" counts.moving
+                , deliveryFilterOption "done" "done" counts.done
+                ]
+            , onSelect = SelectDeliveryFilter
+            }
+        ]
+
+
+deliveryFilterOption : String -> String -> Int -> ( String, String )
+deliveryFilterOption key label count =
+    ( key, label ++ " (" ++ String.fromInt count ++ ")" )
 
 
 viewDeliveryRow : Model -> Decode.Delivery -> Html Msg
@@ -557,52 +619,74 @@ viewDeliveryRow model delivery =
         [ div [ A.class "mnemo-run-head" ]
             [ span [ A.class "mnemo-run-title" ] [ text delivery.workflow ]
             , UI.badge "muted" facts.linear
+            , if Deliveries.waitsForPerson delivery then
+                UI.badge "warning" "waits for a person"
+
+              else
+                text ""
             ]
         , div [ A.class "mnemo-run-meta" ]
-            [ text ("step " ++ facts.step ++ " · " ++ facts.counts) ]
+            [ text
+                ("step "
+                    ++ facts.step
+                    ++ " · "
+                    ++ Deliveries.who delivery
+                    ++ " · "
+                    ++ facts.counts
+                )
+            ]
         , div [ A.class "mnemo-run-meta" ] [ text ("Pull requests: " ++ facts.prs) ]
         , div [ A.class "mnemo-run-meta" ] [ text ("Blockers: " ++ facts.blockers) ]
         , div [ A.class "mnemo-delivery-approvals" ]
             (List.map
                 (\approval ->
-                    div [ A.class "mnemo-delivery-approval" ] [ text (Deliveries.approvalText approval) ]
+                    div [ A.class "mnemo-delivery-approval" ]
+                        [ text (Deliveries.rowApprovalText approval) ]
                 )
                 delivery.approvals
             )
         ]
 
 
-viewDeliveryBoard : Model -> List (Html Msg)
-viewDeliveryBoard model =
-    case Deliveries.board model.deliveries of
-        Deliveries.NoBoard ->
-            [ text "" ]
+{-| The board of the selected delivery, in the detail column (the run graph
+takes that column while Runs is shown). The board does not carry the step's
+model, so the human-step command is read from the selected row of the list.
+-}
+viewDeliveryDetail : Model -> Html Msg
+viewDeliveryDetail model =
+    div [ A.class "mnemo-detail" ] <|
+        case Deliveries.board model.deliveries of
+            Deliveries.NoBoard ->
+                [ UI.emptyState "Select a delivery to see its board." ]
 
-        Deliveries.BoardLoading ->
-            [ UI.emptyState "Loading the board…" ]
+            Deliveries.BoardLoading ->
+                [ UI.emptyState "Loading the board…" ]
 
-        Deliveries.BoardStale stale ->
-            inlineNotice "mnemo-notice" stale.notice
-                :: (case stale.data of
-                        Nothing ->
-                            []
+            Deliveries.BoardGone notice ->
+                [ noticeText "mnemo-notice-error" notice ]
 
-                        Just board ->
-                            viewDeliveryBoardContent model board
-                   )
+            Deliveries.BoardStale stale ->
+                inlineNotice "mnemo-notice" stale.notice
+                    :: (case stale.data of
+                            Nothing ->
+                                []
 
-        Deliveries.BoardLoaded board ->
-            viewDeliveryBoardContent model board
+                            Just board ->
+                                viewDeliveryBoardContent model board
+                       )
+
+            Deliveries.BoardLoaded board ->
+                viewDeliveryBoardContent model board
 
 
 viewDeliveryBoardContent : Model -> Decode.Board -> List (Html Msg)
 viewDeliveryBoardContent model board =
     [ div [ A.class "mnemo-delivery-board" ]
-        [ div [ A.class "mnemo-run-head" ]
+        ([ div [ A.class "mnemo-run-head" ]
             [ span [ A.class "mnemo-run-title" ] [ text ("Board of " ++ board.workflow) ]
             , UI.badge "muted" ("current step " ++ Maybe.withDefault "done" board.current)
             ]
-        , div [ A.class "mnemo-run-meta" ]
+         , div [ A.class "mnemo-run-meta" ]
             [ text
                 ("Blockers: "
                     ++ (if List.isEmpty board.blockers then
@@ -613,30 +697,71 @@ viewDeliveryBoardContent model board =
                        )
                 )
             ]
-        , div [ A.class "mnemo-group-title" ] [ text "Steps and gates" ]
-        , div [ A.class "mnemo-delivery-steps" ]
-            (List.map viewDeliveryStep board.steps)
-        , div [ A.class "mnemo-group-title" ] [ text "Approvals" ]
-        , (if List.any Deliveries.canApprove board.approvals then
-            UI.field "Who approves (by)"
-                (UI.textInput
-                    { value = Deliveries.by model.deliveries
-                    , placeholder = "Your name"
-                    , onInput = SetDeliveryBy
-                    }
-                )
+         ]
+            ++ viewDeliveryHumanStep model board
+            ++ [ div [ A.class "mnemo-group-title" ] [ text "Steps and gates" ]
+               , div [ A.class "mnemo-delivery-steps" ]
+                    (List.map viewDeliveryStep board.steps)
+               , div [ A.class "mnemo-group-title" ] [ text "Approvals" ]
+               ]
+            ++ (if List.any Deliveries.canApprove board.approvals then
+                    [ UI.field "Your name"
+                        (UI.textInput
+                            { value = model.proposal.by
+                            , placeholder = "ana"
+                            , onInput = SetBy
+                            }
+                        )
+                    ]
 
-           else
-            text ""
-          )
-        , div [ A.class "mnemo-delivery-approvals" ]
-            (List.map (viewDeliveryApproval model board.workflow) board.approvals)
-        , Maybe.map (noticeText "mnemo-notice") model.deliveries.notice
-            |> Maybe.withDefault (text "")
-        , div [ A.class "mnemo-group-title" ] [ text "Last events" ]
-        , viewDeliveryEvents board.events
-        ]
+                else
+                    []
+               )
+            ++ [ div [ A.class "mnemo-delivery-approvals" ]
+                    (List.map (viewDeliveryApproval model board.workflow) board.approvals)
+               ]
+            ++ (case model.deliveries.notice of
+                    Nothing ->
+                        []
+
+                    Just message ->
+                        [ noticeText "mnemo-notice" message ]
+               )
+            ++ [ div [ A.class "mnemo-group-title" ] [ text "Last events" ]
+               , viewDeliveryEvents board.events
+               ]
+        )
     ]
+
+
+{-| A human step is recorded only through the CLI, on linked-pull-request
+evidence. The board shows the command as copyable text and offers no control
+that records it.
+-}
+viewDeliveryHumanStep : Model -> Decode.Board -> List (Html Msg)
+viewDeliveryHumanStep model board =
+    if Deliveries.modelFor board.workflow model.deliveries == Just "human" then
+        case board.current of
+            Nothing ->
+                []
+
+            Just step ->
+                [ div [ A.class "mnemo-delivery-backfill" ]
+                    [ span [] [ text "A person records this step with " ]
+                    , code [ A.class "mnemo-copy" ]
+                        [ text
+                            ("mnemo delivery backfill "
+                                ++ board.workflow
+                                ++ " --through "
+                                ++ step
+                                ++ " --summary \"<what was delivered>\""
+                            )
+                        ]
+                    ]
+                ]
+
+    else
+        []
 
 
 viewDeliveryStep : Decode.DeliveryStep -> Html Msg
@@ -646,6 +771,27 @@ viewDeliveryStep step =
             ("mnemo-delivery-step"
                 ++ (if step.current then
                         " mnemo-delivery-step-current"
+
+                    else
+                        ""
+                   )
+            )
+        , A.tabindex 0
+        , A.attribute "role" "group"
+        , A.attribute "aria-label"
+            (step.id
+                ++ ", "
+                ++ step.title
+                ++ ", "
+                ++ step.state
+                ++ (if step.gate then
+                        ", gate"
+
+                    else
+                        ""
+                   )
+                ++ (if step.current then
+                        ", current"
 
                     else
                         ""
@@ -679,7 +825,7 @@ viewDeliveryApproval model issue approval =
         , text (" · gates " ++ approval.gates)
         , text
             (if approval.reached then
-                ""
+                " · reached"
 
              else
                 " · not reached"
@@ -694,7 +840,10 @@ one click sends one write and no empty `by` is sent.
 -}
 viewDeliveryApproveControl : Model -> String -> Decode.DeclaredApproval -> Html Msg
 viewDeliveryApproveControl model issue approval =
-    if not (Deliveries.canApprove approval) then
+    if
+        not (Deliveries.canApprove approval)
+            || Deliveries.isClosed issue approval.id model.deliveries
+    then
         text ""
 
     else
@@ -703,7 +852,7 @@ viewDeliveryApproveControl model issue approval =
                 { label = "Approve " ++ approval.id
                 , enabled =
                     not (Deliveries.isSending issue approval.id model.deliveries)
-                        && not (String.isEmpty (Deliveries.by model.deliveries))
+                        && not (String.isEmpty model.proposal.by)
                 , onPress = ApproveDelivery issue approval.id
                 }
             ]
@@ -727,7 +876,8 @@ viewDeliveryEvents events =
                                 ++ event.step
                                 ++ " · "
                                 ++ event.summary
-                                ++ Maybe.withDefault "" (Maybe.map (\by -> " · by " ++ by) event.by)
+                                ++ " · "
+                                ++ Maybe.withDefault "—" event.by
                             )
                         ]
                 )

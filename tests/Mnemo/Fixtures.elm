@@ -791,8 +791,9 @@ writeUnprocessableJson =
 
 
 {-| Provisional fixture `tests/Mnemo/fixtures/provisional/deliveries.json`:
-the list of two deliveries, `w3` given on the first by `ana`. Written from the
-contract of `console-delivery` until that change is merged in `poc-graphos`.
+four deliveries, at a human `s10`, at `wt` with `w3` pending, never synced, and
+done. Written from the contract of `console-delivery` until that change is
+merged in `poc-graphos`.
 -}
 deliveriesJson : String
 deliveriesJson =
@@ -800,32 +801,43 @@ deliveriesJson =
 {
   "deliveries": [
     {
-      "workflow": "SOL-1",
+      "workflow": "SOL-2062",
       "linear": "In Progress",
-      "current": "wt",
-      "model": "claude-sonnet-4",
-      "done": 1,
-      "total": 4,
-      "prs": ["#12 OPEN"],
-      "blockers": [],
+      "current": "s10",
+      "model": "human",
+      "done": 10,
+      "total": 14,
+      "prs": [
+        "org/repo#98 OPEN"
+      ],
+      "blockers": [
+        "human only"
+      ],
       "approvals": [
         {
           "id": "w3",
           "label": "W.3. Approbation",
-          "gates": "wt",
-          "given": { "by": "ana", "at": "2026-12-01T10:07:23Z" }
+          "gates": "s10",
+          "given": {
+            "by": "Jeremie",
+            "at": "2026-12-01T10:07:23Z"
+          }
         }
       ]
     },
     {
       "workflow": "SOL-2",
-      "linear": "In Review",
-      "current": "lc",
-      "model": null,
-      "done": 2,
-      "total": 4,
-      "prs": [],
-      "blockers": ["the pull request #14 has a failed check"],
+      "linear": "In Progress",
+      "current": "wt",
+      "model": "claude-sonnet-4",
+      "done": 3,
+      "total": 19,
+      "prs": [
+        "org/repo#12 OPEN"
+      ],
+      "blockers": [
+        "the pull request #14 has a failed check"
+      ],
       "approvals": [
         {
           "id": "w3",
@@ -834,6 +846,35 @@ deliveriesJson =
           "given": null
         }
       ]
+    },
+    {
+      "workflow": "SOL-4",
+      "linear": null,
+      "current": "s2",
+      "model": null,
+      "done": 1,
+      "total": 19,
+      "prs": [],
+      "blockers": [],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": null
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-3",
+      "linear": "Done",
+      "current": null,
+      "model": null,
+      "done": 19,
+      "total": 19,
+      "prs": [],
+      "blockers": [],
+      "approvals": []
     }
   ],
   "digest": "d1e1f0a2"
@@ -842,35 +883,115 @@ deliveriesJson =
 
 
 {-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery.json`: the
-board of `SOL-2060`, current step `lc`, `w3` given by `Jeremie` at 10:07.
+board of `SOL-2062`, current step `s10` and human, `w3` given by `Jeremie` at
+10:07.
 -}
 deliveryJson : String
 deliveryJson =
     """
 {
-  "workflow": "SOL-2060",
-  "current": "lc",
-  "blockers": [],
+  "workflow": "SOL-2062",
+  "current": "s10",
+  "blockers": [
+    "human only"
+  ],
   "steps": [
     {
-      "id": "wt",
-      "title": "Worktree",
+      "id": "s0",
+      "title": "Fetch the Linear issue",
       "state": "done",
       "gate": false,
       "current": false
     },
     {
-      "id": "lc",
-      "title": "Lint and CI",
-      "state": "running",
+      "id": "s1",
+      "title": "Dossier index",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s2",
+      "title": "plan.md",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s3",
+      "title": "Impact graph",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s4",
+      "title": "Sub-tasks",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s5",
+      "title": "OpenSpec change",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s6",
+      "title": "Code and tests",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s7",
+      "title": "Open the pull request",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s8",
+      "title": "Review and CI loop",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s9",
+      "title": "Ready to merge",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s10",
+      "title": "Human merges",
+      "state": "waiting",
       "gate": false,
       "current": true
     },
     {
-      "id": "w3",
-      "title": "W.3. Approbation",
-      "state": "passed",
-      "gate": true,
+      "id": "pf",
+      "title": "Proofs after the merge",
+      "state": "todo",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "ld",
+      "title": "Linear Done",
+      "state": "todo",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "cl",
+      "title": "Worktree and branch removed",
+      "state": "todo",
+      "gate": false,
       "current": false
     }
   ],
@@ -878,14 +999,17 @@ deliveryJson =
     {
       "id": "w3",
       "label": "W.3. Approbation",
-      "gates": "wt",
-      "given": { "by": "Jeremie", "at": "2026-12-01T10:07:23Z" },
+      "gates": "s10",
+      "given": {
+        "by": "Jeremie",
+        "at": "2026-12-01T10:07:23Z"
+      },
       "reached": true
     }
   ],
   "events": [
     {
-      "step": "wt",
+      "step": "s10",
       "kind": "approve",
       "summary": "w3",
       "by": "Jeremie",
@@ -898,35 +1022,56 @@ deliveryJson =
 
 
 {-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery-approve.json`:
-the board a `200` answers, `w3` given by `ana`.
+the board a `200` answers, at `wt` with `w3` given by `ana`.
 -}
 deliveryApproveJson : String
 deliveryApproveJson =
     """
 {
-  "workflow": "SOL-2060",
-  "current": "lc",
+  "workflow": "SOL-2",
+  "current": "wt",
   "blockers": [],
   "steps": [
     {
-      "id": "wt",
-      "title": "Worktree",
+      "id": "s0",
+      "title": "Fetch the Linear issue",
       "state": "done",
       "gate": false,
       "current": false
     },
     {
-      "id": "lc",
-      "title": "Lint and CI",
+      "id": "s1",
+      "title": "Dossier index",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s2",
+      "title": "plan.md",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "wt",
+      "title": "Worktree",
       "state": "running",
       "gate": false,
       "current": true
     },
     {
-      "id": "w3",
-      "title": "W.3. Approbation",
-      "state": "passed",
-      "gate": true,
+      "id": "lc",
+      "title": "Linear comment and In Progress",
+      "state": "todo",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "s6",
+      "title": "Code and tests",
+      "state": "todo",
+      "gate": false,
       "current": false
     }
   ],
@@ -935,7 +1080,10 @@ deliveryApproveJson =
       "id": "w3",
       "label": "W.3. Approbation",
       "gates": "wt",
-      "given": { "by": "ana", "at": "2026-12-01T10:12:00Z" },
+      "given": {
+        "by": "ana",
+        "at": "2026-12-01T10:12:00Z"
+      },
       "reached": true
     }
   ],
@@ -946,13 +1094,6 @@ deliveryApproveJson =
       "summary": "w3",
       "by": "ana",
       "at": "2026-12-01T10:12:00Z"
-    },
-    {
-      "step": "wt",
-      "kind": "approve",
-      "summary": "w3",
-      "by": "Jeremie",
-      "at": "2026-12-01T10:07:23Z"
     }
   ],
   "digest": "c05be1f7"
