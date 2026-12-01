@@ -303,6 +303,7 @@ update msg model =
                         , orchestrator = Orchestrator.Loading
                         , proposal = NewProposal.initial
                         , thread = Thread.initial
+                        , runProposal = Proposal.Loading
                         , pendingHeldRun = Nothing
                     }
 
@@ -313,7 +314,10 @@ update msg model =
 
                         Just key ->
                             ( { cleared | selectedRun = Just key }
-                            , [ Api.getRun key GotRun, Api.getGraph key GotGraph ]
+                            , [ Api.getRun key GotRun
+                              , Api.getGraph key GotGraph
+                              , Api.getProposal key (GotProposal model.now)
+                              ]
                             )
             in
             ( selected
@@ -550,10 +554,12 @@ update msg model =
                 , runDetailNotice = Nothing
                 , graph = Nothing
                 , graphNotice = Nothing
+                , runProposal = Proposal.Loading
                 , thread = { thread | notice = Nothing, stepRuns = Dict.empty }
               }
             , Cmd.batch
                 [ Api.getGraph answer.run.key GotGraph
+                , Api.getProposal answer.run.key (GotProposal model.now)
                 , threadStepRunsCommand { model | thread = { thread | stepRuns = Dict.empty } } answer.steps
                 ]
             )
