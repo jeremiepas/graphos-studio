@@ -226,7 +226,8 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 
 The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
-`/api/runs/<run>/graph`, `/api/step-runs/<step-run>`, `/api/workflows`,
+`/api/runs/<run>/graph`, `/api/runs/<run>/proposal`,
+`/api/step-runs/<step-run>`, `/api/workflows`,
 `/api/inbox`, `/api/orchestrator` and `/api/orchestrators`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
@@ -235,6 +236,29 @@ Start, Stop and Beat now of an orchestrator described below. The selection and
 the CSRF token live in the console session, not in the browser. A failed read
 keeps the last data and offers a retry; a `403` refuses a note a space will not
 hold, and an empty note with no session clears.
+
+### Proposal section
+
+The run view (`mnemo-proposal-summary`) shows the proposal of the selected run
+beside its graph, and repeats it at an `accept-proposal` gate, so a person
+validates the proposal before approving the run. It reads
+`GET /api/runs/<run>/proposal` once when the run is selected and at the
+session's poll interval while the section is open, and shows what the console
+gave: the summary sentence, the Why text, the What Changes as bullets, the new
+and modified capabilities, the task counts (done and open) and the source path
+as copyable text. The page never opens the source path.
+
+A run that works on no proposal is answered `404`: the page shows no section
+and no error. Any other failure (a `401`, or a body that does not decode) shows
+the console's error in place of the section, and a later failed read keeps the
+last proposal, marked for a retry. The section is read-only: its only request
+is a `GET` of the proposal route, and the approve action stays with
+`mnemo-decisions` / `mnemo-run-controls`.
+
+The decoder is tested against a fixture copied byte for byte from `poc-graphos`
+`origin/main` `mnemo/test/fixtures/console-api`. The shape differences the real
+fixture showed, and the live check, are in
+`openspec/changes/mnemo-proposal-summary/verification.md`.
 
 ### Orchestrator view
 
