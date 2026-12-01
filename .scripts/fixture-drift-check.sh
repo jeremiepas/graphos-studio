@@ -77,6 +77,7 @@ mnemo = [
     ("run-no-tokens", "runNoTokensJson"),
     ("runs-malformed", "runsMalformedJson"),
     ("runs-no-tokens", "runsNoTokensJson"),
+    ("provisional/runs-with-params", "runsWithParamsJson"),
     ("session-mnemo", "sessionMnemoJson"),
     ("workflows", "workflowsJson"),
     ("start", "startJson"),

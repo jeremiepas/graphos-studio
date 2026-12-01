@@ -6,7 +6,7 @@ render, the state and messages live in `Mnemo.State`.
 -}
 
 import Dict
-import Html exposing (Html, div, span, text)
+import Html exposing (Html, a, div, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
@@ -362,7 +362,8 @@ viewGraph model graph =
                     Dict.empty
     in
     div []
-        [ div [ A.class "mnemo-detail-title" ] [ text (graph.workflow ++ " · " ++ graph.run) ]
+        [ div [ A.class "mnemo-detail-title" ]
+            (viewRunTitle model graph)
         , div [ A.class "mnemo-graph-layout" ]
             [ div [ A.class "mnemo-graph-main" ]
                 [ viewGraphToolbar viewport
@@ -375,6 +376,49 @@ viewGraph model graph =
             , div [ A.class "mnemo-graph-side" ] [ viewStepRun model ]
             ]
         ]
+
+
+{-| The selected run's title in the graph header: its name, with the workflow
+and short id beside it in secondary text, and the pull request link when a
+settled step run named one. The full key stays as a tooltip. With no detail yet,
+the graph header keeps the workflow and key until the detail is read.
+-}
+viewRunTitle : Model -> Graph -> List (Html Msg)
+viewRunTitle model graph =
+    case model.runDetail of
+        Just detail ->
+            let
+                name =
+                    Format.runName detail.run.workflow detail.run.key detail.run.params
+
+                secondary =
+                    detail.run.workflow ++ " · " ++ Format.shortRunId detail.run.key
+            in
+            [ span [ A.class "mnemo-run-title" ] [ text name ]
+            , (if name == secondary then
+                text ""
+
+              else
+                span [ A.class "mnemo-run-subtitle", A.title detail.run.key ] [ text secondary ]
+              )
+            , viewPullRequestLink (Format.pullRequest (Dict.elems model.thread.stepRuns))
+            ]
+
+        Nothing ->
+            [ span [ A.class "mnemo-run-title", A.title graph.run ] [ text (graph.workflow ++ " · " ++ graph.run) ] ]
+
+
+{-| The pull request the selected run links to, `#<number>` beside the name, or
+no link when it has none.
+-}
+viewPullRequestLink : Maybe ( Int, String ) -> Html Msg
+viewPullRequestLink maybeRequest =
+    case maybeRequest of
+        Just ( number, url ) ->
+            a [ A.href url, A.class "mnemo-run-pr" ] [ text ("#" ++ String.fromInt number) ]
+
+        Nothing ->
+            text ""
 
 
 {-| The zoom controls: zoom out is disabled when the view sits at or below the

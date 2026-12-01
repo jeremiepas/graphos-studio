@@ -4,16 +4,21 @@ module Mnemo.Format exposing
     , formatTokens
     , isoFromMillis
     , millisFromIso
+    , pullRequest
     , relative
+    , runName
     , shortRunId
     )
 
 {-| Compact totals and the times of the orchestrator view and of the run list:
 the age of a heartbeat is shown as an age and never changes a state; the short
-run id, the relative start and the duration keep a dense row readable.
+run id, the relative start and the duration keep a dense row readable. The run
+name, one function, reads a run like its pull request everywhere.
 -}
 
 
+import Json.Decode as D
+import Mnemo.Decode as Decode
 import Time
 
 
@@ -27,6 +32,148 @@ shortRunId key =
         |> List.reverse
         |> List.head
         |> Maybe.withDefault key
+
+
+{-| The readable name of a run, computed like its pull request everywhere it is
+shown. A run of `openspec-release` with a non-empty `change` parameter is
+`openspec: <change>`; a run of `studio-tweak` with a non-empty `name` parameter
+is `tweak: <name>`; any other workflow with a non-empty `change` parameter is
+`<workflow>: <change>`; a workflow named `dev-<change>` is `<change>`; otherwise
+a run is `<workflow> · <short id>`. A parameter that is absent or empty lets the
+next rule apply, so a run with no useful parameter keeps its workflow and short
+id.
+-}
+runName : String -> String -> Maybe (List ( String, String )) -> String
+runName workflow key maybeParams =
+    let
+        change =
+            lookupParam "change" maybeParams
+
+        name =
+            lookupParam "name" maybeParams
+    in
+    case workflow of
+        "openspec-release" ->
+            case change of
+                Just value ->
+                    "openspec: " ++ value
+
+                _ ->
+                    workflow ++ " · " ++ shortRunId key
+
+        "studio-tweak" ->
+            case name of
+                Just value ->
+                    "tweak: " ++ value
+
+                _ ->
+                    workflow ++ " · " ++ shortRunId key
+
+        _ ->
+            case change of
+                Just value ->
+                    workflow ++ ": " ++ value
+
+                _ ->
+                    if String.startsWith "dev-" workflow then
+                        String.dropLeft 4 workflow
+
+                    else
+                        workflow ++ " · " ++ shortRunId key
+
+
+{-| The non-empty value of a parameter, or `Nothing` when it is absent or empty,
+so an empty parameter lets the next name rule apply.
+-}
+lookupParam : String -> Maybe (List ( String, String )) -> Maybe String
+lookupParam name maybeParams =
+    maybeParams
+        |> Maybe.andThen
+            (\pairs ->
+                case List.head (List.filter (\( key, _ ) -> key == name) pairs) of
+                    Just ( _, value ) ->
+                        Just value
+
+                    Nothing ->
+                        Nothing
+            )
+        |> Maybe.andThen (\value -> if String.isEmpty value then Nothing else Just value)
+
+
+{-| The pull request a settled step run named in its output, from the latest
+such step run: a passed `draft-pr` output
+`{ "number": 18, "url": "https://github.com/x/y/pull/18" }` reads as
+`( 18, "https://github.com/x/y/pull/18" )`. A step run that is still running or
+waiting has not answered yet, and one with no such output is skipped, so a run
+with none gives `Nothing`.
+-}
+pullRequest : List Decode.StepRunDetail -> Maybe ( Int, String )
+pullRequest stepRuns =
+    stepRuns
+        |> List.filter isSettledStepRun
+        |> List.filterMap toPullRequest
+        |> List.sortBy firstKey
+        |> List.reverse
+        |> List.head
+        |> Maybe.map stripKey
+
+{-| The key a pulled request tuple carries, so the latest settled step run
+wins: the greatest key sorts last.
+-}
+firstKey : ( String, Int, String ) -> String
+firstKey ( key, _, _ ) =
+    key
+
+{-| The number and url a pulled request tuple carries, dropping its key.
+-}
+stripKey : ( String, Int, String ) -> ( Int, String )
+stripKey ( _, number, url ) =
+    ( number, url )
+
+
+{-| A settled step run is one that is no longer running or waiting, so it has
+answered with a final output.
+-}
+isSettledStepRun : Decode.StepRunDetail -> Bool
+isSettledStepRun step =
+    step.status /= "running" && step.status /= "waiting"
+
+
+{-| The number and url a step run output names, when its output is the pull
+request object. Anything else, including a missing or malformed output, is
+skipped.
+-}
+toPullRequest : Decode.StepRunDetail -> Maybe ( String, Int, String )
+toPullRequest step =
+    case parsePullRequest step.output of
+        Just ( number, url ) ->
+            Just ( step.key, number, url )
+
+        Nothing ->
+            Nothing
+
+
+{-| The `( number, url )` of a step run output, or `Nothing` when the output is
+not the pull request object with an integer `number` and a string `url`.
+-}
+parsePullRequest : Maybe String -> Maybe ( Int, String )
+parsePullRequest maybeOutput =
+    maybeOutput
+        |> Maybe.andThen
+            (\raw ->
+                D.decodeString pullRequestDecoder raw
+                    |> Result.toMaybe
+            )
+
+
+{-| The pull request object: an integer `number` and a string `url`.
+-}
+pullRequestDecoder : D.Decoder ( Int, String )
+pullRequestDecoder =
+    D.map2
+        (\number url -> ( number, url ))
+        (D.field "number" D.int)
+        (D.field "url" D.string)
 
 
 {-| The start time relative to now: `12 min ago`, `just now`, `3 hours ago`.
