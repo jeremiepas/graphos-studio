@@ -5,7 +5,7 @@ no test reaches a console. Each group ends with `devenv tasks run studio:ci` gre
 
 ## 1. Decoders
 
-- [ ] 1.1 Copy the `console-delivery` fixtures (`deliveries.json`, `delivery.json`,
+- [x] 1.1 Copy the `console-delivery` fixtures (`deliveries.json`, `delivery.json`,
   `delivery-approve.json`, `delivery-approve-given.json`, `delivery-approve-unknown.json`) into
   `tests/Mnemo/fixtures/provisional/`; decoder tests first, then the decoders in `Decode.elm` and the
   three requests in `Api.elm`.

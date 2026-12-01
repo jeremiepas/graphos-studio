@@ -33,6 +33,11 @@ module Mnemo.Fixtures exposing
     , stepRunJson
     , stepRunProposalJson
     , workflowsJson
+    , deliveriesJson
+    , deliveryJson
+    , deliveryApproveJson
+    , deliveryApproveGivenJson
+    , deliveryApproveUnknownJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -782,4 +787,203 @@ writeUnprocessableJson : String
 writeUnprocessableJson =
     """
 { "error": "unprocessable", "decision": "there is no run to start on this orchestrator" }
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/deliveries.json`:
+the list of two deliveries, `w3` given on the first by `ana`. Written from the
+contract of `console-delivery` until that change is merged in `poc-graphos`.
+-}
+deliveriesJson : String
+deliveriesJson =
+    """
+{
+  "deliveries": [
+    {
+      "workflow": "SOL-1",
+      "linear": "In Progress",
+      "current": "wt",
+      "model": "claude-sonnet-4",
+      "done": 1,
+      "total": 4,
+      "prs": ["#12 OPEN"],
+      "blockers": [],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": { "by": "ana", "at": "2026-12-01T10:07:23Z" }
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-2",
+      "linear": "In Review",
+      "current": "lc",
+      "model": null,
+      "done": 2,
+      "total": 4,
+      "prs": [],
+      "blockers": ["the pull request #14 has a failed check"],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": null
+        }
+      ]
+    }
+  ],
+  "digest": "d1e1f0a2"
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery.json`: the
+board of `SOL-2060`, current step `lc`, `w3` given by `Jeremie` at 10:07.
+-}
+deliveryJson : String
+deliveryJson =
+    """
+{
+  "workflow": "SOL-2060",
+  "current": "lc",
+  "blockers": [],
+  "steps": [
+    {
+      "id": "wt",
+      "title": "Worktree",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "lc",
+      "title": "Lint and CI",
+      "state": "running",
+      "gate": false,
+      "current": true
+    },
+    {
+      "id": "w3",
+      "title": "W.3. Approbation",
+      "state": "passed",
+      "gate": true,
+      "current": false
+    }
+  ],
+  "approvals": [
+    {
+      "id": "w3",
+      "label": "W.3. Approbation",
+      "gates": "wt",
+      "given": { "by": "Jeremie", "at": "2026-12-01T10:07:23Z" },
+      "reached": true
+    }
+  ],
+  "events": [
+    {
+      "step": "wt",
+      "kind": "approve",
+      "summary": "w3",
+      "by": "Jeremie",
+      "at": "2026-12-01T10:07:23Z"
+    }
+  ],
+  "digest": "b4a7c210"
+}
+"""
+
+
+{-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery-approve.json`:
+the board a `200` answers, `w3` given by `ana`.
+-}
+deliveryApproveJson : String
+deliveryApproveJson =
+    """
+{
+  "workflow": "SOL-2060",
+  "current": "lc",
+  "blockers": [],
+  "steps": [
+    {
+      "id": "wt",
+      "title": "Worktree",
+      "state": "done",
+      "gate": false,
+      "current": false
+    },
+    {
+      "id": "lc",
+      "title": "Lint and CI",
+      "state": "running",
+      "gate": false,
+      "current": true
+    },
+    {
+      "id": "w3",
+      "title": "W.3. Approbation",
+      "state": "passed",
+      "gate": true,
+      "current": false
+    }
+  ],
+  "approvals": [
+    {
+      "id": "w3",
+      "label": "W.3. Approbation",
+      "gates": "wt",
+      "given": { "by": "ana", "at": "2026-12-01T10:12:00Z" },
+      "reached": true
+    }
+  ],
+  "events": [
+    {
+      "step": "wt",
+      "kind": "approve",
+      "summary": "w3",
+      "by": "ana",
+      "at": "2026-12-01T10:12:00Z"
+    },
+    {
+      "step": "wt",
+      "kind": "approve",
+      "summary": "w3",
+      "by": "Jeremie",
+      "at": "2026-12-01T10:07:23Z"
+    }
+  ],
+  "digest": "c05be1f7"
+}
+"""
+
+
+{-| Provisional fixture
+`tests/Mnemo/fixtures/provisional/delivery-approve-given.json`: the `409` of an
+approval someone gave first.
+-}
+deliveryApproveGivenJson : String
+deliveryApproveGivenJson =
+    """
+{
+  "error": "the approval w3 is already given by Jeremie at 2026-12-01T10:07:23Z",
+  "by": "Jeremie",
+  "at": "2026-12-01T10:07:23Z"
+}
+"""
+
+
+{-| Provisional fixture
+`tests/Mnemo/fixtures/provisional/delivery-approve-unknown.json`: the `404` of
+an approval the catalogue does not declare, naming the declared approvals.
+-}
+deliveryApproveUnknownJson : String
+deliveryApproveUnknownJson =
+    """
+{
+  "error": "the catalogue declares only w3",
+  "approvals": ["w3"]
+}
 """

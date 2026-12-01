@@ -1,0 +1,41 @@
+{
+  "deliveries": [
+    {
+      "workflow": "SOL-1",
+      "linear": "In Progress",
+      "current": "wt",
+      "model": "claude-sonnet-4",
+      "done": 1,
+      "total": 4,
+      "prs": ["#12 OPEN"],
+      "blockers": [],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": { "by": "ana", "at": "2026-12-01T10:07:23Z" }
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-2",
+      "linear": "In Review",
+      "current": "lc",
+      "model": null,
+      "done": 2,
+      "total": 4,
+      "prs": [],
+      "blockers": ["the pull request #14 has a failed check"],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": null
+        }
+      ]
+    }
+  ],
+  "digest": "d1e1f0a2"
+}
