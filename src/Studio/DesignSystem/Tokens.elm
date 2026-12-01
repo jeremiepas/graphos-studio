@@ -468,6 +468,7 @@ stylesheet theme =
         , rule ".mnemo-delivery-row-selected" ("background:" ++ t.surfaceAlt ++ ";border-color:" ++ t.accent ++ ";border-left:3px solid " ++ t.accent)
         , rule ".mnemo-delivery-approvals" ("margin-top:" ++ px t.s1)
         , rule ".mnemo-delivery-approval" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-delivery-approve-control" ("margin-top:" ++ px t.s1)
         , rule ".mnemo-delivery-board"
             ("margin-top:" ++ px t.s3 ++ ";padding:" ++ px t.s3 ++ ";background:" ++ t.surface ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
         , rule ".mnemo-delivery-steps" ("margin:" ++ px t.s2 ++ " 0")

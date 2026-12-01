@@ -84,6 +84,7 @@ writes =
     , "POST /api/orchestrators/<name>/start"
     , "POST /api/orchestrators/<name>/stop"
     , "POST /api/orchestrators/<name>/beat"
+    , "POST /api/deliveries/<issue>/approvals/<approval>"
     ]
 
 

@@ -17,7 +17,7 @@ no test reaches a console. Each group ends with `devenv tasks run studio:ci` gre
 
 ## 3. Approve
 
-- [ ] 3.1 Checks first: the three scenarios of *A person approves from the page*, the request's
+- [x] 3.1 Checks first: the three scenarios of *A person approves from the page*, the request's
   route, header and body, and *An approval of a delivery is refused*; add the write to `Api.writes`.
   Then the control; make them pass.
 

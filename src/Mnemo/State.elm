@@ -147,6 +147,8 @@ type Msg
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
     | SetDeliveryBy String
+    | ApproveDelivery String String
+    | GotDeliveryApproval String String (Result Api.Error Api.ApprovalOutcome)
     | Poll Time.Posix
     | SelectRun String
     | SelectHeldRun String String
@@ -975,6 +977,41 @@ update msg model =
             ( { model | deliveries = Deliveries.setBy value model.deliveries }
             , Cmd.none
             )
+
+        ApproveDelivery issue approval ->
+            case model.session of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just session ->
+                    if
+                        Deliveries.isSending issue approval model.deliveries
+                            || String.isEmpty (Deliveries.by model.deliveries)
+                    then
+                        ( model, Cmd.none )
+
+                    else
+                        ( { model | deliveries = Deliveries.begin issue approval model.deliveries }
+                        , Api.approveDelivery
+                            { csrf = session.csrf
+                            , issue = issue
+                            , approval = approval
+                            , by = Deliveries.by model.deliveries
+                            }
+                            (GotDeliveryApproval issue approval)
+                        )
+
+        GotDeliveryApproval issue approval result ->
+            let
+                updated =
+                    { model | deliveries = Deliveries.finish issue approval result model.deliveries }
+            in
+            case result of
+                Err Api.Unauthorized ->
+                    ( { updated | sessionExpired = True }, Cmd.none )
+
+                _ ->
+                    ( updated, Cmd.none )
 
         Poll posix ->
             case model.session of

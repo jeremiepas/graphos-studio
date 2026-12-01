@@ -617,8 +617,22 @@ viewDeliveryBoardContent model board =
         , div [ A.class "mnemo-delivery-steps" ]
             (List.map viewDeliveryStep board.steps)
         , div [ A.class "mnemo-group-title" ] [ text "Approvals" ]
+        , (if List.any Deliveries.canApprove board.approvals then
+            UI.field "Who approves (by)"
+                (UI.textInput
+                    { value = Deliveries.by model.deliveries
+                    , placeholder = "Your name"
+                    , onInput = SetDeliveryBy
+                    }
+                )
+
+           else
+            text ""
+          )
         , div [ A.class "mnemo-delivery-approvals" ]
-            (List.map (viewDeliveryApproval board.workflow) board.approvals)
+            (List.map (viewDeliveryApproval model board.workflow) board.approvals)
+        , Maybe.map (noticeText "mnemo-notice") model.deliveries.notice
+            |> Maybe.withDefault (text "")
         , div [ A.class "mnemo-group-title" ] [ text "Last events" ]
         , viewDeliveryEvents board.events
         ]
@@ -658,10 +672,10 @@ viewDeliveryStep step =
         ]
 
 
-viewDeliveryApproval : String -> Decode.DeclaredApproval -> Html Msg
-viewDeliveryApproval _ approval =
+viewDeliveryApproval : Model -> String -> Decode.DeclaredApproval -> Html Msg
+viewDeliveryApproval model issue approval =
     div [ A.class "mnemo-delivery-approval" ]
-        [ text (Deliveries.approvalText approval)
+        [ span [ A.class "mnemo-delivery-approval-text" ] [ text (Deliveries.approvalText approval) ]
         , text (" · gates " ++ approval.gates)
         , text
             (if approval.reached then
@@ -670,7 +684,29 @@ viewDeliveryApproval _ approval =
              else
                 " · not reached"
             )
+        , viewDeliveryApproveControl model issue approval
         ]
+
+
+{-| The Approve control of an approval the delivery reached and that is not
+given. It is disabled while the write is posted and while no name is typed, so
+one click sends one write and no empty `by` is sent.
+-}
+viewDeliveryApproveControl : Model -> String -> Decode.DeclaredApproval -> Html Msg
+viewDeliveryApproveControl model issue approval =
+    if not (Deliveries.canApprove approval) then
+        text ""
+
+    else
+        div [ A.class "mnemo-delivery-approve-control" ]
+            [ UI.btn
+                { label = "Approve " ++ approval.id
+                , enabled =
+                    not (Deliveries.isSending issue approval.id model.deliveries)
+                        && not (String.isEmpty (Deliveries.by model.deliveries))
+                , onPress = ApproveDelivery issue approval.id
+                }
+            ]
 
 
 viewDeliveryEvents : List Decode.DeliveryEvent -> Html Msg
