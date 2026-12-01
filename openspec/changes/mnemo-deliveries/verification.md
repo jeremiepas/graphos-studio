@@ -65,9 +65,13 @@ and `delivery-approve-unknown.json` are the `409` and `404` refusals.
 .scripts/provisional-fixtures.sh
 ```
 
-After the commit that adds this branch's changes it prints the five files under
-`tests/Mnemo/fixtures/provisional/`. `devenv tasks run studio:ci` prints the same
-names through the same script; no provisional file is taken for an emitted one.
+After the commit that adds this branch's changes it prints the three provisional
+files this branch touches under `tests/Mnemo/fixtures/provisional/`:
+`deliveries.json`, `delivery.json` and `delivery-approve.json`.
+`delivery-approve-given.json` and `delivery-approve-unknown.json` are unchanged
+from `main`, so the script does not list them. `devenv tasks run studio:ci`
+prints the same names through the same script; no provisional file is taken for
+an emitted one.
 
 ## 5.2 Design system and keyboard
 
@@ -88,14 +92,23 @@ Change 'mnemo-deliveries' is valid
 
 A first run answered `Ambiguous item 'mnemo-deliveries' matches both a change
 and a spec.` The spec was `openspec/specs/mnemo-deliveries/spec.md`, emitted by
-the already-merged change `2026-12-01-mnemo-deliveries`. This change replaces
-that capability: the old spec says a console that answers `404` hides the view,
-while `mnemo-deliveries-view` says it shows "not served", and the new list,
-board, switch and filter requirements supersede the three old ones. The
+the already-merged change, archived as
+`openspec/changes/archive/2026-12-01-mnemo-deliveries-superseded`. This change
+replaces that capability: the old spec says a console that answers `404` hides
+the view, while `mnemo-deliveries-view` says it shows "not served", and the new
+list, board, switch and filter requirements supersede the three old ones. The
 superseded spec is therefore retired in this change, so `mnemo-deliveries` names
 the change alone and the plain command above is strict-valid; the `git diff`
 shows the removal, and `mnemo-deliveries-view` is created when this change is
 archived.
+
+`openspec archive` names its destination `<date>-<change>`, and the superseded
+change had the same name and was archived on the same day on `main`. Left as
+`2026-12-01-mnemo-deliveries`, it made `openspec archive mnemo-deliveries` fail
+with `Archive '2026-12-01-mnemo-deliveries' already exists.`, after the spec
+updates had already been applied. The superseded archive is therefore renamed
+with a `-superseded` suffix, which keeps its content and frees the name for this
+change.
 
 ## 5.1 / 5.3 Not done
 
