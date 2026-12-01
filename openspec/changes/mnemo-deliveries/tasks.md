@@ -23,7 +23,7 @@ no test reaches a console. Each group ends with `devenv tasks run studio:ci` gre
 
 ## 4. Documentation and the live check
 
-- [ ] 4.1 The README: the view, what it writes and never writes.
+- [x] 4.1 The README: the view, what it writes and never writes.
 - [ ] 4.2 When `console-delivery` is merged: move the fixtures out of `provisional/` byte for byte
   with `poc-graphos` origin/main.
 - [ ] 4.3 Needs a person: with the solario console, open `SOL-2060`'s board and compare it with

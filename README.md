@@ -227,14 +227,16 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `/api/runs/<run>/graph`, `/api/step-runs/<step-run>`, `/api/workflows`,
-`/api/inbox`, `/api/orchestrator` and `/api/orchestrators`. Its writes are
+`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/deliveries` and
+`/api/deliveries/<issue>`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
-`POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), and the
-Start, Stop and Beat now of an orchestrator described below. The selection and
-the CSRF token live in the console session, not in the browser. A failed read
-keeps the last data and offers a retry; a `403` refuses a note a space will not
-hold, and an empty note with no session clears.
+`POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
+Start, Stop and Beat now of an orchestrator described below, and the approval
+of a delivery described below. The selection and the CSRF token live in the
+console session, not in the browser. A failed read keeps the last data and
+offers a retry; a `403` refuses a note a space will not hold, and an empty note
+with no session clears.
 
 ### Orchestrator view
 
@@ -314,6 +316,39 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
+### Deliveries view
+
+The Deliveries view (`mnemo-deliveries`) shows, for the selected space, one row
+per delivery of `GET /api/deliveries`: its issue (the workflow's name), its
+Linear state, its current step (or "done"), its done-of-total count, its pull
+requests, its blockers, and for each approval the catalogue declares whether it
+is given and by whom. A space with no delivery says so.
+
+Selecting a row reads `GET /api/deliveries/<issue>` and shows the board: the
+steps and gates in order with their state, the current one marked by the text
+"current" and not by colour alone, the blockers, the approvals with the step
+each gates and who gave it and when (or that it waits), and the last events. An
+approval given is shown once, at the step it gates, whichever step its event is
+stored under.
+
+An approval the delivery has reached and that is not given offers an Approve
+control with the person's name. It posts `POST
+/api/deliveries/<issue>/approvals/<approval>` with the session's
+`X-CSRF-Token` and the JSON body `{"by"}`, and is disabled while it is sent. The
+page shows what the console answered: the new board on `200`; who gave it first
+and when on `409`, with no second approval offered; the declared approvals on
+`404`; the session-expired message on `401`. No approval is shown as given
+before the console says so, and no control is offered for an approval already
+given or not reached.
+
+A console that does not serve `/api/deliveries` (`404`) hides the view and says
+why. A failed poll keeps the last rows and the last board, names the route and
+offers a retry. The view never records a step, raises or resolves a problem,
+changes a gate, resumes a run, or reads the delivery canvas. The provisional
+fixtures, written from the `console-delivery` contract before that change is
+merged in `poc-graphos`, are in `tests/Mnemo/fixtures/provisional/`; group 4 of
+the change moves them out when the console serves the routes.
+
 ### Note
 
 Each space has a note, edited as a single field in the page. The text is split
@@ -356,8 +391,9 @@ a write is in flight. When a step output names `brainstorm.md` or
 then it says the text is not written yet.
 
 The page never cancels, resumes or retries a run, never edits a file or a step
-output, and writes nothing except the space selection, the note, the start and
-the answer or approval. Until `console-start-run` is applied in `poc-graphos`
+output, and writes nothing except the space selection, the note, the start, the
+answer or approval of a thread, the orchestrator controls, and the approval of
+a delivery. Until `console-start-run` is applied in `poc-graphos`
 the panel hides the workflow picker and says the console does not list startable
 workflows yet; the name field stays, so a gate of an existing run is still
 answered from the thread. The copied `console-api` fixtures, their provenance
@@ -386,7 +422,7 @@ until it can reach them.**
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
 | `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
-| `tests/` | 257 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |
