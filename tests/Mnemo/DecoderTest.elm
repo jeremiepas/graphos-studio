@@ -35,6 +35,7 @@ cardTotal run =
         Nothing ->
             Nothing
 
+
 promptTotal : Decode.Run -> Maybe Int
 promptTotal run =
     case run.tokens of
@@ -570,5 +571,64 @@ suite =
 
                         Ok _ ->
                             Expect.fail "a renamed recorded field still decoded"
+            ]
+        , describe "proposal"
+            [ test "a full proposal decodes to its summary, why, what changes and nested fields" <|
+                \_ ->
+                    case decode Decode.proposalDecoder Fixtures.proposalJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok proposal ->
+                            Expect.all
+                                [ \_ -> Expect.equal "Adds the proposal route" proposal.summary
+                                , \_ ->
+                                    Expect.equal
+                                        "A person at an approval gate cannot see what a run proposes without opening files."
+                                        proposal.why
+                                , \_ -> Expect.equal 2 (List.length proposal.whatChanges)
+                                , \_ -> Expect.equal [ "fixture-summary" ] proposal.newCapabilities
+                                , \_ -> Expect.equal [] proposal.modifiedCapabilities
+                                , \_ -> Expect.equal 2 proposal.tasksDone
+                                , \_ -> Expect.equal 3 proposal.tasksOpen
+                                , \_ -> Expect.equal "openspec/changes/fixture-change/proposal.md" proposal.sourcePath
+                                ]
+                                ()
+            , test "a body missing the summary does not decode" <|
+                \_ ->
+                    let
+                        missingSummary =
+                            String.replace "\"summary\":\"Adds the proposal route\"," "" Fixtures.proposalJson
+                    in
+                    case decode Decode.proposalDecoder missingSummary of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a body missing the summary still decoded"
+            , test "a body missing the changes does not decode" <|
+                \_ ->
+                    let
+                        missingChanges =
+                            String.replace "\"what_changes\"" "\"what_changz\"" Fixtures.proposalJson
+                    in
+                    case decode Decode.proposalDecoder missingChanges of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a body missing the changes still decoded"
+            , test "a renamed field of the proposal fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"summary\"" "\"summzary\"" Fixtures.proposalJson
+                    in
+                    case decode Decode.proposalDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed summary field still decoded"
             ]
         ]
