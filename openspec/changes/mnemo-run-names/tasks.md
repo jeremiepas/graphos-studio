@@ -5,7 +5,7 @@ no test reaches a console. Each group ends with `devenv tasks run studio:ci` gre
 
 ## 1. The name
 
-- [ ] 1.1 Checks first: the four scenarios of *A run has a readable name* on `Format.runName`, and a
+- [x] 1.1 Checks first: the four scenarios of *A run has a readable name* on `Format.runName`, and a
   run fixture with and without `params` (a copy of `runs.json` with one `params`, under
   `tests/Mnemo/fixtures/provisional/`). Then the optional `params` in `Decode.elm` and `runName`;
   make them pass.

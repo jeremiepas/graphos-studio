@@ -85,6 +85,12 @@ type alias SavedNote =
     }
 
 
+{-| A run the console lists (`GET /api/runs`): its key, workflow, status,
+times, the step-run and waiting counts and the token totals it reports. The
+`params` are the workflow parameters the console adds later, as the key/value
+pairs the order gives; absent here they decode to `Nothing` and the name rules
+that take a parameter fall through.
+-}
 type alias Run =
     { key : String
     , workflow : String
@@ -94,6 +100,7 @@ type alias Run =
     , stepRuns : Int
     , waiting : Int
     , tokens : Maybe Tokens
+    , params : Maybe (List ( String, String ))
     }
 
 
@@ -417,15 +424,31 @@ saveNoteDecoder =
 
 runDecoder : Decoder Run
 runDecoder =
-    D.map8 Run
-        (D.field "key" D.string)
-        (D.field "workflow" D.string)
-        (D.field "status" D.string)
-        (D.field "started" D.string)
-        (D.maybe (D.field "ended" D.string))
-        (D.field "step_runs" D.int)
-        (D.field "waiting" D.int)
-        (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
+    D.map2
+        (\run params -> { run | params = params })
+        (D.map8
+            (\key workflow status started ended stepRuns waiting tokens ->
+                { key = key
+                , workflow = workflow
+                , status = status
+                , started = started
+                , ended = ended
+                , stepRuns = stepRuns
+                , waiting = waiting
+                , tokens = tokens
+                , params = Nothing
+                }
+            )
+                (D.field "key" D.string)
+                (D.field "workflow" D.string)
+                (D.field "status" D.string)
+                (D.field "started" D.string)
+                (D.maybe (D.field "ended" D.string))
+                (D.field "step_runs" D.int)
+                (D.field "waiting" D.int)
+                (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
+        )
+        (D.maybe (D.field "params" (D.keyValuePairs D.string)))
 
 
 runsDecoder : Decoder (List D.Value)

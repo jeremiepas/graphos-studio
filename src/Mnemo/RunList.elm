@@ -1,4 +1,4 @@
-module Mnemo.RunList exposing (viewRuns)
+module Mnemo.RunList exposing (filterRuns, viewRuns)
 
 {-| The run list: the space's note, the orchestrator view, and the workflows
 with their runs. The graph view is its own module (`Mnemo.GraphView`); these
@@ -345,16 +345,29 @@ countStatus status runs =
 
 
 {-| The runs a filter would show: every run under `all`, only the runs of the
-chosen status otherwise. The list stays what was fetched, so polling is
+chosen status otherwise, and every run whose name, workflow or key contains the
+filter when it is neither. The list stays what was fetched, so polling is
 unchanged.
 -}
 filterRuns : String -> List Run -> List Run
 filterRuns filter runs =
     List.filter
         (\run ->
-            filter == "all" || run.status == filter
+            filter == "all"
+                || run.status == filter
+                || matchesFolded filter run.workflow
+                || matchesFolded filter (Format.runName run.workflow run.key run.params)
+                || matchesFolded filter run.key
         )
         runs
+
+
+{-| Case-insensitive substring match, so a filter matches its target whatever
+case a person types.
+-}
+matchesFolded : String -> String -> Bool
+matchesFolded needle haystack =
+    String.contains (String.toLower needle) (String.toLower haystack)
 
 
 {-| The run list shows a word only from a served, decoded answer: a console
@@ -900,6 +913,13 @@ sumField field runs =
 
 viewRun : Time.Posix -> Maybe String -> Maybe Decode.OrchestratorRun -> Run -> Html Msg
 viewRun now selectedRun word run =
+    let
+        name =
+            Format.runName run.workflow run.key run.params
+
+        secondary =
+            run.workflow ++ " · " ++ Format.shortRunId run.key
+    in
     button
         [ A.class
             ("mnemo-run"
@@ -921,7 +941,13 @@ viewRun now selectedRun word run =
         , Ev.onClick (SelectRun run.key)
         ]
         [ div [ A.class "mnemo-run-head" ]
-            [ span [ A.class "mnemo-run-title", A.title run.key ] [ text (Format.shortRunId run.key) ]
+            [ span [ A.class "mnemo-run-title" ] [ text name ]
+            , (if name == secondary then
+                text ""
+
+              else
+                span [ A.class "mnemo-run-subtitle", A.title run.key ] [ text secondary ]
+              )
             , UI.copyButton { value = run.key, label = "Copy the run key", onPress = CopyKey run.key }
             , span [ A.class "mnemo-orchestrator-badges" ]
                 (statusBadge run.status
