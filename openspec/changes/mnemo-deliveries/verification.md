@@ -83,15 +83,19 @@ the colour-literal lint pass (see 5.4).
 
 ```bash
 $ openspec validate mnemo-deliveries --strict
-Ambiguous item 'mnemo-deliveries' matches both a change and a spec.
-Use --type change|spec, or use: openspec change validate / openspec spec validate
-
-$ openspec change validate mnemo-deliveries --strict
-Change "mnemo-deliveries" is valid
+Change 'mnemo-deliveries' is valid
 ```
 
-The ambiguity is the existing `mnemo-deliveries` capability spec and this
-change of the same name; the change itself is strict-valid.
+A first run answered `Ambiguous item 'mnemo-deliveries' matches both a change
+and a spec.` The spec was `openspec/specs/mnemo-deliveries/spec.md`, emitted by
+the already-merged change `2026-12-01-mnemo-deliveries`. This change replaces
+that capability: the old spec says a console that answers `404` hides the view,
+while `mnemo-deliveries-view` says it shows "not served", and the new list,
+board, switch and filter requirements supersede the three old ones. The
+superseded spec is therefore retired in this change, so `mnemo-deliveries` names
+the change alone and the plain command above is strict-valid; the `git diff`
+shows the removal, and `mnemo-deliveries-view` is created when this change is
+archived.
 
 ## 5.1 / 5.3 Not done
 
