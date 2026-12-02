@@ -571,4 +571,108 @@ suite =
                         Ok _ ->
                             Expect.fail "a renamed recorded field still decoded"
             ]
+        , describe "deliveries"
+            [ test "the list: the four deliveries and the approval each declares" <|
+                \_ ->
+                    case decode Decode.deliveriesDecoder Fixtures.deliveriesJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            case answer.deliveries of
+                                [ first, second, third, fourth ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal "SOL-2062" first.workflow
+                                        , \_ -> Expect.equal (Just "s10") first.current
+                                        , \_ -> Expect.equal (Just "human") first.model
+                                        , \_ -> Expect.equal ( 10, 14 ) ( first.done, first.total )
+                                        , \_ -> Expect.equal [ "org/repo#98 OPEN" ] first.prs
+                                        , \_ -> Expect.equal (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" }) (List.head first.approvals |> Maybe.andThen .given)
+                                        , \_ -> Expect.equal "SOL-2" second.workflow
+                                        , \_ -> Expect.equal Nothing (List.head second.approvals |> Maybe.andThen .given)
+                                        , \_ -> Expect.equal ["the pull request #14 has a failed check"] second.blockers
+                                        , \_ -> Expect.equal Nothing third.linear
+                                        , \_ -> Expect.equal Nothing fourth.current
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the fixture does not hold four deliveries"
+            , test "the board: s10 current and human, w3 given by Jeremie at 10:07" <|
+                \_ ->
+                    case decode Decode.boardDecoder Fixtures.deliveryJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok board ->
+                            let
+                                currentStep =
+                                    List.filter .current board.steps |> List.head
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal (Just "s10") board.current
+                                , \_ -> Expect.equal 14 (List.length board.steps)
+                                , \_ -> Expect.equal (Just "s10") (Maybe.map .id currentStep)
+                                , \_ -> Expect.equal (Just "waiting") (Maybe.map .state currentStep)
+                                , \_ ->
+                                    Expect.equal
+                                        (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" })
+                                        (board.approvals |> List.head |> Maybe.andThen .given)
+                                , \_ -> Expect.equal (Just True) (board.approvals |> List.head |> Maybe.map .reached)
+                                , \_ -> Expect.equal (Just "s10") (board.approvals |> List.head |> Maybe.map .gates)
+                                , \_ -> Expect.equal 1 (List.length board.events)
+                                ]
+                                ()
+            , test "the board of a 200: w3 given by ana" <|
+                \_ ->
+                    case decode Decode.boardDecoder Fixtures.deliveryApproveJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok board ->
+                            Expect.all
+                                [ \_ -> Expect.equal (Just "wt") board.current
+                                , \_ ->
+                                    Expect.equal
+                                        (Just { by = "ana", at = "2026-12-01T10:12:00Z" })
+                                        (board.approvals |> List.head |> Maybe.andThen .given)
+                                ]
+                                ()
+            , test "a 409 names who gave it first and when" <|
+                \_ ->
+                    let
+                        refusal =
+                            Decode.approvalRefusalFrom 409 Fixtures.deliveryApproveGivenJson
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal 409 refusal.status
+                        , \_ -> Expect.equal (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" }) refusal.given
+                        , \_ -> Expect.equal True (String.contains "already given" refusal.message)
+                        ]
+                        ()
+            , test "a 404 names the declared approvals" <|
+                \_ ->
+                    let
+                        refusal =
+                            Decode.approvalRefusalFrom 404 Fixtures.deliveryApproveUnknownJson
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal 404 refusal.status
+                        , \_ -> Expect.equal ["w3"] refusal.declared
+                        , \_ -> Expect.equal Nothing refusal.given
+                        ]
+                        ()
+            , test "a renamed field of a delivery fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"workflow\"" "\"workflow_name\"" Fixtures.deliveriesJson
+                    in
+                    case decode Decode.deliveriesDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed workflow field still decoded"
+            ]
         ]

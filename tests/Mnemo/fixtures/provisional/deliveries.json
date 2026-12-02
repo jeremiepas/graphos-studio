@@ -1,0 +1,81 @@
+{
+  "deliveries": [
+    {
+      "workflow": "SOL-2062",
+      "linear": "In Progress",
+      "current": "s10",
+      "model": "human",
+      "done": 10,
+      "total": 14,
+      "prs": [
+        "org/repo#98 OPEN"
+      ],
+      "blockers": [
+        "human only"
+      ],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "s10",
+          "given": {
+            "by": "Jeremie",
+            "at": "2026-12-01T10:07:23Z"
+          }
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-2",
+      "linear": "In Progress",
+      "current": "wt",
+      "model": "claude-sonnet-4",
+      "done": 3,
+      "total": 19,
+      "prs": [
+        "org/repo#12 OPEN"
+      ],
+      "blockers": [
+        "the pull request #14 has a failed check"
+      ],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": null
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-4",
+      "linear": null,
+      "current": "s2",
+      "model": null,
+      "done": 1,
+      "total": 19,
+      "prs": [],
+      "blockers": [],
+      "approvals": [
+        {
+          "id": "w3",
+          "label": "W.3. Approbation",
+          "gates": "wt",
+          "given": null
+        }
+      ]
+    },
+    {
+      "workflow": "SOL-3",
+      "linear": "Done",
+      "current": null,
+      "model": null,
+      "done": 19,
+      "total": 19,
+      "prs": [],
+      "blockers": [],
+      "approvals": []
+    }
+  ],
+  "digest": "d1e1f0a2"
+}

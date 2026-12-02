@@ -1,8 +1,16 @@
 module Mnemo.Decode exposing
     ( AnswerField
+    , DeclaredApproval
+    , ApprovalRefusal
+    , Board
     , CardItem
     , Decision
     , DecisionKind(..)
+    , Delivery
+    , DeliveryEvent
+    , DeliveryStep
+    , Deliveries
+    , Given
     , Graph
     , GraphEdge
     , GraphNode
@@ -51,6 +59,11 @@ module Mnemo.Decode exposing
     , heldRunDecoder
     , orchestratorsDecoder
     , controlsDecoder
+    , approvalsDecoder
+    , approvalRefusalFrom
+    , boardDecoder
+    , deliveriesDecoder
+    , deliveryDecoder
     )
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
@@ -386,6 +399,105 @@ holds with the orchestrator's new state, or its refusal with the decision.
 type WriteOutcome
     = Recorded Card String
     | Refused String
+
+
+{-| Who gave an approval, and when. -}
+type alias Given =
+    { by : String
+    , at : String
+    }
+
+
+{-| One approval the catalogue declares. `gates` is the step it gates; `given`
+is `null` until a person records it; `reached` is whether the delivery's
+current step is the gated step or a later one. The list answer has no
+`reached`, so the list decodes it as false.
+-}
+type alias DeclaredApproval =
+    { id : String
+    , label : String
+    , gates : String
+    , given : Maybe Given
+    , reached : Bool
+    }
+
+
+{-| One delivery of the space, the line `mnemo delivery status --json` prints,
+with the approvals the catalogue declares. `workflow` names the delivery (the
+issue); `linear` is its Linear state, `Nothing` when Linear was never synced;
+`current` is `Nothing` when every step is done.
+-}
+type alias Delivery =
+    { workflow : String
+    , linear : Maybe String
+    , current : Maybe String
+    , model : Maybe String
+    , done : Int
+    , total : Int
+    , prs : List String
+    , blockers : List String
+    , approvals : List DeclaredApproval
+    }
+
+
+{-| The `GET /api/deliveries` answer: every delivery of the selected space,
+with the digest the page compares so an unchanged answer replaces nothing.
+-}
+type alias Deliveries =
+    { digest : Maybe String
+    , deliveries : List Delivery
+    }
+
+
+{-| One row of a delivery board: a step or a gate, in board order. `current`
+is the step the delivery stands at; a gate has `gate` true.
+-}
+type alias DeliveryStep =
+    { id : String
+    , title : String
+    , state : String
+    , gate : Bool
+    , current : Bool
+    }
+
+
+{-| One delivery event, newest first. A step's approval is stored under the
+gated step, so `step` is the step the event is stored under, `summary` names
+the approval, and `by` is the person when the event has one.
+-}
+type alias DeliveryEvent =
+    { step : String
+    , kind : String
+    , summary : String
+    , by : Maybe String
+    , at : String
+    }
+
+
+{-| The board of one delivery: its steps and gates in order, its blockers, its
+approvals with whether the delivery has reached the gated step, and its last
+events. An approval given is shown once, with its author and time.
+-}
+type alias Board =
+    { workflow : String
+    , current : Maybe String
+    , blockers : List String
+    , steps : List DeliveryStep
+    , approvals : List DeclaredApproval
+    , events : List DeliveryEvent
+    , digest : Maybe String
+    }
+
+
+{-| What a refused approval says: the status the page read, the console's
+message, who gave it first on a `409`, and the declared approvals on a `404`.
+-}
+type alias ApprovalRefusal =
+    { status : Int
+    , message : String
+    , given : Maybe Given
+    , declared : List String
+    }
 
 
 tokensDecoder : Decoder (Maybe Tokens)
@@ -886,3 +998,178 @@ humanize name =
 
         Nothing ->
             spaced
+
+
+{-| Who gave an approval and when, as the list, the board and a `409` carry
+it. -}
+givenDecoder : Decoder Given
+givenDecoder =
+    D.map2 Given
+        (D.field "by" D.string)
+        (D.field "at" D.string)
+
+
+{-| One declared approval: its id, its label, the step it gates, who gave it
+(or nothing), and whether the delivery reached it. The list answer omits
+`reached`, so it decodes as false there. -}
+approvalDecoder : Decoder DeclaredApproval
+approvalDecoder =
+    D.map5 DeclaredApproval
+        (D.field "id" D.string)
+        (D.field "label" D.string)
+        (D.field "gates" D.string)
+        (D.maybe (D.field "given" givenDecoder))
+        (D.oneOf [ D.field "reached" D.bool, D.succeed False ])
+
+
+approvalsDecoder : Decoder (List DeclaredApproval)
+approvalsDecoder =
+    D.list approvalDecoder
+
+
+type alias DeliveryHead =
+    { workflow : String
+    , linear : Maybe String
+    , current : Maybe String
+    , model : Maybe String
+    , done : Int
+    , total : Int
+    }
+
+
+deliveryHeadDecoder : Decoder DeliveryHead
+deliveryHeadDecoder =
+    D.map6 DeliveryHead
+        (D.field "workflow" D.string)
+        (D.maybe (D.field "linear" D.string))
+        (D.maybe (D.field "current" D.string))
+        (D.maybe (D.field "model" D.string))
+        (D.field "done" D.int)
+        (D.field "total" D.int)
+
+
+type alias DeliveryTail =
+    { prs : List String
+    , blockers : List String
+    , approvals : List DeclaredApproval
+    }
+
+
+deliveryTailDecoder : Decoder DeliveryTail
+deliveryTailDecoder =
+    D.map3 DeliveryTail
+        (D.field "prs" (D.list D.string))
+        (D.field "blockers" (D.list D.string))
+        (D.field "approvals" approvalsDecoder)
+
+
+makeDelivery : DeliveryHead -> DeliveryTail -> Delivery
+makeDelivery head tail =
+    { workflow = head.workflow
+    , linear = head.linear
+    , current = head.current
+    , model = head.model
+    , done = head.done
+    , total = head.total
+    , prs = tail.prs
+    , blockers = tail.blockers
+    , approvals = tail.approvals
+    }
+
+
+deliveryDecoder : Decoder Delivery
+deliveryDecoder =
+    D.map2 makeDelivery deliveryHeadDecoder deliveryTailDecoder
+
+
+deliveriesDecoder : Decoder Deliveries
+deliveriesDecoder =
+    D.map2 Deliveries
+        (D.maybe (D.field "digest" D.string))
+        (D.field "deliveries" (D.list deliveryDecoder))
+
+
+deliveryStepDecoder : Decoder DeliveryStep
+deliveryStepDecoder =
+    D.map5 DeliveryStep
+        (D.field "id" D.string)
+        (D.field "title" D.string)
+        (D.field "state" D.string)
+        (D.field "gate" D.bool)
+        (D.field "current" D.bool)
+
+
+deliveryEventDecoder : Decoder DeliveryEvent
+deliveryEventDecoder =
+    D.map5 DeliveryEvent
+        (D.field "step" D.string)
+        (D.field "kind" D.string)
+        (D.field "summary" D.string)
+        (D.maybe (D.field "by" D.string))
+        (D.field "at" D.string)
+
+
+boardDecoder : Decoder Board
+boardDecoder =
+    D.map7 Board
+        (D.field "workflow" D.string)
+        (D.maybe (D.field "current" D.string))
+        (D.field "blockers" (D.list D.string))
+        (D.field "steps" (D.list deliveryStepDecoder))
+        (D.field "approvals" approvalsDecoder)
+        (D.field "events" (D.list deliveryEventDecoder))
+        (D.maybe (D.field "digest" D.string))
+
+
+{-| The person an approval refusal names, from the body's `given`, its top-level
+`by`/`at`, or its `recorded` object. -}
+refusalGivenDecoder : Decoder (Maybe Given)
+refusalGivenDecoder =
+    D.oneOf
+        [ D.map Just (D.field "given" givenDecoder)
+        , D.map Just (D.map2 Given (D.field "by" D.string) (D.field "at" D.string))
+        , D.map Just
+            (D.map2 Given
+                (D.at [ "recorded", "by" ] D.string)
+                (D.at [ "recorded", "at" ] D.string)
+            )
+        , D.succeed Nothing
+        ]
+
+
+{-| The declared approvals a `404` names, as ids: a list of strings or a list
+of objects with an `id`. -}
+declaredDecoder : Decoder (List String)
+declaredDecoder =
+    D.oneOf
+        [ D.field "approvals"
+            (D.list
+                (D.oneOf
+                    [ D.string
+                    , D.field "id" D.string
+                    ]
+                )
+            )
+        , D.succeed []
+        ]
+
+
+approvalRefusalDecoder : Decoder ApprovalRefusal
+approvalRefusalDecoder =
+    D.map4 ApprovalRefusal
+        (D.succeed 0)
+        (D.oneOf [ D.field "error" D.string, D.field "message" D.string, D.succeed "" ])
+        refusalGivenDecoder
+        declaredDecoder
+
+
+{-| A refusal read from the body of a `4xx`/`5xx` answer: the status the page
+read, the console's message, who gave it first, and the declared approvals. -}
+approvalRefusalFrom : Int -> String -> ApprovalRefusal
+approvalRefusalFrom status body =
+    case D.decodeString approvalRefusalDecoder body of
+        Ok refusal ->
+            { refusal | status = status }
+
+        Err _ ->
+            { status = status, message = "", given = Nothing, declared = [] }
