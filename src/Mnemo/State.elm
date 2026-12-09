@@ -27,6 +27,7 @@ import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
+import Mnemo.Proposal as Proposal
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
@@ -64,6 +65,7 @@ type alias Model =
     , deliveryFilter : String
     , now : Time.Posix
     , orchestrator : Orchestrator.State
+    , runProposal : Proposal.State
     , noticeDetailsOpen : List String
     , dismissed : List ( String, String )
     , graphViewport : Maybe Layout.Viewport
@@ -108,6 +110,7 @@ initialModel =
     , proposal = NewProposal.initial
     , thread = Thread.initial
     , heartbeats = Heartbeats.empty
+    , runProposal = Proposal.Loading
     , deliveries = Deliveries.empty
     , by = ""
     , pendingHeldRun = Nothing
@@ -146,6 +149,7 @@ type Msg
     | FetchOrchestrator Time.Posix
     | GotOrchestrators Time.Posix (Result Api.Error Decode.Orchestrators)
     | FetchOrchestrators Time.Posix
+    | GotProposal Time.Posix (Result Api.Error Decode.Proposal)
     | FetchDeliveries Time.Posix
     | GotDeliveries Time.Posix (Result Api.Error Decode.Deliveries)
     | SelectListView String
@@ -260,6 +264,7 @@ update msg model =
                 , sessionExpired = False
                 , runsLoading = True
                 , orchestrator = Orchestrator.Loading
+                , runProposal = Proposal.Loading
               }
             , Cmd.batch
                 ([ Api.getRuns GotRuns
@@ -320,6 +325,7 @@ update msg model =
                         , orchestrator = Orchestrator.Loading
                         , proposal = NewProposal.initial
                         , thread = Thread.initial
+                        , runProposal = Proposal.Loading
                         , deliveries = Deliveries.empty
                         , pendingHeldRun = Nothing
                     }
@@ -331,7 +337,10 @@ update msg model =
 
                         Just key ->
                             ( { cleared | selectedRun = Just key }
-                            , [ Api.getRun key GotRun, Api.getGraph key GotGraph ]
+                            , [ Api.getRun key GotRun
+                              , Api.getGraph key GotGraph
+                              , Api.getProposal key (GotProposal model.now)
+                              ]
                             )
             in
             ( selected
@@ -574,10 +583,12 @@ update msg model =
                 , runDetailNotice = Nothing
                 , graph = Nothing
                 , graphNotice = Nothing
+                , runProposal = Proposal.Loading
                 , thread = { thread | notice = Nothing, stepRuns = Dict.empty }
               }
             , Cmd.batch
                 [ Api.getGraph answer.run.key GotGraph
+                , Api.getProposal answer.run.key (GotProposal model.now)
                 , threadStepRunsCommand { model | thread = { thread | stepRuns = Dict.empty } } answer.steps
                 ]
             )
@@ -918,6 +929,13 @@ update msg model =
             , Cmd.none
             )
 
+        GotProposal readAt (Ok proposal) ->
+            ( { model
+                | runProposal = Proposal.Loaded { proposal = proposal, readAt = readAt }
+              }
+            , Cmd.none
+            )
+
         FetchDeliveries posix ->
             ( { model | now = posix }
             , Api.getDeliveries (GotDeliveries posix)
@@ -927,6 +945,24 @@ update msg model =
             ( { model
                 | now = readAt
                 , deliveries = Deliveries.accept readAt answer model.deliveries
+              }
+            , Cmd.none
+            )
+
+        GotProposal readAt (Err Api.Unauthorized) ->
+            ( { model
+                | sessionExpired = True
+                , runProposal =
+                    case Proposal.last model.runProposal of
+                        Nothing ->
+                            Proposal.NotFound
+
+                        Just last ->
+                            Proposal.Error
+                                { message = describeError "/api/runs/<run>/proposal" Api.Unauthorized
+                                , readAt = readAt
+                                , last = Just last
+                                }
               }
             , Cmd.none
             )
@@ -1007,6 +1043,23 @@ update msg model =
             , Cmd.none
             )
 
+        GotProposal _ (Err Api.NotFound) ->
+            ( { model | runProposal = Proposal.NotFound }
+            , Cmd.none
+            )
+
+        GotProposal readAt (Err err) ->
+            ( { model
+                | runProposal =
+                    Proposal.Error
+                        { message = describeError "/api/runs/<run>/proposal" err
+                        , readAt = readAt
+                        , last = Proposal.last model.runProposal
+                        }
+              }
+            , Cmd.none
+            )
+
         GotDelivery issue (Err Api.NotFound) ->
             ( { model
                 | deliveries =
@@ -1082,7 +1135,13 @@ update msg model =
                             :: deliveryPollCommands posix model
                             ++ (case model.selectedRun of
                                     Just key ->
-                                        [ Api.getRun key GotRun ]
+                                        Api.getRun key GotRun
+                                            :: (if Proposal.active model.runProposal then
+                                                    [ Api.getProposal key (GotProposal posix) ]
+
+                                                else
+                                                    []
+                                               )
 
                                     Nothing ->
                                         []
@@ -1257,6 +1316,18 @@ update msg model =
                         Nothing ->
                             []
 
+                proposalCommand =
+                    case ( model.selectedRun, Proposal.active model.runProposal ) of
+                        ( Just key, True ) ->
+                            if model.session == Nothing || model.sessionExpired then
+                                []
+
+                            else
+                                [ Api.getProposal key (GotProposal model.now) ]
+
+                        ( _, _ ) ->
+                            []
+
                 deliveryCommand =
                     if model.listView /= "deliveries" || model.session == Nothing || model.sessionExpired then
                         []
@@ -1273,7 +1344,7 @@ update msg model =
                         )
             in
             ( clearNotices model
-            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ deliveryCommand)
+            , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ proposalCommand ++ deliveryCommand)
             )
 
         CopyDetail detail ->
@@ -1511,6 +1582,7 @@ selectRun key model =
             , graphViewport = Nothing
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
+            , runProposal = Proposal.Loading
           }
         , Cmd.batch
             (Api.getRun key GotRun
@@ -1520,6 +1592,7 @@ selectRun key model =
                     else
                         [ Api.getGraph key GotGraph ]
                    )
+                ++ [ Api.getProposal key (GotProposal model.now) ]
                 ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
             )
         )

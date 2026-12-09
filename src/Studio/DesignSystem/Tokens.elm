@@ -1,7 +1,7 @@
 module Studio.DesignSystem.Tokens exposing
     ( Theme(..)
-    , defaultGroupColor
     , Tokens
+    , defaultGroupColor
     , harmonize
     , stylesheet
     , themeFromString
@@ -23,7 +23,8 @@ type Theme
     | Dark
 
 
-{-| Default color offered for a newly created group. -}
+{-| Default color offered for a newly created group.
+-}
 defaultGroupColor : String
 defaultGroupColor =
     "#e8833a"
@@ -486,6 +487,8 @@ stylesheet theme =
         , rule ".mnemo-orchestrator-badges" "display:inline-flex;align-items:center;gap:6px"
         , rule ".mnemo-orchestrator-reason" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator-log" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
+        , rule ".mnemo-detail-grid"
+            ("display:grid;grid-template-columns:1fr 1fr;gap:" ++ px t.s4 ++ ";align-items:start")
         , rule ".mnemo-copy"
             ("font-family:monospace;background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:0 " ++ px t.s1 ++ ";user-select:all")
         , rule ".mnemo-orchestrator-open" ("margin-top:" ++ px t.s2)
