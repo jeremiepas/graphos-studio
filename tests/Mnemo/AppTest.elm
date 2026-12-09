@@ -19,6 +19,7 @@ import Mnemo.Deliveries as Deliveries
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
+import Mnemo.Proposal as RunProposal
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
@@ -233,6 +234,72 @@ approvalModel : App.Model
 approvalModel =
     { threadModel
         | runDetail = Just { threadDetail | steps = [ threadStep "gate" "waiting" ] }
+    }
+
+
+proposalFixture : Decode.Proposal
+proposalFixture =
+    D.decodeString Decode.proposalDecoder Fixtures.proposalJson
+        |> Result.withDefault
+            { summary = ""
+            , why = ""
+            , whatChanges = []
+            , newCapabilities = []
+            , modifiedCapabilities = []
+            , tasksDone = 0
+            , tasksOpen = 0
+            , sourcePath = ""
+            }
+
+
+fullProposal : Decode.Proposal
+fullProposal =
+    { proposalFixture
+        | summary = "Adds a proposal section to the run view."
+        , why = "A validator cannot see the proposal without opening files."
+        , whatChanges = [ "The first change.", "The second change.", "The third change." ]
+        , newCapabilities = [ "cap-one", "cap-two" ]
+        , modifiedCapabilities = [ "cap-modified" ]
+        , tasksDone = 2
+        , tasksOpen = 1
+        , sourcePath = "openspec/changes/fixture-change/proposal.md"
+    }
+
+
+proposalSectionModel : App.Model
+proposalSectionModel =
+    { modelWithSession
+        | selectedRun = Just "run|console|r1"
+        , runProposal = RunProposal.Loaded { proposal = fullProposal, readAt = now }
+    }
+
+
+gateFor : String -> List Decode.Decision
+gateFor step =
+    List.filter (\item -> item.step == "gate") threadInbox
+        |> List.head
+        |> Maybe.map
+            (\decision ->
+                [ { decision
+                    | step = step
+                    , stepRun = "steprun|poc|waiting-1/" ++ step ++ "/-/1"
+                    , prompt = "Accept the proposal."
+                  }
+                ]
+            )
+        |> Maybe.withDefault []
+
+
+gateModel : String -> App.Model
+gateModel step =
+    let
+        thread =
+            threadModel.thread
+    in
+    { threadModel
+        | runDetail = Just { threadDetail | steps = [ threadStep step "waiting" ] }
+        , thread = { thread | inbox = gateFor step }
+        , runProposal = RunProposal.Loaded { proposal = fullProposal, readAt = now }
     }
 
 
@@ -1360,6 +1427,253 @@ suite =
                         |> Query.fromHtml
                         |> Query.has [ Selector.tag "button", Selector.text "Start the run" ]
             ]
+        , describe "the proposal section"
+            [ test "a proposal shows its summary, Why, What Changes, capabilities, tasks and source" <|
+                \_ ->
+                    let
+                        html =
+                            App.view proposalSectionModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.class "mnemo-proposal-section" ]
+                        , \_ -> html |> Query.has [ Selector.text "Adds a proposal section to the run view." ]
+                        , \_ -> html |> Query.has [ Selector.text "A validator cannot see the proposal without opening files." ]
+                        , \_ -> html |> Query.has [ Selector.text "The first change." ]
+                        , \_ -> html |> Query.has [ Selector.text "The second change." ]
+                        , \_ -> html |> Query.has [ Selector.text "The third change." ]
+                        , \_ -> html |> Query.has [ Selector.text "cap-one" ]
+                        , \_ -> html |> Query.has [ Selector.text "cap-two" ]
+                        , \_ -> html |> Query.has [ Selector.text "cap-modified" ]
+                        , \_ -> html |> Query.has [ Selector.text "2 done, 1 open" ]
+                        , \_ -> html |> Query.has [ Selector.text "openspec/changes/fixture-change/proposal.md" ]
+                        ]
+                        ()
+            , test "a proposal with no tasks and one capability shows zeros and the capability" <|
+                \_ ->
+                    let
+                        html =
+                            App.view
+                                { proposalSectionModel
+                                    | runProposal =
+                                        RunProposal.Loaded
+                                            { proposal =
+                                                { fullProposal
+                                                    | whatChanges = [ "One change." ]
+                                                    , newCapabilities = []
+                                                    , modifiedCapabilities = [ "cap-one" ]
+                                                    , tasksDone = 0
+                                                    , tasksOpen = 0
+                                                }
+                                            , readAt = now
+                                            }
+                                }
+                                |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "One change." ]
+                        , \_ -> html |> Query.has [ Selector.text "cap-one" ]
+                        , \_ -> html |> Query.has [ Selector.text "0 done, 0 open" ]
+                        ]
+                        ()
+            , test "selecting another run reads its proposal and shows it instead of the first" <|
+                \_ ->
+                    let
+                        selected =
+                            App.update (State.SelectRun "run|console|r2") proposalSectionModel
+                                |> Tuple.first
+
+                        loaded =
+                            App.update
+                                (State.GotProposal now (Ok { fullProposal | summary = "The second proposal." }))
+                                selected
+                                |> Tuple.first
+
+                        html =
+                            App.view loaded |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal RunProposal.Loading selected.runProposal
+                        , \_ -> html |> Query.has [ Selector.text "The second proposal." ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Adds a proposal section to the run view." ]
+                        ]
+                        ()
+            , test "a 404 of the proposal shows no section and no error and keeps the run" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.GotProposal now (Err Api.NotFound)) proposalSectionModel
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal RunProposal.NotFound updated.runProposal
+                        , \_ -> html |> Query.hasNot [ Selector.class "mnemo-proposal-section" ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "did not decode" ]
+                        , \_ -> Expect.equal Nothing updated.graphNotice
+                        ]
+                        ()
+            , test "an answer that does not decode shows the console's error and no partial section" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotProposal now (Err (Api.BadBody "Problem with the given value")))
+                                { proposalSectionModel | runProposal = RunProposal.Loading }
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.text
+                                        "The answer of /api/runs/<run>/proposal did not decode: Problem with the given value"
+                                    ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Adds a proposal section to the run view." ]
+                        ]
+                        ()
+            , test "a 401 of the proposal read marks the session expired and shows no section" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update
+                                (State.GotProposal now (Err Api.Unauthorized))
+                                { proposalSectionModel | runProposal = RunProposal.Loading }
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True updated.sessionExpired
+                        , \_ -> html |> Query.has [ Selector.text "The session expired" ]
+                        , \_ -> html |> Query.hasNot [ Selector.class "mnemo-proposal-section" ]
+                        ]
+                        ()
+            , test "a run waiting at an accept-proposal gate shows the proposal at the gate" <|
+                \_ ->
+                    let
+                        html =
+                            App.view (gateModel "accept-proposal") |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-gate-proposal" ]
+                                |> Query.count (\count -> Expect.equal 1 count)
+                        , \_ ->
+                            html
+                                |> Query.find [ Selector.class "mnemo-gate-proposal" ]
+                                |> Query.has [ Selector.text "Adds a proposal section to the run view." ]
+                        ]
+                        ()
+            , test "a run waiting at another gate shows no proposal at the gate" <|
+                \_ ->
+                    App.view (gateModel "gate")
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.class "mnemo-gate-proposal" ]
+            , test "a run waiting at an accept-proposal gate with no proposal shows none" <|
+                \_ ->
+                    let
+                        model =
+                            gateModel "accept-proposal"
+                    in
+                    App.view { model | runProposal = RunProposal.NotFound }
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.class "mnemo-gate-proposal" ]
+            , test "the section's only request is a GET of the proposal route" <|
+                \_ ->
+                    Expect.equal [ "GET /api/runs/<run>/proposal" ] RunProposal.requests
+            , test "a later read that fails keeps the last proposal and offers a retry" <|
+                \_ ->
+                    let
+                        updated =
+                            App.update (State.GotProposal now (Err (Api.BadStatus 503))) proposalSectionModel
+                                |> Tuple.first
+
+                        html =
+                            App.view updated |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (Just fullProposal) (RunProposal.last updated.runProposal)
+                        , \_ -> html |> Query.has [ Selector.text "Adds a proposal section to the run view." ]
+                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.text "Retry the proposal" ]
+                        ]
+                        ()
+            , test "the section refreshes only while it holds or last held a proposal" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            Expect.equal True
+                                (RunProposal.active (RunProposal.Loaded { proposal = fullProposal, readAt = now }))
+                        , \_ -> Expect.equal False (RunProposal.active RunProposal.NotFound)
+                        , \_ -> Expect.equal False (RunProposal.active RunProposal.Loading)
+                        ]
+                        ()
+            , test "starting a run reads that run's proposal instead of the last" <|
+                \_ ->
+                    App.update (State.GotStart (Ok (Api.Accepted startAnswer))) proposalModel
+                        |> Tuple.first
+                        |> .runProposal
+                        |> Expect.equal RunProposal.Loading
+            , test "selecting a held run in another space reads its proposal, not the last" <|
+                \_ ->
+                    let
+                        selected =
+                            App.update (State.SelectHeldRun otherSession.space "run|console|r1")
+                                { modelWithSession
+                                    | runProposal = RunProposal.Loaded { proposal = fullProposal, readAt = now }
+                                }
+                                |> Tuple.first
+
+                        updated =
+                            App.update (State.GotSpace (Ok otherSession)) selected
+                                |> Tuple.first
+                    in
+                    Expect.equal RunProposal.Loading updated.runProposal
+            , test "the section, its source path and its labels are reachable by keyboard" <|
+                \_ ->
+                    let
+                        html =
+                            App.view proposalSectionModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.class "mnemo-proposal-section"
+                                    , Selector.attribute (A.tabindex 0)
+                                    , Selector.attribute (A.attribute "role" "group")
+                                    , Selector.attribute (A.attribute "aria-label" "Proposal of the selected run")
+                                    ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.tag "code"
+                                    , Selector.attribute (A.tabindex 0)
+                                    , Selector.attribute (A.attribute "aria-label" "Proposal source path")
+                                    ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.tag "button"
+                                    , Selector.attribute (A.attribute "aria-label" "Copy the proposal source path")
+                                    ]
+                        , \_ -> html |> Query.has [ Selector.text "Summary" ]
+                        , \_ -> html |> Query.has [ Selector.text "Why" ]
+                        , \_ -> html |> Query.has [ Selector.text "What Changes" ]
+                        , \_ -> html |> Query.has [ Selector.text "New capabilities" ]
+                        , \_ -> html |> Query.has [ Selector.text "Modified capabilities" ]
+                        , \_ -> html |> Query.has [ Selector.text "Tasks" ]
+                        , \_ -> html |> Query.has [ Selector.text "Source" ]
+                        ]
+                        ()
+            ]
+
         , describe "the Runs and Deliveries switch"
             [ test "the page opens on Runs and offers Deliveries beside it" <|
                 \_ ->
