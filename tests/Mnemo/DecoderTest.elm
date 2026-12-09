@@ -79,8 +79,28 @@ suite =
                                     [ \_ -> Expect.equal 3 (List.length record.runs)
                                     , \_ -> Expect.equal 0 record.skipped
                                     , \_ -> Expect.equal ( Just 1200, Just 3400 ) ( cardTotal run, promptTotal run )
+                                    , \_ -> Expect.equal [ Nothing, Nothing, Nothing ] (List.map .params record.runs)
                                     ]
                                     ()
+        , test "runs: a run with its params keeps them, the others decode with none" <|
+            \_ ->
+                case runsRecord Fixtures.runsWithParamsJson of
+                    Err err ->
+                        Expect.fail err
+
+                    Ok record ->
+                        Expect.all
+                            [ \_ -> Expect.equal 3 (List.length record.runs)
+                            , \_ -> Expect.equal 0 record.skipped
+                            , \_ ->
+                                Expect.equal
+                                    [ Nothing
+                                    , Nothing
+                                    , Just [ ( "change", "mnemo-deliveries" ) ]
+                                    ]
+                                    (List.map .params record.runs)
+                            ]
+                            ()
         , test "runs: a console without token totals decodes every run with missing tokens" <|
             \_ ->
                 case runsRecord Fixtures.runsNoTokensJson of

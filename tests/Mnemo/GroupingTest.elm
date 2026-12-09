@@ -37,9 +37,9 @@ suite =
             \_ ->
                 let
                     interleaved =
-                        [ Decode.Run "a|1" "one" "passed" "2026-11-26T09:00:00Z" Nothing 1 0 Nothing
-                        , Decode.Run "b|1" "two" "passed" "2026-11-26T08:00:00Z" Nothing 1 0 Nothing
-                        , Decode.Run "a|2" "one" "passed" "2026-11-26T07:00:00Z" Nothing 1 0 Nothing
+                        [ Decode.Run "a|1" "one" "passed" "2026-11-26T09:00:00Z" Nothing 1 0 Nothing Nothing
+                        , Decode.Run "b|1" "two" "passed" "2026-11-26T08:00:00Z" Nothing 1 0 Nothing Nothing
+                        , Decode.Run "a|2" "one" "passed" "2026-11-26T07:00:00Z" Nothing 1 0 Nothing Nothing
                         ]
                 in
                 Grouping.groupRuns interleaved

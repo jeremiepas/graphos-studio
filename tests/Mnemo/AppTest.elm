@@ -17,6 +17,7 @@ import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.Fixtures as Fixtures
+import Mnemo.RunList as RunList
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Proposal as RunProposal
@@ -89,6 +90,7 @@ makeRun key status maybeTokens =
     , stepRuns = 0
     , waiting = 0
     , tokens = maybeTokens
+    , params = Nothing
     }
 
 
@@ -144,6 +146,7 @@ startAnswer =
                 , stepRuns = 0
                 , waiting = 0
                 , tokens = Nothing
+                , params = Nothing
                 }
             , steps = []
             , launch = { pid = 0, log = Nothing }
@@ -186,7 +189,7 @@ threadDetail =
         base =
             D.decodeString Decode.runDetailDecoder Fixtures.runJson
                 |> Result.withDefault
-                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing) (List.head runs)
+                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing Nothing) (List.head runs)
                     , steps = []
                     }
 
@@ -1426,6 +1429,139 @@ suite =
                     App.view proposalModel
                         |> Query.fromHtml
                         |> Query.has [ Selector.tag "button", Selector.text "Start the run" ]
+            , test "the list names a run like its pull request" <|
+                \_ ->
+                    let
+                        namedRuns =
+                            case D.decodeString Decode.runsDecoder Fixtures.runsWithParamsJson of
+                                Err _ ->
+                                    []
+
+                                Ok values ->
+                                    (Decode.decodeRuns values).runs
+
+                        model =
+                            { modelWithSession | runs = namedRuns }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "openspec: mnemo-deliveries" ]
+                        , \_ -> html |> Query.has [ Selector.text "openspec-release · r3" ]
+                        ]
+                        ()
+            , test "the run filter matches a run by its name" <|
+                \_ ->
+                    let
+                        namedRuns =
+                            case D.decodeString Decode.runsDecoder Fixtures.runsWithParamsJson of
+                                Err _ ->
+                                    []
+
+                                Ok values ->
+                                    (Decode.decodeRuns values).runs
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal 1 (List.length (RunList.filterRuns "deliveries" namedRuns))
+                        , \_ ->
+                            Expect.equal [ "run|console|r3" ]
+                                (List.map .key (RunList.filterRuns "deliveries" namedRuns))
+                        ]
+                        ()
+            , test "the graph header names the selected run like its pull request" <|
+                \_ ->
+                    let
+                        graph =
+                            graphFixture
+
+                        detail =
+                            D.decodeString Decode.runDetailDecoder Fixtures.runJson
+                                |> Result.toMaybe
+
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graph
+                                , runDetail = detail
+                            }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "dev-plan · r1" ]
+            , test "the graph header links the selected run to its pull request" <|
+                \_ ->
+                    let
+                        graph =
+                            graphFixture
+
+                        detail =
+                            D.decodeString Decode.runDetailDecoder Fixtures.runJson
+                                |> Result.toMaybe
+
+                        prStep =
+                            { key = "run|console|r1/draft-pr/-/1"
+                            , status = "passed"
+                            , attempt = 1
+                            , reason = Nothing
+                            , cardTokens = 0
+                            , promptTokens = 0
+                            , output =
+                                Just "{ \"number\": 18, \"url\": \"https://github.com/x/y/pull/18\" }"
+                            }
+
+                        baseThread =
+                            modelWithSession.thread
+
+                        stepRuns =
+                            Dict.insert prStep.key prStep baseThread.stepRuns
+
+                        thread =
+                            { baseThread | stepRuns = stepRuns }
+
+                        model =
+                            { modelWithSession
+                                | selectedRun = Just "run|console|r1"
+                                , graph = Just graph
+                                , runDetail = detail
+                                , thread = thread
+                            }
+
+                        html =
+                            App.view model |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.attribute (A.attribute "href" "https://github.com/x/y/pull/18") ]
+                        , \_ -> html |> Query.has [ Selector.text "#18" ]
+                        ]
+                        ()
+            , test "the conversation names the selected run like its pull request" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.class "mnemo-run-title", Selector.text "plan" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.class "mnemo-run-subtitle"
+                                    , Selector.text "dev-plan · waiting-1"
+                                    ]
+                        ]
+                        ()
+            , test "a run with no pull request step run shows no link" <|
+                \_ ->
+                    App.view { threadModel | graph = Just graphFixture }
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.class "mnemo-run-pr" ]
             ]
         , describe "the proposal section"
             [ test "a proposal shows its summary, Why, What Changes, capabilities, tasks and source" <|

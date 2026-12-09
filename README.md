@@ -262,6 +262,25 @@ The decoder is tested against a fixture copied byte for byte from `poc-graphos`
 fixture showed, and the live check, are in
 `openspec/changes/mnemo-proposal-summary/verification.md`.
 
+### Run names
+
+The page names a run once, with `Format.runName`, and shows that name as the
+title wherever a run is named: the list row, the graph header, the conversation
+and its decisions. A run of `openspec-release` with a `change` parameter reads
+`openspec: <change>`; a run of `studio-tweak` with a `name` parameter reads
+`tweak: <name>`; another workflow with a `change` parameter reads
+`<workflow>: <change>`; a workflow named `dev-<change>` reads `<change>`;
+otherwise the name is `<workflow> · <short id>`. The workflow and the short id
+stay beside the name in secondary text, and the full key stays the tooltip and
+the copied value. A settled step run that answered a pull request adds a
+`#<number>` link beside the name.
+
+The parameters come from the run object's optional `params`: a console that
+does not serve them still decodes the run, and an `openspec-release` run keeps
+its short form `openspec-release · <short id>` in the list until the console
+serves `params`. The run filter matches the name, the workflow and the key, and
+is case-insensitive.
+
 ### Orchestrator view
 
 The orchestrator view (`mnemo-orchestrator-view`) is read-only: it starts,
