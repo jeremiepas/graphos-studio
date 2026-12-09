@@ -228,14 +228,16 @@ The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `/api/runs/<run>/graph`, `/api/runs/<run>/proposal`,
 `/api/step-runs/<step-run>`, `/api/workflows`,
-`/api/inbox`, `/api/orchestrator` and `/api/orchestrators`. Its writes are
+`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/deliveries` and
+`/api/deliveries/<issue>`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
-`POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), and the
-Start, Stop and Beat now of an orchestrator described below. The selection and
-the CSRF token live in the console session, not in the browser. A failed read
-keeps the last data and offers a retry; a `403` refuses a note a space will not
-hold, and an empty note with no session clears.
+`POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
+Start, Stop and Beat now of an orchestrator described below, and the approval
+of a delivery described below. The selection and the CSRF token live in the
+console session, not in the browser. A failed read keeps the last data and
+offers a retry; a `403` refuses a note a space will not hold, and an empty note
+with no session clears.
 
 ### Proposal section
 
@@ -338,6 +340,58 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
+### Deliveries view
+
+The Mnemo page lists, for the selected space, either its runs or its deliveries
+(`mnemo-deliveries-view`). One switch above the list column chooses; the page
+opens on Runs, keeps the choice while it is open and across a space change, and
+stores it nowhere. The runs list, its filter and the run graph are unchanged.
+The header counts the deliveries that wait for a person once `/api/deliveries`
+has been read.
+
+The Deliveries list reads `GET /api/deliveries` when it is opened, when the
+space changes, after an approval, and on the poll while it is shown. One row per
+delivery gives its issue, its Linear state (or "not synced"), its current step
+(or "done"), who does that step ("a person" for a human step, otherwise the
+model named), its done-of-total count, its pull requests, its blocker count and
+each declared approval, given by whom or pending. A delivery waits for a person
+when its current step is human, or when a pending approval gates the current
+step. The rows are ordered waiting first, then the other deliveries not done,
+then the done ones, each by issue. A filter offers all, waiting for a person,
+moving and done with the number of rows each would show; it hides rows only and
+reads nothing again.
+
+Selecting a row reads `GET /api/deliveries/<issue>` and shows its board in the
+detail column: the steps and gates in order with their state and title, the
+current one marked by the text "current" and not by colour alone, the blockers,
+the approvals with the step each gates, whether the delivery has reached it,
+who gave it and when (or that it waits), and the last events newest first with
+step, kind, summary, author and time. The step's `model` comes from the list
+row, so a human step shows the command a person runs to record it, `mnemo
+delivery backfill <issue> --through <step> --summary "<what was delivered>"`,
+as copyable text and never a control that records it.
+
+An approval the delivery has reached and that is not given offers an Approve
+control with the page's name field. It posts `POST
+/api/deliveries/<issue>/approvals/<approval>` with the session's
+`X-CSRF-Token` and the JSON body `{"by"}`, and is disabled while it is sent. The
+page shows what the console answered: the new board on `200` (and reads the
+list again); the board kept pending, the person who gave it first and when, and
+no second approval offered on `409`; the declared approvals on `404`; the
+session-expired message on `401`. No approval is shown as given before the
+console says so, and no control is offered for an approval already given or not
+reached.
+
+A console that does not serve `/api/deliveries` (`404`) says "not served" and
+the poll does not read the route again; a retry is still offered. A failed poll
+keeps the last rows and the last board, names the route and offers a retry. A
+`404` of a board says the space no longer holds that delivery and clears the
+selection. The view never records a step, raises or resolves a problem, changes
+a gate, resumes a run, or reads the delivery canvas. The provisional fixtures,
+written from the `console-delivery` contract before that change is merged in
+`poc-graphos`, are in `tests/Mnemo/fixtures/provisional/`; group 5 of the change
+moves them out when the console serves the routes.
+
 ### Note
 
 Each space has a note, edited as a single field in the page. The text is split
@@ -380,8 +434,9 @@ a write is in flight. When a step output names `brainstorm.md` or
 then it says the text is not written yet.
 
 The page never cancels, resumes or retries a run, never edits a file or a step
-output, and writes nothing except the space selection, the note, the start and
-the answer or approval. Until `console-start-run` is applied in `poc-graphos`
+output, and writes nothing except the space selection, the note, the start, the
+answer or approval of a thread, the orchestrator controls, and the approval of
+a delivery. Until `console-start-run` is applied in `poc-graphos`
 the panel hides the workflow picker and says the console does not list startable
 workflows yet; the name field stays, so a gate of an existing run is still
 answered from the thread. The copied `console-api` fixtures, their provenance
@@ -410,7 +465,7 @@ until it can reach them.**
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
 | `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
-| `tests/` | 257 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |

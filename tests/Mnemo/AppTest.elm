@@ -15,6 +15,7 @@ import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
+import Mnemo.Deliveries as Deliveries
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
@@ -544,6 +545,7 @@ suite =
                         , "POST /api/orchestrators/<name>/start"
                         , "POST /api/orchestrators/<name>/stop"
                         , "POST /api/orchestrators/<name>/beat"
+                        , "POST /api/deliveries/<issue>/approvals/<approval>"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|
@@ -1668,6 +1670,82 @@ suite =
                         , \_ -> html |> Query.has [ Selector.text "Modified capabilities" ]
                         , \_ -> html |> Query.has [ Selector.text "Tasks" ]
                         , \_ -> html |> Query.has [ Selector.text "Source" ]
+                        ]
+                        ()
+            ]
+
+        , describe "the Runs and Deliveries switch"
+            [ test "the page opens on Runs and offers Deliveries beside it" <|
+                \_ ->
+                    let
+                        html =
+                            App.view modelWithSession |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "runs" modelWithSession.listView
+                        , \_ -> html |> Query.has [ Selector.text "Runs" ]
+                        , \_ -> html |> Query.has [ Selector.text "Deliveries" ]
+                        , \_ -> html |> Query.has [ Selector.text "r1" ]
+                        , \_ -> html |> Query.hasNot [ Selector.class "mnemo-delivery-row" ]
+                        ]
+                        ()
+            , test "selecting Deliveries shows the deliveries and Runs keeps its filter and run" <|
+                \_ ->
+                    let
+                        deliveriesAnswer =
+                            D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
+                                |> Result.withDefault { digest = Nothing, deliveries = [] }
+
+                        start =
+                            { modelWithSession
+                                | runFilter = "failed"
+                                , selectedRun = Just "run|console|r1"
+                                , deliveries = Deliveries.accept (Time.millisToPosix 0) deliveriesAnswer Deliveries.empty
+                            }
+
+                        opened =
+                            App.update (State.SelectListView "deliveries") start
+                                |> Tuple.first
+
+                        closed =
+                            App.update (State.SelectListView "runs") opened
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "deliveries" opened.listView
+                        , \_ -> Expect.equal (Just "run|console|r1") opened.selectedRun
+                        , \_ ->
+                            App.view opened
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "SOL-2062" ]
+                        , \_ -> Expect.equal "runs" closed.listView
+                        , \_ -> Expect.equal "failed" closed.runFilter
+                        , \_ -> Expect.equal (Just "run|console|r1") closed.selectedRun
+                        ]
+                        ()
+            , test "another space keeps the choice, clears the selection and reads the new space" <|
+                \_ ->
+                    let
+                        deliveriesAnswer =
+                            D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
+                                |> Result.withDefault { digest = Nothing, deliveries = [] }
+
+                        start =
+                            { modelWithSession
+                                | listView = "deliveries"
+                                , deliveries =
+                                    Deliveries.accept (Time.millisToPosix 0) deliveriesAnswer Deliveries.empty
+                                        |> Deliveries.startBoard "SOL-2062"
+                            }
+
+                        changed =
+                            App.update (State.GotSpace (Ok otherSession)) start
+                                |> Tuple.first
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "deliveries" changed.listView
+                        , \_ -> Expect.equal Nothing (Deliveries.selected changed.deliveries)
+                        , \_ -> Expect.equal Nothing (Deliveries.data (Deliveries.list changed.deliveries))
                         ]
                         ()
             ]
