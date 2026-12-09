@@ -66,6 +66,34 @@ viewGraphArea model =
                     viewGraph model graph
 
 
+{-| The selected run's title in the conversation and its decisions: the same
+name as the list and the graph header, with the workflow and the short id
+beside it in secondary text. With no detail yet, the section keeps its plain
+label so a person still sees what the panel holds.
+-}
+viewThreadTitle : Model -> List (Html Msg)
+viewThreadTitle model =
+    case model.runDetail of
+        Just detail ->
+            let
+                name =
+                    Format.runName detail.run.workflow detail.run.key detail.run.params
+
+                secondary =
+                    detail.run.workflow ++ " · " ++ Format.shortRunId detail.run.key
+            in
+            span [ A.class "mnemo-run-title", A.title detail.run.key ] [ text name ]
+                :: (if name == secondary then
+                        []
+
+                    else
+                        [ span [ A.class "mnemo-run-subtitle" ] [ text secondary ] ]
+                   )
+
+        Nothing ->
+            [ text "Conversation" ]
+
+
 {-| The conversation of the selected run (design decisions 4 and 5): its steps
 in workflow order with their status, a text for the step that waits on a
 person, the question or gate of that step, and the brainstorm and proposal
@@ -74,7 +102,7 @@ texts a step output names. The texts are read-only; the page never edits one.
 viewThread : Model -> Html Msg
 viewThread model =
     div [ A.class "mnemo-thread" ]
-        [ div [ A.class "mnemo-detail-title" ] [ text "Conversation" ]
+        [ div [ A.class "mnemo-detail-title" ] (viewThreadTitle model)
         , case ( model.selectedRun, model.runDetail ) of
             ( Just run, Just detail ) ->
                 div []

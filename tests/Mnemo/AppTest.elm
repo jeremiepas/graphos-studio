@@ -1538,6 +1538,30 @@ suite =
                         , \_ -> html |> Query.has [ Selector.text "#18" ]
                         ]
                         ()
+            , test "the conversation names the selected run like its pull request" <|
+                \_ ->
+                    let
+                        html =
+                            App.view threadModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.class "mnemo-run-title", Selector.text "plan" ]
+                        , \_ ->
+                            html
+                                |> Query.has
+                                    [ Selector.class "mnemo-run-subtitle"
+                                    , Selector.text "dev-plan · waiting-1"
+                                    ]
+                        ]
+                        ()
+            , test "a run with no pull request step run shows no link" <|
+                \_ ->
+                    App.view { threadModel | graph = Just graphFixture }
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.class "mnemo-run-pr" ]
             ]
         , describe "the proposal section"
             [ test "a proposal shows its summary, Why, What Changes, capabilities, tasks and source" <|
