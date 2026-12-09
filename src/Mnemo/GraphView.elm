@@ -401,7 +401,7 @@ viewRunTitle model graph =
               else
                 span [ A.class "mnemo-run-subtitle", A.title detail.run.key ] [ text secondary ]
               )
-            , viewPullRequestLink (Format.pullRequest (Dict.elems model.thread.stepRuns))
+            , viewPullRequestLink (Format.pullRequest (Dict.values model.thread.stepRuns))
             ]
 
         Nothing ->

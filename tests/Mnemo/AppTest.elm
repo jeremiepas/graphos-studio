@@ -1365,7 +1365,7 @@ suite =
             , test "the list names a run like its pull request" <|
                 \_ ->
                     let
-                        runs =
+                        namedRuns =
                             case D.decodeString Decode.runsDecoder Fixtures.runsWithParamsJson of
                                 Err _ ->
                                     []
@@ -1374,7 +1374,7 @@ suite =
                                     (Decode.decodeRuns values).runs
 
                         model =
-                            { modelWithSession | runs = runs }
+                            { modelWithSession | runs = namedRuns }
 
                         html =
                             App.view model |> Query.fromHtml
@@ -1387,7 +1387,7 @@ suite =
             , test "the run filter matches a run by its name" <|
                 \_ ->
                     let
-                        runs =
+                        namedRuns =
                             case D.decodeString Decode.runsDecoder Fixtures.runsWithParamsJson of
                                 Err _ ->
                                     []
@@ -1396,10 +1396,10 @@ suite =
                                     (Decode.decodeRuns values).runs
                     in
                     Expect.all
-                        [ \_ -> Expect.equal 1 (List.length (RunList.filterRuns "deliveries" runs))
+                        [ \_ -> Expect.equal 1 (List.length (RunList.filterRuns "deliveries" namedRuns))
                         , \_ ->
                             Expect.equal [ "run|console|r3" ]
-                                (List.map .key (RunList.filterRuns "deliveries" runs))
+                                (List.map .key (RunList.filterRuns "deliveries" namedRuns))
                         ]
                         ()
             , test "the graph header names the selected run like its pull request" <|
