@@ -9,8 +9,8 @@
   "mnemo": {
     "kind": "source",
     "repo": "jeremiepas/poc-graphos",
-    "rev": "d5d7b6e3cb66e46b8cc52d854cdd00e083b36cbe",
+    "rev": "11a0709cd8b527320f69c2214eda78433269a8eb",
     "subdir": "mnemo",
-    "version": "0.1.0.0"
+    "version": "0.1.0.24"
   }
 }

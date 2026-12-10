@@ -102,13 +102,14 @@ mnemo = [
     ("provisional/writes/forbidden", "writeForbiddenJson"),
     ("provisional/writes/conflict", "writeConflictJson"),
     ("provisional/writes/unprocessable", "writeUnprocessableJson"),
-    # `mnemo-deliveries`: provisional until `console-delivery` is applied.
-    # `.scripts/provisional-fixtures.sh` prints their names.
-    ("provisional/deliveries", "deliveriesJson"),
-    ("provisional/delivery", "deliveryJson"),
-    ("provisional/delivery-approve", "deliveryApproveJson"),
-    ("provisional/delivery-approve-given", "deliveryApproveGivenJson"),
-    ("provisional/delivery-approve-unknown", "deliveryApproveUnknownJson"),
+    # `mnemo-deliveries`: copies of the files `console-delivery` emits, merged
+    # in `poc-graphos` (`console-delivery-pin`). The scenario data of
+    # tests/Mnemo/DeliveryScenarios.elm is written by hand and not checked here.
+    ("deliveries", "deliveriesJson"),
+    ("delivery", "deliveryJson"),
+    ("delivery-approve", "deliveryApproveJson"),
+    ("delivery-approve-given", "deliveryApproveGivenJson"),
+    ("delivery-approve-unknown", "deliveryApproveUnknownJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()
