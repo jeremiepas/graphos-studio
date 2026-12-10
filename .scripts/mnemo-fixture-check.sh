@@ -34,6 +34,12 @@ COPIED=(
   "start-parameter-missing.json:provisional"
   "inbox.json:merged"
   "provisional/step-run-proposal.json:written-here"
+  # console-delivery (merged as poc-graphos #68, pinned by console-delivery-pin).
+  "deliveries.json:merged"
+  "delivery.json:merged"
+  "delivery-approve.json:merged"
+  "delivery-approve-given.json:merged"
+  "delivery-approve-unknown.json:merged"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

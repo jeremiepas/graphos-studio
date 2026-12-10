@@ -898,6 +898,10 @@ viewDeliveryEvents events =
             )
 
 
+{-| The tone of a board row's state. The console (`mnemo delivery status`) names
+the states `done`, `current`, `confirm`, `problem` and `todo`; the other words
+are those of the run board, kept for a console that uses them.
+-}
 deliveryStateTone : String -> String
 deliveryStateTone state =
     case state of
@@ -907,8 +911,14 @@ deliveryStateTone state =
         "passed" ->
             "success"
 
+        "current" ->
+            "accent"
+
         "running" ->
             "accent"
+
+        "confirm" ->
+            "warning"
 
         "waiting" ->
             "warning"

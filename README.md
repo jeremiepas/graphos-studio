@@ -52,7 +52,7 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `d5d7b6e3cb66e46b8cc52d854cdd00e083b36cbe`, built once from `mnemo/` with the
+  `11a0709cd8b527320f69c2214eda78433269a8eb` (mnemo 0.1.0.24), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
 
 Bump a pin by editing `dev-stack/pins.json` and running
@@ -406,10 +406,16 @@ the poll does not read the route again; a retry is still offered. A failed poll
 keeps the last rows and the last board, names the route and offers a retry. A
 `404` of a board says the space no longer holds that delivery and clears the
 selection. The view never records a step, raises or resolves a problem, changes
-a gate, resumes a run, or reads the delivery canvas. The provisional fixtures,
-written from the `console-delivery` contract before that change is merged in
-`poc-graphos`, are in `tests/Mnemo/fixtures/provisional/`; group 5 of the change
-moves them out when the console serves the routes.
+a gate, resumes a run, or reads the delivery canvas. The pinned console
+(`11a0709`, mnemo 0.1.0.24) serves the delivery routes. Their fixtures
+(`deliveries.json`, `delivery.json`, `delivery-approve.json`,
+`delivery-approve-given.json`, `delivery-approve-unknown.json` in
+`tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits
+in `poc-graphos` `mnemo/test/fixtures/console-api/`, listed as merged by
+`.scripts/mnemo-fixture-check.sh`. The emitted samples hold no human step and no
+synced or done delivery, so the tests of the waiting rule, the row order, the
+filter counts and the human-step board also read hand-written scenario data in
+`tests/Mnemo/DeliveryScenarios.elm`, which is not a contract fixture.
 
 ### Note
 

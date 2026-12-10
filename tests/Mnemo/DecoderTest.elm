@@ -7,6 +7,7 @@ fail the decoder, not silently become a default.
 import Expect
 import Json.Decode as D
 import Mnemo.Decode as Decode
+import Mnemo.DeliveryScenarios as Scenarios
 import Mnemo.Fixtures as Fixtures
 import Test exposing (Test, describe, test)
 
@@ -653,9 +654,51 @@ suite =
             ]
 
         , describe "deliveries"
-            [ test "the list: the four deliveries and the approval each declares" <|
+            [ test "the emitted list: SOL-1 at lc with w3 given, SOL-2 at wt with w3 pending" <|
                 \_ ->
                     case decode Decode.deliveriesDecoder Fixtures.deliveriesJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            case answer.deliveries of
+                                [ first, second ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal (Just "a7c3486d312d3d5a59e530d8081bec25") answer.digest
+                                        , \_ -> Expect.equal "SOL-1" first.workflow
+                                        , \_ -> Expect.equal Nothing first.linear
+                                        , \_ -> Expect.equal (Just "lc") first.current
+                                        , \_ -> Expect.equal Nothing first.model
+                                        , \_ -> Expect.equal ( 2, 4 ) ( first.done, first.total )
+                                        , \_ -> Expect.equal [] first.prs
+                                        , \_ -> Expect.equal [] first.blockers
+                                        , \_ ->
+                                            Expect.equal
+                                                [ { id = "w3"
+                                                  , label = "W.3. Approbation"
+                                                  , gates = "wt"
+                                                  , given = Just { by = "ana", at = "2026-12-01T10:00:02Z" }
+                                                  , reached = False
+                                                  }
+                                                ]
+                                                first.approvals
+                                        , \_ -> Expect.equal "SOL-2" second.workflow
+                                        , \_ -> Expect.equal (Just "wt") second.current
+                                        , \_ -> Expect.equal ( 1, 4 ) ( second.done, second.total )
+                                        , \_ -> Expect.equal Nothing (List.head second.approvals |> Maybe.andThen .given)
+                                        , \_ -> Expect.equal (Just "wt") (List.head second.approvals |> Maybe.map .gates)
+                                        , \_ ->
+                                            Expect.equal
+                                                [ "W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`" ]
+                                                second.blockers
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the fixture does not hold two deliveries"
+            , test "the scenario list: the four deliveries and the approval each declares" <|
+                \_ ->
+                    case decode Decode.deliveriesDecoder Scenarios.deliveriesScenarioJson of
                         Err err ->
                             Expect.fail err
 
@@ -678,10 +721,49 @@ suite =
                                         ()
 
                                 _ ->
-                                    Expect.fail "the fixture does not hold four deliveries"
-            , test "the board: s10 current and human, w3 given by Jeremie at 10:07" <|
+                                    Expect.fail "the scenario does not hold four deliveries"
+            , test "the emitted board: SOL-1 at lc, the g_x gate, w3 given by ana at 10:00:02" <|
                 \_ ->
                     case decode Decode.boardDecoder Fixtures.deliveryJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok board ->
+                            let
+                                currentStep =
+                                    List.filter .current board.steps |> List.head
+
+                                gates =
+                                    List.filter .gate board.steps
+                            in
+                            Expect.all
+                                [ \_ -> Expect.equal "SOL-1" board.workflow
+                                , \_ -> Expect.equal (Just "lc") board.current
+                                , \_ -> Expect.equal [] board.blockers
+                                , \_ -> Expect.equal (Just "664dbc1a6dd9701acd82d474b8f4a93d") board.digest
+                                , \_ -> Expect.equal [ "s0", "wt", "lc", "s6", "g_x" ] (List.map .id board.steps)
+                                , \_ -> Expect.equal [ "done", "done", "current", "todo", "confirm" ] (List.map .state board.steps)
+                                , \_ -> Expect.equal (Just "lc") (Maybe.map .id currentStep)
+                                , \_ -> Expect.equal (Just "2. Linear comment") (Maybe.map .title currentStep)
+                                , \_ -> Expect.equal [ "g_x" ] (List.map .id gates)
+                                , \_ ->
+                                    Expect.equal
+                                        (Just { by = "ana", at = "2026-12-01T10:00:02Z" })
+                                        (board.approvals |> List.head |> Maybe.andThen .given)
+                                , \_ -> Expect.equal (Just True) (board.approvals |> List.head |> Maybe.map .reached)
+                                , \_ -> Expect.equal (Just "wt") (board.approvals |> List.head |> Maybe.map .gates)
+                                , \_ ->
+                                    Expect.equal
+                                        [ { step = "wt", kind = "record", summary = "recorded wt", by = Just "walker", at = "2026-12-01T10:00:03Z" }
+                                        , { step = "wt", kind = "approve", summary = "w3", by = Just "ana", at = "2026-12-01T10:00:02Z" }
+                                        , { step = "s0", kind = "record", summary = "recorded s0", by = Just "walker", at = "2026-12-01T10:00:01Z" }
+                                        ]
+                                        board.events
+                                ]
+                                ()
+            , test "the scenario board: s10 current and human, w3 given by Jeremie at 10:07" <|
+                \_ ->
+                    case decode Decode.boardDecoder Scenarios.deliveryHumanStepJson of
                         Err err ->
                             Expect.fail err
 
@@ -712,11 +794,15 @@ suite =
 
                         Ok board ->
                             Expect.all
-                                [ \_ -> Expect.equal (Just "wt") board.current
+                                [ \_ -> Expect.equal "SOL-2" board.workflow
+                                , \_ -> Expect.equal (Just "wt") board.current
                                 , \_ ->
                                     Expect.equal
                                         (Just { by = "ana", at = "2026-12-01T10:12:00Z" })
                                         (board.approvals |> List.head |> Maybe.andThen .given)
+                                , \_ -> Expect.equal (Just True) (board.approvals |> List.head |> Maybe.map .reached)
+                                , \_ -> Expect.equal [ "approve", "record" ] (List.map .kind board.events)
+                                , \_ -> Expect.equal (Just "46ffe4b8341324a51b6c2c4b763e2caa") board.digest
                                 ]
                                 ()
             , test "a 409 names who gave it first and when" <|
@@ -727,8 +813,12 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal 409 refusal.status
-                        , \_ -> Expect.equal (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" }) refusal.given
+                        , \_ -> Expect.equal (Just { by = "ana", at = "2026-12-01T10:00:02Z" }) refusal.given
                         , \_ -> Expect.equal True (String.contains "already given" refusal.message)
+                        , \_ ->
+                            Expect.equal
+                                "the approval w3 is already given by ana at 2026-12-01T10:00:02Z; nothing was written"
+                                refusal.message
                         ]
                         ()
             , test "a 404 names the declared approvals" <|
@@ -741,6 +831,10 @@ suite =
                         [ \_ -> Expect.equal 404 refusal.status
                         , \_ -> Expect.equal ["w3"] refusal.declared
                         , \_ -> Expect.equal Nothing refusal.given
+                        , \_ ->
+                            Expect.equal
+                                "the approval lc is not declared in the catalogue (declared: w3)"
+                                refusal.message
                         ]
                         ()
             , test "a renamed field of a delivery fails the decoder" <|

@@ -16,6 +16,7 @@ import Mnemo.App as App
 import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Deliveries as Deliveries
+import Mnemo.DeliveryScenarios as Scenarios
 import Mnemo.Fixtures as Fixtures
 import Mnemo.RunList as RunList
 import Mnemo.Heartbeats as Heartbeats
@@ -1829,7 +1830,7 @@ suite =
                 \_ ->
                     let
                         deliveriesAnswer =
-                            D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
+                            D.decodeString Decode.deliveriesDecoder Scenarios.deliveriesScenarioJson
                                 |> Result.withDefault { digest = Nothing, deliveries = [] }
 
                         start =
@@ -1863,7 +1864,7 @@ suite =
                 \_ ->
                     let
                         deliveriesAnswer =
-                            D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
+                            D.decodeString Decode.deliveriesDecoder Scenarios.deliveriesScenarioJson
                                 |> Result.withDefault { digest = Nothing, deliveries = [] }
 
                         start =

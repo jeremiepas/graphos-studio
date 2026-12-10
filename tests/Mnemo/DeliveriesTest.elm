@@ -2,7 +2,10 @@ module Mnemo.DeliveriesTest exposing (suite)
 
 {-| The Deliveries view: the list of the selected space, the board of one, the
 approval of a reached approval, and what a failed or unserved read leaves on the
-page. Every answer comes from a fixture; no test reaches a console.
+page. No test reaches a console. The approval's answers are the contract
+fixtures copied from `poc-graphos` (`Mnemo.Fixtures`); the list and the board of
+a human step are the scenario data of `Mnemo.DeliveryScenarios`, because the
+copied samples hold no human step, no synced or done delivery.
 -}
 
 import Expect
@@ -12,6 +15,7 @@ import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.Decode as Decode exposing (Board, Deliveries, Delivery, Session)
 import Mnemo.Deliveries as Deliveries
+import Mnemo.DeliveryScenarios as Scenarios
 import Mnemo.Fixtures as Fixtures
 import Mnemo.State as State
 import Test exposing (Test, describe, test)
@@ -38,6 +42,14 @@ at =
 
 listAnswer : Deliveries
 listAnswer =
+    decode { digest = Nothing, deliveries = [] } Decode.deliveriesDecoder Scenarios.deliveriesScenarioJson
+
+
+{-| The list the pinned console emits (`Fixtures.deliveriesJson`): `SOL-1`
+moving at `lc`, `SOL-2` waiting at `wt` for `w3`.
+-}
+emittedListAnswer : Deliveries
+emittedListAnswer =
     decode { digest = Nothing, deliveries = [] } Decode.deliveriesDecoder Fixtures.deliveriesJson
 
 
@@ -65,6 +77,14 @@ emptyBoard =
 
 boardAnswer : Board
 boardAnswer =
+    decode emptyBoard Decode.boardDecoder Scenarios.deliveryHumanStepJson
+
+
+{-| The board the pinned console emits (`Fixtures.deliveryJson`): `SOL-1` at
+`lc`, five rows with the `g_x` gate.
+-}
+emittedBoardAnswer : Board
+emittedBoardAnswer =
     decode emptyBoard Decode.boardDecoder Fixtures.deliveryJson
 
 
@@ -193,6 +213,24 @@ suite =
                     App.view (model loadedDeliveries)
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "2 waiting for a person" ]
+            , test "the emitted list: SOL-2 waits for w3 at wt, SOL-1 moves, first the waiting one" <|
+                \_ ->
+                    let
+                        emitted =
+                            emittedListAnswer.deliveries
+
+                        counts =
+                            Deliveries.counts emitted
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal [ "SOL-2", "SOL-1" ] (List.map .workflow (Deliveries.ordered emitted))
+                        , \_ -> Expect.equal { all = 2, waiting = 1, moving = 1, done = 0 } counts
+                        , \_ ->
+                            App.view (model (Deliveries.accept at emittedListAnswer Deliveries.empty))
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "1 waiting for a person" ]
+                        ]
+                        ()
             ]
         , describe "the list"
             [ test "the rows show the issue, the stage, who, the counts and the pull requests" <|
@@ -396,6 +434,45 @@ suite =
                             , Selector.attribute (A.attribute "role" "group")
                             ]
                         |> Query.count (\count -> Expect.equal 14 count)
+            , test "the emitted board shows its five rows, lc current and the g_x gate" <|
+                \_ ->
+                    let
+                        html =
+                            App.view
+                                (model
+                                    (Deliveries.acceptBoard emittedBoardAnswer
+                                        (Deliveries.startBoard "SOL-1"
+                                            (Deliveries.accept at emittedListAnswer Deliveries.empty)
+                                        )
+                                    )
+                                )
+                                |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-delivery-step" ]
+                                |> Query.count (\count -> Expect.equal 5 count)
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-delivery-step-current" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.text "lc" ]
+                        , \_ -> html |> Query.has [ Selector.text "w3 given by ana at 2026-12-01T10:00:02Z" ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Approve w3" ]
+                        , \_ ->
+                            -- The console names the current step `current` and a gate to confirm `confirm`;
+                            -- both keep a tone, so the current step stays highlighted on the real console.
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-delivery-step-current" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.class "badge-accent", Selector.text "current" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "badge-warning", Selector.text "confirm" ]
+                                |> Query.count (Expect.equal 1)
+                        ]
+                        ()
             , test "an approval already given at wt shows Jeremie and offers no control" <|
                 \_ ->
                     let
@@ -630,7 +707,7 @@ suite =
                         [ \_ ->
                             html
                                 |> Query.has
-                                    [ Selector.text "w3 is already given by Jeremie at 2026-12-01T10:07:23Z."
+                                    [ Selector.text "w3 is already given by ana at 2026-12-01T10:00:02Z."
                                     ]
                         , \_ -> html |> Query.hasNot [ Selector.text "Approve w3" ]
                         , \_ ->

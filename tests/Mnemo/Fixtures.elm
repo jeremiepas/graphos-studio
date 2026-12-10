@@ -846,341 +846,56 @@ proposalJson =
 """
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/deliveries.json`:
-four deliveries, at a human `s10`, at `wt` with `w3` pending, never synced, and
-done. Written from the contract of `console-delivery` until that change is
-merged in `poc-graphos`.
+{-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/deliveries.json`
+at `11a0709` (mnemo 0.1.0.24), in `tests/Mnemo/fixtures/deliveries.json`: two
+deliveries, `SOL-1` at `lc` with `w3` given by `ana`, and `SOL-2` at `wt` with
+`w3` pending and its blocker. The JSON escapes `\u003c`/`\u003e` of the
+blocker are written as `<`/`>` here, the same string once decoded.
 -}
 deliveriesJson : String
 deliveriesJson =
-    """
-{
-  "deliveries": [
-    {
-      "workflow": "SOL-2062",
-      "linear": "In Progress",
-      "current": "s10",
-      "model": "human",
-      "done": 10,
-      "total": 14,
-      "prs": [
-        "org/repo#98 OPEN"
-      ],
-      "blockers": [
-        "human only"
-      ],
-      "approvals": [
-        {
-          "id": "w3",
-          "label": "W.3. Approbation",
-          "gates": "s10",
-          "given": {
-            "by": "Jeremie",
-            "at": "2026-12-01T10:07:23Z"
-          }
-        }
-      ]
-    },
-    {
-      "workflow": "SOL-2",
-      "linear": "In Progress",
-      "current": "wt",
-      "model": "claude-sonnet-4",
-      "done": 3,
-      "total": 19,
-      "prs": [
-        "org/repo#12 OPEN"
-      ],
-      "blockers": [
-        "the pull request #14 has a failed check"
-      ],
-      "approvals": [
-        {
-          "id": "w3",
-          "label": "W.3. Approbation",
-          "gates": "wt",
-          "given": null
-        }
-      ]
-    },
-    {
-      "workflow": "SOL-4",
-      "linear": null,
-      "current": "s2",
-      "model": null,
-      "done": 1,
-      "total": 19,
-      "prs": [],
-      "blockers": [],
-      "approvals": [
-        {
-          "id": "w3",
-          "label": "W.3. Approbation",
-          "gates": "wt",
-          "given": null
-        }
-      ]
-    },
-    {
-      "workflow": "SOL-3",
-      "linear": "Done",
-      "current": null,
-      "model": null,
-      "done": 19,
-      "total": 19,
-      "prs": [],
-      "blockers": [],
-      "approvals": []
-    }
-  ],
-  "digest": "d1e1f0a2"
-}
+    """{"deliveries":[{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation"}],"blockers":[],"current":"lc","done":2,"linear":null,"model":null,"prs":[],"total":4,"workflow":"SOL-1"},{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation"}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"current":"wt","done":1,"linear":null,"model":null,"prs":[],"total":4,"workflow":"SOL-2"}],"digest":"a7c3486d312d3d5a59e530d8081bec25"}
 """
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery.json`: the
-board of `SOL-2062`, current step `s10` and human, `w3` given by `Jeremie` at
-10:07.
+{-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/delivery.json`
+at `11a0709`, in `tests/Mnemo/fixtures/delivery.json`: the board of `SOL-1`,
+current step `lc`, a `g_x` gate, `w3` given by `ana` and three events.
 -}
 deliveryJson : String
 deliveryJson =
-    """
-{
-  "workflow": "SOL-2062",
-  "current": "s10",
-  "blockers": [
-    "human only"
-  ],
-  "steps": [
-    {
-      "id": "s0",
-      "title": "Fetch the Linear issue",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s1",
-      "title": "Dossier index",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s2",
-      "title": "plan.md",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s3",
-      "title": "Impact graph",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s4",
-      "title": "Sub-tasks",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s5",
-      "title": "OpenSpec change",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s6",
-      "title": "Code and tests",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s7",
-      "title": "Open the pull request",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s8",
-      "title": "Review and CI loop",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s9",
-      "title": "Ready to merge",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s10",
-      "title": "Human merges",
-      "state": "waiting",
-      "gate": false,
-      "current": true
-    },
-    {
-      "id": "pf",
-      "title": "Proofs after the merge",
-      "state": "todo",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "ld",
-      "title": "Linear Done",
-      "state": "todo",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "cl",
-      "title": "Worktree and branch removed",
-      "state": "todo",
-      "gate": false,
-      "current": false
-    }
-  ],
-  "approvals": [
-    {
-      "id": "w3",
-      "label": "W.3. Approbation",
-      "gates": "s10",
-      "given": {
-        "by": "Jeremie",
-        "at": "2026-12-01T10:07:23Z"
-      },
-      "reached": true
-    }
-  ],
-  "events": [
-    {
-      "step": "s10",
-      "kind": "approve",
-      "summary": "w3",
-      "by": "Jeremie",
-      "at": "2026-12-01T10:07:23Z"
-    }
-  ],
-  "digest": "b4a7c210"
-}
+    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"current":"lc","digest":"664dbc1a6dd9701acd82d474b8f4a93d","events":[{"at":"2026-12-01T10:00:03Z","by":"walker","kind":"record","step":"wt","summary":"recorded wt"},{"at":"2026-12-01T10:00:02Z","by":"ana","kind":"approve","step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:01Z","by":"walker","kind":"record","step":"s0","summary":"recorded s0"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":false,"gate":false,"id":"wt","state":"done","title":"1. Worktree"},{"current":true,"gate":false,"id":"lc","state":"current","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"workflow":"SOL-1"}
 """
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/delivery-approve.json`:
-the board a `200` answers, at `wt` with `w3` given by `ana`.
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/delivery-approve.json` at `11a0709`, in
+`tests/Mnemo/fixtures/delivery-approve.json`: the board a `200` answers, `SOL-2`
+at `wt` with `w3` given by `ana` at 10:12.
 -}
 deliveryApproveJson : String
 deliveryApproveJson =
-    """
-{
-  "workflow": "SOL-2",
-  "current": "wt",
-  "blockers": [],
-  "steps": [
-    {
-      "id": "s0",
-      "title": "Fetch the Linear issue",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s1",
-      "title": "Dossier index",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s2",
-      "title": "plan.md",
-      "state": "done",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "wt",
-      "title": "Worktree",
-      "state": "running",
-      "gate": false,
-      "current": true
-    },
-    {
-      "id": "lc",
-      "title": "Linear comment and In Progress",
-      "state": "todo",
-      "gate": false,
-      "current": false
-    },
-    {
-      "id": "s6",
-      "title": "Code and tests",
-      "state": "todo",
-      "gate": false,
-      "current": false
-    }
-  ],
-  "approvals": [
-    {
-      "id": "w3",
-      "label": "W.3. Approbation",
-      "gates": "wt",
-      "given": {
-        "by": "ana",
-        "at": "2026-12-01T10:12:00Z"
-      },
-      "reached": true
-    }
-  ],
-  "events": [
-    {
-      "step": "wt",
-      "kind": "approve",
-      "summary": "w3",
-      "by": "ana",
-      "at": "2026-12-01T10:12:00Z"
-    }
-  ],
-  "digest": "c05be1f7"
-}
+    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:12:00Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"current":"wt","digest":"46ffe4b8341324a51b6c2c4b763e2caa","events":[{"at":"2026-12-01T10:12:00Z","by":"ana","kind":"approve","step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:04Z","by":"walker","kind":"record","step":"s0","summary":"recorded s0"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"workflow":"SOL-2"}
 """
 
 
-{-| Provisional fixture
-`tests/Mnemo/fixtures/provisional/delivery-approve-given.json`: the `409` of an
-approval someone gave first.
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/delivery-approve-given.json` at `11a0709`, in
+`tests/Mnemo/fixtures/delivery-approve-given.json`: the `409` of an approval
+`ana` gave first.
 -}
 deliveryApproveGivenJson : String
 deliveryApproveGivenJson =
-    """
-{
-  "error": "the approval w3 is already given by Jeremie at 2026-12-01T10:07:23Z",
-  "by": "Jeremie",
-  "at": "2026-12-01T10:07:23Z"
-}
+    """{"at":"2026-12-01T10:00:02Z","by":"ana","error":"the approval w3 is already given by ana at 2026-12-01T10:00:02Z; nothing was written"}
 """
 
 
-{-| Provisional fixture
-`tests/Mnemo/fixtures/provisional/delivery-approve-unknown.json`: the `404` of
-an approval the catalogue does not declare, naming the declared approvals.
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/delivery-approve-unknown.json` at `11a0709`, in
+`tests/Mnemo/fixtures/delivery-approve-unknown.json`: the `404` of an approval
+the catalogue does not declare, naming the declared approvals.
 -}
 deliveryApproveUnknownJson : String
 deliveryApproveUnknownJson =
-    """
-{
-  "error": "the catalogue declares only w3",
-  "approvals": ["w3"]
-}
+    """{"approvals":["w3"],"error":"the approval lc is not declared in the catalogue (declared: w3)"}
 """
