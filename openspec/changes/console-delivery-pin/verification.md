@@ -92,12 +92,14 @@ values, and the encoder's output form (keys sorted, one line, `<`/`>` escaped as
 | `delivery-approve-unknown.json` | `.error`: "the catalogue declares only w3" → "the approval lc is not declared in the catalogue (declared: w3)" | Decoder: none. No test asserted the provisional text (the view composes "the catalogue declares w3." from `.approvals`, unchanged); `DecoderTest` now asserts the emitted message. |
 | | `.approvals`: `["w3"]` in both | none |
 
-**Note, not fixed here (view change, a non-goal):** the console's board states are `done`, `current`,
-`waiting`, `todo`, `problem` (`Mnemo.Domain.Delivery.deliveryStateName`), plus the canvas states `confirm`,
-`human`, `align` for gates. `RunList.deliveryStateTone` maps `done`, `passed`, `running`, `waiting`, `failed`,
-`problem`; `current` and `confirm` fall to the `muted` tone. The state is still written as text and the current
-step keeps its "· current" marker, so status is not colour alone, but the current step is no longer accented.
-A follow-up can add `current` (and `confirm`) to the tone map.
+**Fixed here (a mapping to the console's words, not new behaviour):** the console's board states are `done`,
+`current`, `waiting`, `todo`, `problem` (`Mnemo.Domain.Delivery.deliveryStateName`), plus the canvas states `confirm`,
+`human`, `align` for gates. `RunList.deliveryStateTone` knew only `done`, `passed`, `running`, `waiting`, `failed`,
+`problem`, so on the pinned console the current step lost its accent. It now maps `current` to `accent` and `confirm`
+to `warning`. Check first: the emitted-board test of `DeliveriesTest` asserts the current step's badge is
+`badge-accent` and the `g_x` gate's `confirm` badge is `badge-warning`; it failed before the change
+(`✗ has class "badge-accent"`, 38 passed, 1 failed) and passes after (`elm-test` 433 passed, 0 failed;
+`elm-review` "I found no errors!").
 
 ### Tests
 

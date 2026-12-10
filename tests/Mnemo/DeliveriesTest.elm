@@ -460,6 +460,17 @@ suite =
                                 |> Query.has [ Selector.text "lc" ]
                         , \_ -> html |> Query.has [ Selector.text "w3 given by ana at 2026-12-01T10:00:02Z" ]
                         , \_ -> html |> Query.hasNot [ Selector.text "Approve w3" ]
+                        , \_ ->
+                            -- The console names the current step `current` and a gate to confirm `confirm`;
+                            -- both keep a tone, so the current step stays highlighted on the real console.
+                            html
+                                |> Query.findAll [ Selector.class "mnemo-delivery-step-current" ]
+                                |> Query.index 0
+                                |> Query.has [ Selector.class "badge-accent", Selector.text "current" ]
+                        , \_ ->
+                            html
+                                |> Query.findAll [ Selector.class "badge-warning", Selector.text "confirm" ]
+                                |> Query.count (Expect.equal 1)
                         ]
                         ()
             , test "an approval already given at wt shows Jeremie and offers no control" <|
