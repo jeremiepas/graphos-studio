@@ -6,6 +6,7 @@ module SliceTest exposing (suite)
 
 import Expect
 import Json.Decode as D
+import ServerFixtures as Server
 import SliceFixtures as F
 import Studio.Api as Api
 import Studio.Data.Slice as Slice
@@ -104,6 +105,47 @@ suite =
                 \_ ->
                     Slice.errorFromStatus 500 "oops"
                         |> Expect.equal (Slice.ServerError 500 "HTTP 500")
+            ]
+        , describe "bodies emitted by graphos serve (origin/main)"
+            [ test "overview: totals, 44 derived aggregates, hash" <|
+                \_ ->
+                    D.decodeString Slice.overviewDecoder Server.overview
+                        |> Result.map (\o -> ( ( o.nodeCount, o.edgeCount, o.communityCount ), ( List.length o.aggregates, o.derived ), o.graphHash ))
+                        |> Expect.equal (Ok ( ( 16001, 37760, 44 ), ( 44, True ), "876a7e7d" ))
+            , test "first community page: hubs first, N of M, cursor under the same hash" <|
+                \_ ->
+                    D.decodeString Slice.communityPageDecoder Server.communityFirst
+                        |> Result.map
+                            (\p ->
+                                ( ( p.totalMembers, p.loadedThrough, p.nextCursor )
+                                , List.map .id p.nodes
+                                , ( List.length p.edges, p.graphHash )
+                                )
+                            )
+                        |> Expect.equal (Ok ( ( 100, 3, Just "876a7e7d:3" ), [ "n4_0", "n4_47", "n4_93" ], ( 3, "876a7e7d" ) ))
+            , test "last community page: no cursor, every member loaded" <|
+                \_ ->
+                    D.decodeString Slice.communityPageDecoder Server.communityLast
+                        |> Result.map (\p -> ( p.nextCursor, p.loadedThrough, p.offset ))
+                        |> Expect.equal (Ok ( Nothing, 100, 99 ))
+            , test "a page size of 10^9 comes back capped at 2,000 and says so" <|
+                \_ ->
+                    D.decodeString Slice.communityPageDecoder Server.communityCapped
+                        |> Result.map (\p -> ( p.size.requested, p.size.effective, p.size.capped ))
+                        |> Expect.equal (Ok ( Just 1000000000, 2000, True ))
+            , test "neighbourhood: focus first, node cap and per-direction flags" <|
+                \_ ->
+                    D.decodeString Slice.neighborhoodDecoder Server.neighborhood
+                        |> Result.map (\s -> ( List.map .id s.nodes, s.nodeCap.effective, ( s.truncatedOut, s.truncatedIn ) ))
+                        |> Expect.equal (Ok ( [ "mod_Auth", "n1_1", "n1_10" ], 3, ( True, True ) ))
+            , test "404 body names the unknown node" <|
+                \_ ->
+                    Slice.errorFromStatus 404 Server.notFound
+                        |> Expect.equal (Slice.NotFound "node not found: nope")
+            , test "409 body is a stale cursor" <|
+                \_ ->
+                    Slice.errorFromStatus 409 Server.staleCursor
+                        |> Expect.equal (Slice.StaleCursor "cursor was issued for a previous graph; restart paging")
             ]
         , describe "slice URLs"
             [ test "overview" <|
