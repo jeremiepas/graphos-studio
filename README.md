@@ -530,6 +530,14 @@ deep link (`#/n/<community>/<node>`) requests the overview, that community,
 then the node's neighbourhood, and nothing else; an unknown node degrades to
 its community.
 
+The resident nodes stay within a budget (20,000 by default): when a slice
+arrives above it, whole slices are evicted, least recently viewed first, never
+the current community, the selected node's neighbourhood, the selection or a
+pinned node (**Pin** in the node panel). An evicted community is drawn as a
+faded dashed dot and fetched again on return; resident communities have a solid
+ring. The top bar counts slices in flight, and a failed slice request shows a
+toast with **Retry**.
+
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
 cursor, drops the resident slices, keeps the position, reloads the overview and

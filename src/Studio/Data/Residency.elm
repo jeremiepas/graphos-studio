@@ -2,6 +2,7 @@ module Studio.Data.Residency exposing
     ( CommunityState(..)
     , Entry
     , Progress
+    , Protection
     , SliceKey(..)
     , Store
     , addCommunityPage
@@ -9,10 +10,12 @@ module Studio.Data.Residency exposing
     , clearInFlight
     , communityState
     , empty
+    , enforceBudget
     , hasSlice
     , isInFlight
     , keyString
     , markInFlight
+    , noProtection
     , residentCount
     , residentNodes
     , toGraph
@@ -204,9 +207,21 @@ touch key store =
         store
 
 
-{-| Merge one community page into its entry (created on the first page). -}
+{-| Merge one community page into its entry (created on the first page). A
+later page whose community was evicted meanwhile is dropped: its walk restarts
+from the first page when the user returns.
+-}
 addCommunityPage : Slice.CommunityPage -> Store -> Store
 addCommunityPage page store =
+    if page.offset > 0 && not (hasSlice (CommunitySlice page.community) store) then
+        clearInFlight (CommunitySlice page.community) store
+
+    else
+        addPage page store
+
+
+addPage : Slice.CommunityPage -> Store -> Store
+addPage page store =
     let
         key =
             CommunitySlice page.community
@@ -281,3 +296,90 @@ newEntry key =
 byId : (a -> String) -> List a -> Dict String a
 byId toId xs =
     Dict.fromList (List.map (\x -> ( toId x, x )) xs)
+
+
+
+-- BUDGET (LRU, slice-granular)
+
+
+{-| What eviction must not remove: whole slices (the current community, the
+selected node's neighbourhood) and single nodes (the selection, a path
+highlight, pinned nodes). A protected node of an evicted slice stays resident
+as a retained node until it is no longer protected.
+-}
+type alias Protection =
+    { keys : List SliceKey
+    , nodes : Set String
+    }
+
+
+noProtection : Protection
+noProtection =
+    { keys = [], nodes = Set.empty }
+
+
+{-| Evict least-recently-viewed slices until the resident nodes fit `budget`
+(or only protected slices remain). Returns the evicted keys, oldest first.
+Retained nodes that are no longer protected, or that a remaining slice holds
+again, are released.
+-}
+enforceBudget : Int -> Protection -> Store -> ( Store, List SliceKey )
+enforceBudget budget protection store =
+    let
+        protectedKeys =
+            Set.fromList (List.map keyString protection.keys)
+
+        candidates =
+            Dict.values store.entries
+                |> List.filter (\e -> not (Set.member (keyString e.key) protectedKeys))
+                |> List.sortBy .lastUsed
+
+        go s evicted remaining =
+            if residentCount s <= budget then
+                ( s, List.reverse evicted )
+
+            else
+                case remaining of
+                    [] ->
+                        ( s, List.reverse evicted )
+
+                    e :: rest ->
+                        go (evict protection e s) (e.key :: evicted) rest
+
+        ( trimmed, evictedKeys ) =
+            go (releaseRetained protection store) [] candidates
+    in
+    ( releaseRetained protection trimmed, evictedKeys )
+
+
+evict : Protection -> Entry -> Store -> Store
+evict protection entry store =
+    let
+        k =
+            keyString entry.key
+
+        remaining =
+            Dict.remove k store.entries
+
+        keep =
+            Dict.filter (\nid _ -> Set.member nid protection.nodes) entry.nodes
+    in
+    { store
+        | entries = remaining
+        , retained = Dict.union store.retained keep
+        , inFlight = Set.remove k store.inFlight
+    }
+
+
+releaseRetained : Protection -> Store -> Store
+releaseRetained protection store =
+    let
+        held =
+            Dict.foldl (\_ e acc -> Dict.union acc e.nodes) Dict.empty store.entries
+    in
+    { store
+        | retained =
+            Dict.filter
+                (\nid _ -> Set.member nid protection.nodes && not (Dict.member nid held))
+                store.retained
+    }

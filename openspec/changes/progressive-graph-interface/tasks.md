@@ -18,14 +18,14 @@ Client half of Graphos `progressive-graph-interface` (its unchecked tasks 2.1–
 
 ## 3. Memory budget and eviction [2.3]
 
-- [ ] 3.1 Slice-granular LRU with a protection set (current community, selection, pinned nodes; path highlight when the Studio has one); evicted communities fall back to their aggregate dot and refetch on return
-- [ ] 3.2 Check: four 2,000-node communities under a 5,000 budget stay within budget with the current community intact and protected nodes kept; returning to an evicted community refetches
+- [x] 3.1 Slice-granular LRU with a protection set (current community, selection, pinned nodes; path highlight when the Studio has one); evicted communities fall back to their aggregate dot and refetch on return — `Residency.enforceBudget`, default budget 20,000 nodes; the Studio has no path highlight yet, the protection set takes any node set (tested with a cross-community path)
+- [x] 3.2 Check: four 2,000-node communities under a 5,000 budget stay within budget with the current community intact and protected nodes kept; returning to an evicted community refetches — `BudgetTest`
 
 ## 4. Load state and hash mismatch [2.4]
 
 - [x] 4.1 Hash handling: an answer carrying another `graph_hash`, or a 409 on a cursor, drops the slices, keeps the position, reloads the overview and says so; an answer issued under an older hash is ignored
-- [ ] 4.2 In-flight indicators, resident versus aggregate-only overview dots, error toasts with retry
-- [ ] 4.3 Check: mid-session graph replacement scenario
+- [x] 4.2 In-flight indicators, resident versus aggregate-only overview dots, error toasts with retry
+- [x] 4.3 Check: mid-session graph replacement scenario — `BudgetTest` "graph replacement" (`Payload.answerFate`: merge, replaced, ignored after the drop, position refetched)
 
 ## 5. Groups [4.2, 4.3]
 

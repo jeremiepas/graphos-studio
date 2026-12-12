@@ -1,9 +1,12 @@
 module Studio.Data.Payload exposing
-    ( Payload(..)
+    ( Fate(..)
+    , Payload(..)
     , Request(..)
+    , answerFate
     , communityState
     , defaultNeighborhoodLimit
     , defaultPageSize
+    , defaultResidentBudget
     , isRemote
     , mapStore
     , nextPage
@@ -48,6 +51,16 @@ until the tuning panel says otherwise.
 defaultPageSize : Int
 defaultPageSize =
     500
+
+
+{-| Resident nodes the viewer keeps before evicting least-recently-viewed
+slices: ten pages at the server's page cap (2,000), so a whole large community
+plus its neighbours fits, and the `progressive-graph-viewer` floor (twice the
+largest page) holds.
+-}
+defaultResidentBudget : Int
+defaultResidentBudget =
+    20000
 
 
 {-| The server's default neighbourhood node cap (`slDefaultNeighborhoodNodes`). -}
@@ -164,6 +177,34 @@ requestsFor payload pos =
 
                         first ->
                             first
+
+
+{-| What to do with a slice answer, from the hash the request was issued under
+and the hash the answer carries:
+
+  - `Merge` — both equal the store's hash.
+  - `Ignore` — the request predates the store (its caches were dropped since).
+  - `Replaced` — the server's graph changed: drop the slices and reload.
+
+A 409 on a cursor is `Replaced` too; `Main` maps it before asking.
+
+-}
+type Fate
+    = Merge
+    | Ignore
+    | Replaced
+
+
+answerFate : Store -> { issuedFor : String, answerHash : String } -> Fate
+answerFate store r =
+    if r.issuedFor /= store.hash then
+        Ignore
+
+    else if r.answerHash /= store.hash then
+        Replaced
+
+    else
+        Merge
 
 
 {-| The "load the next page" request of a partly resident community. -}

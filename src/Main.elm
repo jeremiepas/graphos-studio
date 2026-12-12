@@ -105,8 +105,9 @@ type alias SliceTicket =
     }
 
 
+{-| A toast; `retry` re-issues the slice request that failed. -}
 type alias Toast =
-    { id : Int, level : String, message : String }
+    { id : Int, level : String, message : String, retry : Maybe Payload.Request }
 
 
 type alias Model =
@@ -121,6 +122,7 @@ type alias Model =
     , overview : Maybe Api.Overview
     , probedOverview : Maybe Api.Overview
     , payload : Payload
+    , pinned : Set.Set String
     , nav : Navi.ViewState
     , pendingHash : Maybe String
     , suppressUrlMsg : Bool
@@ -200,6 +202,7 @@ init flagsValue url key =
       , overview = Nothing
       , probedOverview = Nothing
       , payload = Embedded
+      , pinned = Set.empty
       , nav = Navi.initialState
       , pendingHash = url.fragment
       , suppressUrlMsg = False
@@ -283,6 +286,8 @@ type Msg
     | GotCommunityPage SliceTicket (Result Slice.Error Slice.CommunityPage)
     | GotNeighborhood SliceTicket (Result Slice.Error Slice.Neighborhood)
     | LoadNextPage Int
+    | RetrySlice Payload.Request
+    | TogglePin String
     | ConnectionLost
     | Retry
     | Discard
@@ -511,6 +516,29 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        RetrySlice req ->
+            case model.payload of
+                Remote store ->
+                    if Residency.isInFlight (Payload.requestKey req) store then
+                        ( model, Cmd.none )
+
+                    else
+                        issueRequests [ req ] model
+
+                Embedded ->
+                    ( model, Cmd.none )
+
+        TogglePin nid ->
+            let
+                pinned =
+                    if Set.member nid model.pinned then
+                        Set.remove nid model.pinned
+
+                    else
+                        Set.insert nid model.pinned
+            in
+            ( { model | pinned = pinned }, Cmd.none )
+
         GotRemoteGraph ( origin, Err err ) ->
             addToast "error" err { model | connecting = False }
 
@@ -572,6 +600,7 @@ update msg model =
                         , scope = Scope.empty
                         , overview = Nothing
                         , payload = Embedded
+                        , pinned = Set.empty
                         , connecting = False
                       }
                     , Nav.replaceUrl model.key (Navi.encodeHash Navi.initialState)
@@ -595,6 +624,7 @@ update msg model =
                         , scope = Scope.empty
                         , overview = Nothing
                         , payload = Embedded
+                        , pinned = Set.empty
                     }
             in
             ( m2, Nav.replaceUrl m2.key (Navi.encodeHash m2.nav) )
@@ -1168,6 +1198,42 @@ pageSize _ =
     Payload.defaultPageSize
 
 
+{-| The resident-node budget eviction keeps to. -}
+residentBudget : Model -> Int
+residentBudget _ =
+    Payload.defaultResidentBudget
+
+
+{-| What eviction must keep: the current community and the selected node's
+neighbourhood (whole slices), the selection and the pinned nodes.
+-}
+protection : Model -> Residency.Protection
+protection model =
+    case model.nav.pos of
+        Overview ->
+            { keys = [], nodes = model.pinned }
+
+        Community cid ->
+            { keys = [ Residency.CommunitySlice cid ], nodes = model.pinned }
+
+        Node cid nid ->
+            { keys = [ Residency.CommunitySlice cid, Residency.NeighborhoodSlice nid ]
+            , nodes = Set.insert nid model.pinned
+            }
+
+
+{-| Take a store that just received a slice: keep it within the budget and
+re-project the resident graph.
+-}
+admit : Residency.Store -> Model -> Model
+admit store model =
+    let
+        ( trimmed, _ ) =
+            Residency.enforceBudget (residentBudget model) (protection model) store
+    in
+    refreshGraph { model | payload = Remote trimmed }
+
+
 {-| An answer is merged only when it was issued under the current graph hash
 and carries it; an answer from before a cache drop is ignored, and a new hash
 in an answer drops the caches.
@@ -1178,15 +1244,19 @@ gotCommunityPage ticket result model =
         \store ->
             case result of
                 Ok page ->
-                    if page.graphHash /= store.hash then
-                        graphChanged ticket.origin model
+                    case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = page.graphHash } of
+                        Payload.Merge ->
+                            let
+                                m2 =
+                                    admit (Residency.addCommunityPage page store) model
+                            in
+                            withNeededSlices ( m2, renderCmd m2 )
 
-                    else
-                        let
-                            m2 =
-                                refreshGraph { model | payload = Remote (Residency.addCommunityPage page store) }
-                        in
-                        withNeededSlices ( m2, renderCmd m2 )
+                        Payload.Replaced ->
+                            graphChanged ticket.origin model
+
+                        Payload.Ignore ->
+                            ( model, Cmd.none )
 
                 Err err ->
                     sliceFailed ticket err store model
@@ -1198,16 +1268,20 @@ gotNeighborhood ticket result model =
         \store ->
             case result of
                 Ok slice ->
-                    if slice.graphHash /= store.hash then
-                        graphChanged ticket.origin model
+                    case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = slice.graphHash } of
+                        Payload.Merge ->
+                            let
+                                m2 =
+                                    admit (Residency.addNeighborhood slice store) model
+                                        |> syncEditForms
+                            in
+                            ( m2, renderCmd m2 )
 
-                    else
-                        let
-                            m2 =
-                                refreshGraph { model | payload = Remote (Residency.addNeighborhood slice store) }
-                                    |> syncEditForms
-                        in
-                        ( m2, renderCmd m2 )
+                        Payload.Replaced ->
+                            graphChanged ticket.origin model
+
+                        Payload.Ignore ->
+                            ( model, Cmd.none )
 
                 Err err ->
                     sliceFailed ticket err store model
@@ -1273,7 +1347,9 @@ sliceFailed ticket err store model =
                     addToast "error" message cleared
 
         _ ->
-            addToast "error" (describeRequest ticket.request ++ ": " ++ Slice.errorMessage err) cleared
+            addToastWithRetry ticket.request
+                (describeRequest ticket.request ++ ": " ++ Slice.errorMessage err)
+                cleared
 
 
 describeRequest : Payload.Request -> String
@@ -1754,12 +1830,18 @@ addToast level message model =
 
 addToastWithCmd : String -> String -> Model -> Cmd Msg -> ( Model, Cmd Msg )
 addToastWithCmd level message model cmd =
-    ( { model
-        | toasts = List.take 4 ({ id = model.toastSeq, level = level, message = message } :: model.toasts)
-        , toastSeq = model.toastSeq + 1
-      }
-    , cmd
-    )
+    ( pushToast { id = model.toastSeq, level = level, message = message, retry = Nothing } model, cmd )
+
+
+{-| A non-blocking error toast that offers to re-issue a failed slice request. -}
+addToastWithRetry : Payload.Request -> String -> Model -> ( Model, Cmd Msg )
+addToastWithRetry req message model =
+    ( pushToast { id = model.toastSeq, level = "error", message = message, retry = Just req } model, Cmd.none )
+
+
+pushToast : Toast -> Model -> Model
+pushToast toast model =
+    { model | toasts = List.take 4 (toast :: model.toasts), toastSeq = model.toastSeq + 1 }
 
 
 shortDecodeError : D.Error -> String
@@ -1884,13 +1966,65 @@ renderResidentMembers model cid =
 
 renderAggregateDot : Model -> Graph.Aggregate -> E.Value
 renderAggregateDot model agg =
+    let
+        color =
+            Tokens.harmonize model.theme agg.color
+
+        label =
+            agg.label ++ " (" ++ String.fromInt agg.memberCount ++ ")"
+
+        base =
+            [ ( "id", E.string ("c:" ++ String.fromInt agg.id) )
+            , ( "value", E.int agg.memberCount )
+            , ( "shape", E.string "dot" )
+            ]
+    in
     E.object
-        [ ( "id", E.string ("c:" ++ String.fromInt agg.id) )
-        , ( "label", E.string (agg.label ++ " (" ++ String.fromInt agg.memberCount ++ ")") )
-        , ( "color", E.string (Tokens.harmonize model.theme agg.color) )
-        , ( "value", E.int agg.memberCount )
-        , ( "shape", E.string "dot" )
-        ]
+        (base
+            ++ (case Payload.communityState model.payload agg.id of
+                    Nothing ->
+                        -- embedded: every community is resident, drawn as before
+                        [ ( "label", E.string label ), ( "color", E.string color ) ]
+
+                    Just state ->
+                        residencyStyle (Tokens.tokens model.theme) color label state
+               )
+        )
+
+
+{-| Remote overview dots say what is resident: a solid ring for a resident
+community, a faded dashed dot for an aggregate-only one, a label suffix while
+its first page loads.
+-}
+residencyStyle : Tokens.Tokens -> String -> String -> Residency.CommunityState -> List ( String, E.Value )
+residencyStyle t color label state =
+    let
+        resident =
+            [ ( "label", E.string label )
+            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string t.canvasLabel ) ] )
+            , ( "borderWidth", E.int 3 )
+            ]
+
+        aggregateOnly suffix =
+            [ ( "label", E.string (label ++ suffix) )
+            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string color ) ] )
+            , ( "borderWidth", E.int 1 )
+            , ( "opacity", E.float 0.55 )
+            , ( "shapeProperties", E.object [ ( "borderDashes", E.list E.int [ 4, 4 ] ) ] )
+            ]
+    in
+    case state of
+        Residency.Partial _ ->
+            resident
+
+        Residency.Complete _ ->
+            resident
+
+        Residency.Loading ->
+            aggregateOnly " · loading…"
+
+        Residency.NotLoaded ->
+            aggregateOnly ""
 
 
 renderMembers : Model -> Int -> List E.Value
@@ -2089,6 +2223,7 @@ viewTopbar model =
         [ h1 [ A.style "font-size" "inherit" ] [ text "Graphos Studio" ]
         , viewCrumbs model
         , div [ A.style "flex" "1" ] []
+        , viewInFlight model
         , UI.btn { label = "↶ Undo", enabled = not (List.isEmpty model.stack.done), onPress = Undo }
         , UI.btn { label = "↷ Redo", enabled = not (List.isEmpty model.stack.undone), onPress = Redo }
         , UI.btn
@@ -2106,6 +2241,30 @@ viewTopbar model =
             { label = "▦ Gallery", enabled = True, onPress = ToggleGallery }
         , UI.btn { label = "?", enabled = True, onPress = ToggleHelp }
         ]
+
+
+{-| How many slice requests are on the wire (remote mode). -}
+viewInFlight : Model -> Html Msg
+viewInFlight model =
+    case model.payload of
+        Remote store ->
+            if Set.isEmpty store.inFlight then
+                text ""
+
+            else
+                UI.badge "accent"
+                    ("loading "
+                        ++ String.fromInt (Set.size store.inFlight)
+                        ++ (if Set.size store.inFlight == 1 then
+                                " slice…"
+
+                            else
+                                " slices…"
+                           )
+                    )
+
+        Embedded ->
+            text ""
 
 
 viewCrumbs : Model -> Html Msg
@@ -2597,7 +2756,7 @@ viewDetail model node =
     in
     div [ A.class "studio-detail" ]
         [ UI.panel node.label
-            [ info "id" node.id
+            ([ info "id" node.id
             , info "kind" (Maybe.withDefault "—" node.kind)
             , info "type" (Graph.fileTypeToString node.fileType)
             , info "source"
@@ -2636,6 +2795,23 @@ viewDetail model node =
                     "no"
                 )
             ]
+                ++ (if Payload.isRemote model.payload then
+                        [ UI.btn
+                            { label =
+                                if Set.member node.id model.pinned then
+                                    "Unpin"
+
+                                else
+                                    "Pin (keep resident)"
+                            , enabled = True
+                            , onPress = TogglePin node.id
+                            }
+                        ]
+
+                    else
+                        []
+                   )
+            )
         , UI.panel ("Neighbours (" ++ String.fromInt (List.length edges) ++ ")")
             (List.map neighborChip (List.take 40 edges)
                 ++ (if List.length edges > 40 then
@@ -2684,7 +2860,16 @@ viewToasts model =
     div [ A.class "toasts" ]
         (List.map
             (\t ->
-                div [ Ev.onClick (DismissToast t.id) ] [ UI.toast { level = t.level, message = t.message } ]
+                div [ Ev.onClick (DismissToast t.id) ]
+                    (UI.toast { level = t.level, message = t.message }
+                        :: (case t.retry of
+                                Just req ->
+                                    [ UI.btn { label = "Retry", enabled = True, onPress = RetrySlice req } ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
             )
             model.toasts
         )
