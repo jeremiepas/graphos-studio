@@ -135,35 +135,41 @@ requestsFor payload pos =
             []
 
         Remote store ->
-            let
-                missing key =
-                    not (Residency.hasSlice key store) && not (Residency.isInFlight key store)
+            if store.hash == "" then
+                -- the slices were dropped and the overview is reloading: no
+                -- request until the new graph hash is known
+                []
 
-                community cid =
-                    if missing (CommunitySlice cid) then
-                        [ FetchCommunity { community = cid, cursor = Nothing } ]
+            else
+                let
+                    missing key =
+                        not (Residency.hasSlice key store) && not (Residency.isInFlight key store)
 
-                    else
+                    community cid =
+                        if missing (CommunitySlice cid) then
+                            [ FetchCommunity { community = cid, cursor = Nothing } ]
+
+                        else
+                            []
+                in
+                case pos of
+                    Overview ->
                         []
-            in
-            case pos of
-                Overview ->
-                    []
 
-                Community cid ->
-                    community cid
+                    Community cid ->
+                        community cid
 
-                Node cid nid ->
-                    case community cid of
-                        [] ->
-                            if Residency.hasSlice (CommunitySlice cid) store && missing (NeighborhoodSlice nid) then
-                                [ FetchNeighborhood nid ]
+                    Node cid nid ->
+                        case community cid of
+                            [] ->
+                                if Residency.hasSlice (CommunitySlice cid) store && missing (NeighborhoodSlice nid) then
+                                    [ FetchNeighborhood nid ]
 
-                            else
-                                []
+                                else
+                                    []
 
-                        first ->
-                            first
+                            first ->
+                                first
 
 
 {-| The "load the next page" request of a partly resident community. -}
