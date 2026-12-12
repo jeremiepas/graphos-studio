@@ -50,6 +50,15 @@
   var network = null; // the ONLY state here: the renderer handle
   var nodesDataset = null;
   var edgesDataset = null;
+  // Renderer mode from the last tuning: keep simulating instead of freezing
+  // after stabilisation (live-render-tuning "physics on").
+  var livePhysics = false;
+
+  function freezeUnlessLive() {
+    if (!livePhysics && network) {
+      network.setOptions({ physics: { enabled: false } });
+    }
+  }
 
   function ensureNetwork(canvasTokens) {
     var container = document.getElementById("graph-canvas");
@@ -92,15 +101,42 @@
         app.ports.fromRenderer.send({ tag: "clickBackground" });
       }
     });
-    network.once("stabilizationIterationsDone", function () {
-      network.setOptions({ physics: { enabled: false } });
-    });
+    network.once("stabilizationIterationsDone", freezeUnlessLive);
     return network;
+  }
+
+  // Live tuning (live-render-tuning): options on the running network and an
+  // in-place restyle of the rendered nodes. No clear, no re-add, no re-mount,
+  // so positions and the selection survive.
+  function applyTuning(msg) {
+    if (!network) {
+      return;
+    }
+    livePhysics = !!msg.livePhysics;
+    network.setOptions(msg.options);
+    if (msg.nodes && msg.nodes.length) {
+      nodesDataset.update(msg.nodes);
+    }
+    if (livePhysics) {
+      network.setOptions({ physics: { enabled: true } });
+    } else if (msg.restabilize) {
+      // a physics parameter moved while frozen: let the layout adjust, then
+      // freeze again as after any stabilisation
+      network.setOptions({ physics: { enabled: true } });
+      network.once("stabilizationIterationsDone", freezeUnlessLive);
+      network.stabilize(150);
+    } else {
+      network.setOptions({ physics: { enabled: false } });
+    }
   }
 
   app.ports.toRenderer.subscribe(function (msg) {
     // The canvas div is rendered by Elm; wait one frame so it exists.
     requestAnimationFrame(function () {
+      if (msg.tag === "tune") {
+        applyTuning(msg);
+        return;
+      }
       if (msg.tag !== "render") {
         return;
       }
@@ -110,6 +146,10 @@
       }
       var container = document.getElementById("graph-canvas");
       container.style.background = msg.canvas.bg;
+      livePhysics = !!msg.livePhysics;
+      if (msg.options) {
+        net.setOptions(msg.options);
+      }
       net.setOptions({
         physics: { enabled: true, stabilization: { iterations: 150 } },
         nodes: { font: { color: msg.canvas.label } },
@@ -127,7 +167,7 @@
         }
       }
       net.once("stabilizationIterationsDone", function () {
-        net.setOptions({ physics: { enabled: false } });
+        freezeUnlessLive();
         if (msg.fit) {
           net.fit({ animation: false });
         }
