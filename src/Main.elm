@@ -142,6 +142,8 @@ type alias Model =
     , groupEval : Dict String Groups.Evaluation
     , groupCounts : Maybe { keys : List String, resolution : Groups.Resolution }
     , groupMembers : Dict String (Set.Set String)
+    , groupPending : Groups.Pending
+    , carryGroups : Bool
     , serverGroups : Maybe (List Groups.Group)
     , apiToken : String
     , editingGroup : Maybe Int
@@ -229,6 +231,8 @@ init flagsValue url key =
       , groupEval = Dict.empty
       , groupCounts = Nothing
       , groupMembers = Dict.empty
+      , groupPending = Groups.noPending
+      , carryGroups = False
       , serverGroups = Nothing
       , apiToken = ""
       , editingGroup = Nothing
@@ -518,6 +522,7 @@ update msg model =
                 , overview = Nothing
                 , probedOverview = Nothing
                 , overviewFetch = Idle
+                , carryGroups = False
                 , connectingOrigin = Just model.originInput
               }
             , Cmd.batch
@@ -625,7 +630,7 @@ update msg model =
             -- loss, so a Retry can resume from here (studio-data-sources 2.2).
             case model.source of
                 Connected k ->
-                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle }
+                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle, carryGroups = False }
                     , Cmd.none
                     )
 
@@ -635,7 +640,7 @@ update msg model =
         Retry ->
             case model.source of
                 Disconnected k ->
-                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle }
+                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle, carryGroups = False }
                     , Cmd.batch
                         [ Api.probeQuery k.origin ProbedQuery
                         , Api.probeSlices k.origin ProbedSlices
@@ -664,6 +669,7 @@ update msg model =
                         , pinned = Set.empty
                         , connecting = False
                         , overviewFetch = Idle
+                        , carryGroups = False
                       }
                     , Nav.replaceUrl model.key (Navi.encodeHash Navi.initialState)
                     )
@@ -689,6 +695,7 @@ update msg model =
                         , pinned = Set.empty
                         , connecting = False
                         , overviewFetch = Idle
+                        , carryGroups = False
                     }
             in
             ( m2, Nav.replaceUrl m2.key (Navi.encodeHash m2.nav) )
@@ -753,15 +760,52 @@ update msg model =
             ( { model | apiToken = s }, Cmd.none )
 
         GotGroupEval ticket result ->
-            withGroupAnswer ticket result model <|
-                \ev -> ( { model | groupEval = Dict.insert ticket.key ev model.groupEval }, Cmd.none )
+            let
+                settled =
+                    settleGroupRequest ticket (\p -> { p | evaluations = Set.remove ticket.key p.evaluations }) model
+            in
+            withGroupAnswer ticket result settled <|
+                \ev -> ( { settled | groupEval = Dict.insert ticket.key ev settled.groupEval }, Cmd.none )
 
         GotGroupCounts ticket keys result ->
-            withGroupAnswer ticket result model <|
-                \res -> ( { model | groupCounts = Just { keys = keys, resolution = res } }, Cmd.none )
+            let
+                settled =
+                    settleGroupRequest ticket
+                        (\p ->
+                            if p.counts == Just keys then
+                                { p | counts = Nothing }
+
+                            else
+                                p
+                        )
+                        model
+            in
+            withGroupAnswer ticket result settled <|
+                \res -> ( { settled | groupCounts = Just { keys = keys, resolution = res } }, Cmd.none )
 
         GotGroupMembers ticket result ->
-            withGroupAnswer ticket result model <|
+            let
+                settled =
+                    settleGroupRequest ticket
+                        (\p ->
+                            { p
+                                | members =
+                                    Dict.update ticket.key
+                                        (Maybe.andThen
+                                            (\n ->
+                                                if n <= 1 then
+                                                    Nothing
+
+                                                else
+                                                    Just (n - 1)
+                                            )
+                                        )
+                                        p.members
+                            }
+                        )
+                        model
+            in
+            withGroupAnswer ticket result settled <|
                 \res ->
                     let
                         members =
@@ -773,30 +817,37 @@ update msg model =
                                     else
                                         acc
                                 )
-                                (Dict.get ticket.key model.groupMembers |> Maybe.withDefault Set.empty)
+                                (Dict.get ticket.key settled.groupMembers |> Maybe.withDefault Set.empty)
                                 res.assignments
 
                         m2 =
-                            { model | groupMembers = Dict.insert ticket.key members model.groupMembers }
+                            { settled | groupMembers = Dict.insert ticket.key members settled.groupMembers }
                     in
                     ( m2, renderCmd m2 )
 
         LoadServerGroups ->
             case model.serverGroups of
                 Just groups ->
-                    groupsChanged groups model
+                    groupsChanged groups (stopEditing model)
 
                 Nothing ->
                     ( model, Cmd.none )
 
         GotServerGroups result ->
             case result of
-                Ok groups ->
+                Ok served ->
+                    let
+                        ( groups, dropped ) =
+                            Groups.keepValid served
+
+                        m2 =
+                            droppedNotice dropped { model | serverGroups = Just groups }
+                    in
                     if List.isEmpty model.groups && not (List.isEmpty groups) then
-                        groupsChanged groups { model | serverGroups = Just groups }
+                        groupsChanged groups (stopEditing m2)
 
                     else
-                        ( { model | serverGroups = Just groups }, Cmd.none )
+                        ( m2, Cmd.none )
 
                 Err _ ->
                     -- a server without a group store (501, or an older server)
@@ -821,10 +872,10 @@ update msg model =
                     addToast "error" ("Saving the groups: " ++ Slice.errorMessage err) model
 
         DeleteGroup i ->
-            groupsChanged (removeAt i model.groups) model
+            groupsChanged (removeAt i model.groups) (stopEditing model)
 
         MoveGroupUp i ->
-            groupsChanged (moveUp i model.groups) model
+            groupsChanged (moveUp i model.groups) (stopEditing model)
 
         ToggleGroupHidden i ->
             groupsChanged (mapAt i (\g -> { g | hidden = not g.hidden }) model.groups) model
@@ -860,7 +911,7 @@ update msg model =
                 Ok groups ->
                     case checkGroups model groups of
                         Ok valid ->
-                            groupsChanged valid model
+                            groupsChanged valid (stopEditing model)
 
                         Err reason ->
                             addToast "error" ("Group set refused: " ++ reason) model
@@ -1294,28 +1345,66 @@ overviewLoaded origin ov model =
                 , groupEval = Dict.empty
                 , groupCounts = Nothing
                 , groupMembers = Dict.empty
+                , groupPending = Groups.noPending
+                , carryGroups = False
+                , editingGroup =
+                    if model.carryGroups then
+                        model.editingGroup
+
+                    else
+                        Nothing
                 , connecting = False
             }
 
-        -- Group definitions survive a graph-hash change (memberships are
-        -- re-evaluated); a fresh connection reads the set stored for this hash.
-        groups =
-            if List.isEmpty model.groups then
-                storedGroupsFor ov.graphHash model
+        -- Group definitions survive a replacement of the same server's graph
+        -- (memberships are re-evaluated); a new connection or a new graph
+        -- reads its own stored set, never the previous graph's panel. Either
+        -- way only groups the server accepts are kept.
+        ( groups, dropped ) =
+            Groups.keepValid
+                (Groups.forLoadedGraph
+                    { carryOver = model.carryGroups
+                    , current = model.groups
+                    , stored = storedGroupsFor ov.graphHash model
+                    }
+                )
 
-            else
-                model.groups
+        ( m3, groupCmd ) =
+            groupData (droppedNotice dropped m2)
     in
     withNeededSlices
-        ( m2
+        ( m3
         , Cmd.batch
-            [ Nav.replaceUrl m2.key (Navi.encodeHash navState)
-            , renderCmd m2
-            , persistValue (Persist.groupsKey ov.graphHash) (Groups.encodeSet groups)
-            , groupDataCmds m2
+            [ Nav.replaceUrl m3.key (Navi.encodeHash navState)
+            , renderCmd m3
+            , if model.carryGroups then
+                persistValue (Persist.groupsKey ov.graphHash) (Groups.encodeSet groups)
+
+              else
+                Cmd.none
+            , groupCmd
             , Api.fetchGroupSet origin GotServerGroups
             ]
         )
+
+
+{-| Say which stored or served groups were left out because the server would
+refuse them.
+-}
+droppedNotice : List String -> Model -> Model
+droppedNotice dropped model =
+    case dropped of
+        [] ->
+            model
+
+        _ ->
+            pushToast
+                { id = model.toastSeq
+                , level = "error"
+                , message = "Groups left out: " ++ String.join "; " dropped
+                , retry = Nothing
+                }
+                model
 
 
 {-| After any position change: mark the slices of the position as just viewed
@@ -1440,13 +1529,13 @@ gotCommunityPage ticket result model =
                     case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = page.graphHash } of
                         Payload.Merge ->
                             let
-                                m2 =
+                                merged =
                                     admit (Residency.addCommunityPage page store) model
+
+                                ( m2, memberCmd ) =
+                                    groupMemberRequests (List.map .id page.nodes) model.groups merged
                             in
-                            withNeededSlices
-                                ( m2
-                                , Cmd.batch [ renderCmd m2, groupMemberCmds (List.map .id page.nodes) model.groups m2 ]
-                                )
+                            withNeededSlices ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1467,13 +1556,14 @@ gotNeighborhood ticket result model =
                     case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = slice.graphHash } of
                         Payload.Merge ->
                             let
-                                m2 =
+                                merged =
                                     admit (Residency.addNeighborhood slice store) model
                                         |> syncEditForms
+
+                                ( m2, memberCmd ) =
+                                    groupMemberRequests (List.map .id slice.nodes) model.groups merged
                             in
-                            ( m2
-                            , Cmd.batch [ renderCmd m2, groupMemberCmds (List.map .id slice.nodes) model.groups m2 ]
-                            )
+                            ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1579,6 +1669,8 @@ graphChanged origin model =
                 , groupMembers = Dict.empty
                 , pendingHash = Just (Navi.encodeHash model.nav)
                 , overviewFetch = Fetching origin
+                , carryGroups = True
+                , groupPending = Groups.noPending
                 , toasts = List.filter (\t -> t.retry == Nothing) model.toasts
             }
     in
@@ -1701,6 +1793,7 @@ graphLoaded source identity content model =
                             , payload = Embedded
                             , connecting = False
                             , overviewFetch = Idle
+                            , carryGroups = False
                             , dialog = Nothing
                         }
 
@@ -1899,8 +1992,24 @@ groupsChanged groups model =
 
                 Nothing ->
                     Cmd.none
+
+        ( m3, groupCmd ) =
+            groupData m2
     in
-    ( m2, Cmd.batch [ persistCmd, renderCmd m2, serverCountCmds m2, groupDataCmds m2 ] )
+    ( m3, Cmd.batch [ persistCmd, renderCmd m3, serverCountCmds m3, groupCmd ] )
+
+
+{-| Leave the edit form: the group it edits is addressed by its index, which a
+delete, a move, an import or a load changes.
+-}
+stopEditing : Model -> Model
+stopEditing model =
+    case model.editingGroup of
+        Just _ ->
+            { model | editingGroup = Nothing, groupForm = { name = "", query = "", color = model.groupForm.color } }
+
+        Nothing ->
+            model
 
 
 {-| In remote mode a group set must be one the server accepts (it validates
@@ -1925,68 +2034,106 @@ storedGroupsFor identity model =
         |> Maybe.withDefault []
 
 
-{-| The server-side group data a remote panel needs and does not hold: each
-group's whole-graph total and per-community counts (evaluate, cached by
-membership key), the effective counts of the ordered set (resolve, at most 16
-groups per request), and each group's resident members. Reordering, hiding or
-recolouring re-asks only the effective counts.
+{-| The server-side group data a remote panel needs and neither holds nor
+waits for (`Groups.plan`): each new group's whole-graph total and
+per-community counts (evaluate, cached by membership key), its resident
+members, and the effective counts of the ordered set (resolve, at most 16
+groups). Hiding, isolating or recolouring sends nothing; a reorder sends the
+counts only.
 -}
-groupDataCmds : Model -> Cmd Msg
-groupDataCmds model =
+groupData : Model -> ( Model, Cmd Msg )
+groupData model =
     case ( model.source, model.payload ) of
         ( Connected c, Remote store ) ->
-            let
-                keyed =
-                    dedupeBy Groups.memberKey model.groups
+            if store.hash == "" then
+                ( model, Cmd.none )
 
-                ticket g =
-                    { issuedFor = store.hash, key = Groups.memberKey g }
+            else
+                let
+                    p =
+                        Groups.plan
+                            { groups = model.groups
+                            , evaluated = Set.fromList (Dict.keys model.groupEval)
+                            , membersKnown = Set.fromList (Dict.keys model.groupMembers)
+                            , countsFor = Maybe.map .keys model.groupCounts
+                            , pending = model.groupPending
+                            }
 
-                evals =
-                    keyed
-                        |> List.filter (\g -> not (Dict.member (Groups.memberKey g) model.groupEval))
-                        |> List.map (\g -> Api.evaluateGroup c.origin g (GotGroupEval (ticket g)))
+                    ticket g =
+                        { issuedFor = store.hash, key = Groups.memberKey g }
 
-                counted =
-                    List.take 16 model.groups
+                    evals =
+                        List.map (\g -> Api.evaluateGroup c.origin g (GotGroupEval (ticket g))) p.evaluate
 
-                counts =
-                    if List.isEmpty counted then
-                        Cmd.none
+                    pending =
+                        model.groupPending
 
-                    else
-                        Api.resolveGroups c.origin
-                            counted
-                            []
-                            (GotGroupCounts { issuedFor = store.hash, key = "" } (List.map Groups.memberKey counted))
+                    ( counts, countsPending ) =
+                        case p.counts of
+                            Just counted ->
+                                let
+                                    keys =
+                                        List.map Groups.memberKey counted
+                                in
+                                ( Api.resolveGroups c.origin counted [] (GotGroupCounts { issuedFor = store.hash, key = "" } keys)
+                                , Just keys
+                                )
 
-                missingMembers =
-                    List.filter (\g -> not (Dict.member (Groups.memberKey g) model.groupMembers)) keyed
-            in
-            Cmd.batch
-                (evals
-                    ++ [ counts
-                       , groupMemberCmds (Dict.keys (Residency.residentNodes store)) missingMembers model
-                       ]
-                )
+                            Nothing ->
+                                ( Cmd.none, pending.counts )
+
+                    ( m2, memberCmd ) =
+                        groupMemberRequests (Dict.keys (Residency.residentNodes store))
+                            p.members
+                            { model
+                                | groupPending =
+                                    { pending
+                                        | evaluations = List.foldl (Groups.memberKey >> Set.insert) pending.evaluations p.evaluate
+                                        , counts = countsPending
+                                    }
+                            }
+                in
+                ( m2, Cmd.batch (counts :: memberCmd :: evals) )
 
         _ ->
-            Cmd.none
+            ( model, Cmd.none )
 
 
 {-| Ask the server which of `nodeIds` belong to each of `groups`, one group per
 request (so every group's membership is known, not only its winning share)
-and at most 5,000 ids per request (the server's cap).
+and at most 5,000 ids per request (the server's cap). Each chunk is counted
+as pending until it answers.
 -}
-groupMemberCmds : List String -> List Groups.Group -> Model -> Cmd Msg
-groupMemberCmds nodeIds groups model =
+groupMemberRequests : List String -> List Groups.Group -> Model -> ( Model, Cmd Msg )
+groupMemberRequests nodeIds groups model =
     case ( model.source, model.payload ) of
         ( Connected c, Remote store ) ->
-            if List.isEmpty nodeIds then
-                Cmd.none
+            if List.isEmpty nodeIds || List.isEmpty groups || store.hash == "" then
+                ( model, Cmd.none )
 
             else
-                Cmd.batch
+                let
+                    chunks =
+                        chunksOf 5000 nodeIds
+
+                    distinct =
+                        dedupeBy Groups.memberKey groups
+
+                    pending =
+                        model.groupPending
+
+                    members =
+                        List.foldl
+                            (\g acc ->
+                                Dict.update (Groups.memberKey g)
+                                    (\n -> Just (Maybe.withDefault 0 n + List.length chunks))
+                                    acc
+                            )
+                            pending.members
+                            distinct
+                in
+                ( { model | groupPending = { pending | members = members } }
+                , Cmd.batch
                     (List.concatMap
                         (\g ->
                             List.map
@@ -1996,13 +2143,31 @@ groupMemberCmds nodeIds groups model =
                                         chunk
                                         (GotGroupMembers { issuedFor = store.hash, key = Groups.memberKey g })
                                 )
-                                (chunksOf 5000 nodeIds)
+                                chunks
                         )
-                        (dedupeBy Groups.memberKey groups)
+                        distinct
                     )
+                )
 
         _ ->
-            Cmd.none
+            ( model, Cmd.none )
+
+
+{-| An answer to a group request issued under the current hash is no longer
+pending, whatever it says.
+-}
+settleGroupRequest : GroupTicket -> (Groups.Pending -> Groups.Pending) -> Model -> Model
+settleGroupRequest ticket settle model =
+    case model.payload of
+        Remote store ->
+            if ticket.issuedFor == store.hash then
+                { model | groupPending = settle model.groupPending }
+
+            else
+                model
+
+        Embedded ->
+            model
 
 
 {-| Merge a group answer only when it belongs to the current graph; a new hash
@@ -2025,8 +2190,13 @@ withGroupAnswer ticket result model fn =
                             ( model, Cmd.none )
 
                 Err err ->
-                    if ticket.issuedFor == store.hash then
-                        addToast "error" ("Groups: " ++ Slice.errorMessage err) model
+                    let
+                        message =
+                            "Groups: " ++ Slice.errorMessage err
+                    in
+                    -- one toast per failure, not one per chunk
+                    if ticket.issuedFor == store.hash && not (List.any (\t -> t.message == message) model.toasts) then
+                        addToast "error" message model
 
                     else
                         ( model, Cmd.none )
@@ -3055,7 +3225,7 @@ viewGroupsPanel model =
                             ]
                         ]
                     , UI.field "API token (for Save)"
-                        (UI.textInput { value = model.apiToken, placeholder = "X-API-Key", onInput = ApiTokenInput })
+                        (UI.secretInput { value = model.apiToken, placeholder = "X-API-Key", onInput = ApiTokenInput })
                     ]
 
                 _ ->
