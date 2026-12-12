@@ -6,16 +6,20 @@ module Studio.Data.Residency exposing
     , SliceKey(..)
     , Store
     , addCommunityPage
+    , acceptsPage
     , addNeighborhood
     , clearInFlight
     , communityState
     , empty
     , enforceBudget
     , hasSlice
+    , inFlightCount
+    , isCurrentRequest
     , isInFlight
     , keyString
     , markInFlight
     , noProtection
+    , requestToken
     , residentCount
     , residentNodes
     , toGraph
@@ -82,7 +86,8 @@ type alias Store =
     { hash : String
     , entries : Dict String Entry
     , retained : Dict String Graph.Node
-    , inFlight : Set String
+    , inFlight : Dict String Int
+    , requests : Int
     , clock : Int
     }
 
@@ -92,7 +97,8 @@ empty hash =
     { hash = hash
     , entries = Dict.empty
     , retained = Dict.empty
-    , inFlight = Set.empty
+    , inFlight = Dict.empty
+    , requests = 0
     , clock = 0
     }
 
@@ -108,7 +114,27 @@ hasSlice key store =
 
 isInFlight : SliceKey -> Store -> Bool
 isInFlight key store =
-    Set.member (keyString key) store.inFlight
+    Dict.member (keyString key) store.inFlight
+
+
+inFlightCount : Store -> Int
+inFlightCount store =
+    Dict.size store.inFlight
+
+
+{-| The token of the request in flight for a slice. Each request gets a new
+token, so an answer to a superseded request (a retry, a request from before an
+eviction or from a previous session on the same graph) is told apart from the
+answer the viewer waits for.
+-}
+requestToken : SliceKey -> Store -> Maybe Int
+requestToken key store =
+    Dict.get (keyString key) store.inFlight
+
+
+isCurrentRequest : SliceKey -> Int -> Store -> Bool
+isCurrentRequest key token store =
+    requestToken key store == Just token
 
 
 {-| What the viewer shows for a community: not loaded (aggregate dot only),
@@ -180,14 +206,18 @@ toGraph aggregates store =
 -- UPDATES
 
 
+{-| Mark a slice requested, with a fresh token (`requestToken`). -}
 markInFlight : SliceKey -> Store -> Store
 markInFlight key store =
-    { store | inFlight = Set.insert (keyString key) store.inFlight }
+    { store
+        | inFlight = Dict.insert (keyString key) (store.requests + 1) store.inFlight
+        , requests = store.requests + 1
+    }
 
 
 clearInFlight : SliceKey -> Store -> Store
 clearInFlight key store =
-    { store | inFlight = Set.remove (keyString key) store.inFlight }
+    { store | inFlight = Dict.remove (keyString key) store.inFlight }
 
 
 {-| Mark a slice as just viewed (the LRU clock). -}
@@ -207,17 +237,50 @@ touch key store =
         store
 
 
+{-| Whether a page continues its community's walk: a first page (offset 0)
+for a community with no entry, or, for a resident one, the page its cursor
+asked for and further than what is loaded. Anything else — a page of an
+evicted walk, a duplicate, a stale retry — would skip or rewind members.
+-}
+acceptsPage : Slice.CommunityPage -> Store -> Bool
+acceptsPage page store =
+    case Dict.get (keyString (CommunitySlice page.community)) store.entries |> Maybe.andThen .progress of
+        Nothing ->
+            page.offset == 0
+
+        Just p ->
+            case p.nextCursor of
+                Nothing ->
+                    False
+
+                Just cursor ->
+                    page.offset == cursorOffset cursor p.loadedThrough && page.loadedThrough > p.loadedThrough
+
+
+{-| The member offset a cursor resumes at (`<hash prefix>:<offset>[:<skip>]`,
+Graphos `encodeCursorAt`); the loaded count when it does not parse.
+-}
+cursorOffset : String -> Int -> Int
+cursorOffset cursor fallback =
+    case String.split ":" cursor of
+        _ :: off :: _ ->
+            String.toInt off |> Maybe.withDefault fallback
+
+        _ ->
+            fallback
+
+
 {-| Merge one community page into its entry (created on the first page). A
-later page whose community was evicted meanwhile is dropped: its walk restarts
-from the first page when the user returns.
+page that does not continue the walk (`acceptsPage`) only clears the in-flight
+mark.
 -}
 addCommunityPage : Slice.CommunityPage -> Store -> Store
 addCommunityPage page store =
-    if page.offset > 0 && not (hasSlice (CommunitySlice page.community) store) then
-        clearInFlight (CommunitySlice page.community) store
+    if acceptsPage page store then
+        addPage page store
 
     else
-        addPage page store
+        clearInFlight (CommunitySlice page.community) store
 
 
 addPage : Slice.CommunityPage -> Store -> Store
@@ -259,7 +322,7 @@ addPage page store =
     in
     { store
         | entries = Dict.insert k entry store.entries
-        , inFlight = Set.remove k store.inFlight
+        , inFlight = Dict.remove k store.inFlight
         , clock = store.clock + 1
     }
 
@@ -283,7 +346,7 @@ addNeighborhood slice store =
     in
     { store
         | entries = Dict.insert k entry store.entries
-        , inFlight = Set.remove k store.inFlight
+        , inFlight = Dict.remove k store.inFlight
         , clock = store.clock + 1
     }
 
@@ -364,10 +427,11 @@ evict protection entry store =
         keep =
             Dict.filter (\nid _ -> Set.member nid protection.nodes) entry.nodes
     in
+    -- the in-flight mark stays: the answer still on the wire is the current
+    -- request, refused by `acceptsPage` (no entry, offset > 0) when it lands
     { store
         | entries = remaining
         , retained = Dict.union store.retained keep
-        , inFlight = Set.remove k store.inFlight
     }
 
 

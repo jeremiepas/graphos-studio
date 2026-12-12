@@ -41,7 +41,16 @@ addressed community. Embedded mode answers `[]` for every position.
 
 Every request carries a ticket (origin, store hash at issue time). An answer issued under another
 hash is ignored. An answer whose `graph_hash` differs from the store's, or a `409`, drops the
-store, keeps the position, reloads `/api/slice/overview` and shows a notice.
+store, keeps the position, reloads `/api/slice/overview` and shows a notice. While it reloads
+the store hash is empty and no slice is requested; a failed reload offers **Reload overview**.
+
+Each request also gets a token, and only the answer to the latest request for a slice is taken,
+so a retry, a request from before an eviction or one from an earlier session on the same graph
+cannot clear or overwrite the current one. A community page is merged only when it continues
+the walk: offset 0 for a community with no entry, otherwise the offset its cursor named, further
+than what is loaded. An overview answer is taken only while the Studio waits for it from that
+origin, and a probe only while it connects, so a late answer after a disconnect or a file drop
+changes nothing.
 
 ### 4. Eviction is per slice, protection per node
 
