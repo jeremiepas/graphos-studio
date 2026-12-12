@@ -41,5 +41,5 @@ Client half of Graphos `progressive-graph-interface` (its unchecked tasks 2.1–
 
 ## 7. Client walk [6.1, 6.2]
 
-- [ ] 7.1 Remote boot → drill-down paging → eviction → tuning against a served synthetic corpus, headless, with a network log; record the results in `verification.md` (or why a step could not run)
-- [ ] 7.2 Walk the client scenarios of the three specs and tick them in the last pull request
+- [x] 7.1 Remote boot → drill-down paging → eviction → tuning against a served synthetic corpus, headless, with a network log; record the results in `verification.md` (or why a step could not run) — 33/33 checks against `graphos serve` from Graphos `origin/main`; the latency targets were not measured (see "Not verified")
+- [x] 7.2 Walk the client scenarios of the three specs and tick them in the last pull request — the scenario table of `verification.md`
