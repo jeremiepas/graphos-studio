@@ -1,13 +1,18 @@
 module Studio.Api exposing
     ( Capabilities
-    , fetchOverview
+    , Overview
+    , communityUrl
+    , fetchCommunityPage
     , fetchGraphString
+    , fetchNeighborhood
+    , fetchOverview
     , groupCount
     , isSliceProbeOk
     , mutate
-    , Overview
-    , overviewDecoder
+    , neighborhoodUrl
     , noCapabilities
+    , overviewDecoder
+    , overviewUrl
     , probeQuery
     , probeSlices
     )
@@ -16,17 +21,18 @@ module Studio.Api exposing
 connect time, graph fetch for the legacy path, `/api/cypher/mutate` for
 connected editing, `/api/query` for server-assisted group counts.
 
-The slice endpoints (`progressive-graph-interface`) are probed so the studio
-lights up when they land server-side; until then `slices = False` routes
-through the legacy full-fetch path.
+The slice endpoints (`progressive-graph-interface`: `/api/slice/overview`,
+`/api/slice/community`, `/api/slice/neighborhood`) are probed at connect time;
+a server without them routes through the legacy full-fetch path.
 
 -}
 
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import Studio.Data.Slice as Slice
 import Url
-import Studio.Data.Graph as Graph
+import Url.Builder as Builder
 
 
 
@@ -53,18 +59,28 @@ probeQuery origin toMsg =
         }
 
 
-{-| Does the slice API exist? (progressive-graph-interface, not yet shipped.) -}
-probeSlices : String -> (Bool -> msg) -> Cmd msg
+{-| Does the slice API exist? The probe is the overview itself, so a server
+that has it boots without a second request.
+-}
+probeSlices : String -> (Maybe Overview -> msg) -> Cmd msg
 probeSlices origin toMsg =
     Http.get
-        { url = origin ++ "/api/overview"
+        { url = overviewUrl origin
         , expect =
-            Http.expectJson (\result -> toMsg (isSliceProbeOk result)) overviewDecoder
+            Http.expectJson
+                (\result ->
+                    if isSliceProbeOk result then
+                        toMsg (Result.toMaybe result)
+
+                    else
+                        toMsg Nothing
+                )
+                overviewDecoder
         }
 
 
-{-| Did the /api/overview probe report the slice API available? Only a body
-that decodes as an Overview counts; both HTTP failures and a malformed
+{-| Did the /api/slice/overview probe report the slice API available? Only a
+body that decodes as an Overview counts; both HTTP failures and a malformed
 (undecodable) body are `Err`, so they report NOT available. Pure + tested. -}
 isSliceProbeOk : Result Http.Error Overview -> Bool
 isSliceProbeOk result =
@@ -117,61 +133,106 @@ fetchGraphString origin toMsg =
 
 
 
-{-| Aggregates + graph totals + content hash. Zero nodes or edges (per the slice
-API spec): this is the only data a fresh remote-mode load requires. Defined in
-this wire-format client so the slice probe (`probeSlices`) validates a
-`/api/overview` body against the same schema it serves. -}
+-- SLICE API (progressive-graph-interface, `graph-slice-api`)
+
+
+{-| The overview the slice API serves (`Studio.Data.Slice.Overview`). -}
 type alias Overview =
-    { aggregates : List Graph.Aggregate
-    , nodeCount : Int
-    , edgeCount : Int
-    , communityCount : Int
-    , graphHash : String
-    }
+    Slice.Overview
 
 
-{-| Decode `/api/overview`. Accepts `graph_hash` or the older `hash` name. -}
 overviewDecoder : D.Decoder Overview
 overviewDecoder =
-    D.map5 Overview
-        (D.field "community_aggregates" (D.list Graph.aggregateDecoder))
-        (D.oneOf [ D.field "node_count" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "edge_count" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "community_count" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "graph_hash" D.string, D.field "hash" D.string ])
+    Slice.overviewDecoder
 
 
+{-| Join an origin and a path without doubling the slash. `""` is the page's
+own origin (the Studio served by `graphos serve --frontend-dir`).
+-}
+endpoint : String -> List String -> List Builder.QueryParameter -> String
+endpoint origin path params =
+    (if String.endsWith "/" origin then
+        String.dropRight 1 origin
 
-{-| Fetch the overview (`GET /api/overview`, progressive-graph-interface). The
-only data a fresh slices-mode load requires: aggregates + totals + graph hash.
-Returns the raw body; `Main` decodes it with `Api.overviewDecoder`. -}
-fetchOverview : String -> (Result String String -> msg) -> Cmd msg
+     else
+        origin
+    )
+        ++ Builder.absolute path params
+
+
+overviewUrl : String -> String
+overviewUrl origin =
+    endpoint origin [ "api", "slice", "overview" ] []
+
+
+{-| One community page: `size` is the client's page size (the server clamps it
+to its hard cap and says so); `cursor` resumes a walk.
+-}
+communityUrl : String -> { community : Int, size : Int, cursor : Maybe String } -> String
+communityUrl origin r =
+    endpoint origin
+        [ "api", "slice", "community" ]
+        ([ Builder.int "id" r.community, Builder.int "size" r.size ]
+            ++ (case r.cursor of
+                    Just c ->
+                        [ Builder.string "cursor" c ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+neighborhoodUrl : String -> { node : String, depth : Int, limit : Int } -> String
+neighborhoodUrl origin r =
+    endpoint origin
+        [ "api", "slice", "neighborhood" ]
+        [ Builder.string "id" r.node, Builder.int "depth" r.depth, Builder.int "limit" r.limit ]
+
+
+fetchOverview : String -> (Result Slice.Error Overview -> msg) -> Cmd msg
 fetchOverview origin toMsg =
-    Http.get
-        { url = origin ++ "/api/overview"
-        , expect =
-            Http.expectStringResponse toMsg
-                (\resp ->
-                    case resp of
-                        Http.GoodStatus_ _ body ->
-                            Ok body
-
-                        Http.BadStatus_ meta _ ->
-                            Err ("overview: HTTP " ++ String.fromInt meta.statusCode)
-
-                        Http.NetworkError_ ->
-                            Err "network error — is graphos serve running?"
-
-                        Http.Timeout_ ->
-                            Err "timeout fetching overview"
-
-                        Http.BadUrl_ u ->
-                            Err ("bad URL: " ++ u)
-                )
-        }
+    Http.get { url = overviewUrl origin, expect = expectSlice toMsg overviewDecoder }
 
 
+fetchCommunityPage : String -> { community : Int, size : Int, cursor : Maybe String } -> (Result Slice.Error Slice.CommunityPage -> msg) -> Cmd msg
+fetchCommunityPage origin r toMsg =
+    Http.get { url = communityUrl origin r, expect = expectSlice toMsg Slice.communityPageDecoder }
 
+
+fetchNeighborhood : String -> { node : String, depth : Int, limit : Int } -> (Result Slice.Error Slice.Neighborhood -> msg) -> Cmd msg
+fetchNeighborhood origin r toMsg =
+    Http.get { url = neighborhoodUrl origin r, expect = expectSlice toMsg Slice.neighborhoodDecoder }
+
+
+{-| Decode a 2xx body; classify everything else (404 unknown id, 409 stale
+cursor, ...) from the status and the `error` field.
+-}
+expectSlice : (Result Slice.Error a -> msg) -> D.Decoder a -> Http.Expect msg
+expectSlice toMsg decoder =
+    Http.expectStringResponse toMsg
+        (\resp ->
+            case resp of
+                Http.GoodStatus_ _ body ->
+                    D.decodeString decoder body
+                        |> Result.mapError (D.errorToString >> String.left 160 >> Slice.BadBody)
+
+                Http.BadStatus_ meta body ->
+                    Err (Slice.errorFromStatus meta.statusCode body)
+
+                Http.NetworkError_ ->
+                    Err Slice.Network
+
+                Http.Timeout_ ->
+                    Err Slice.Timeout
+
+                Http.BadUrl_ u ->
+                    Err (Slice.BadBody ("bad URL: " ++ u))
+        )
+
+
+
+-- MUTATION
 
 
 mutate : String -> String -> (Result String () -> msg) -> Cmd msg
@@ -220,7 +281,6 @@ mutate origin cypherQuery toMsg =
 
 -- SERVER-ASSISTED GROUP COUNTS
 --
--- Until the group-evaluation endpoint (progressive-graph-interface) ships,
 -- /api/query gives an approximate server-side count for a group query.
 
 
