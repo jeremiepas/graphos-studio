@@ -2,7 +2,10 @@ module Studio.Api exposing
     ( Capabilities
     , Overview
     , communityUrl
+    , evaluateGroup
+    , evaluateGroupUrl
     , fetchCommunityPage
+    , fetchGroupSet
     , fetchGraphString
     , fetchNeighborhood
     , fetchOverview
@@ -15,6 +18,9 @@ module Studio.Api exposing
     , overviewUrl
     , probeQuery
     , probeSlices
+    , resolveBody
+    , resolveGroups
+    , saveGroupSet
     )
 
 {-| The `graphos serve` client (`studio-data-sources`): capability probing at
@@ -31,6 +37,7 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Studio.Data.Slice as Slice
+import Studio.Groups as Groups
 import Url
 import Url.Builder as Builder
 
@@ -229,6 +236,103 @@ expectSlice toMsg decoder =
                 Http.BadUrl_ u ->
                     Err (Slice.BadBody ("bad URL: " ++ u))
         )
+
+
+
+-- QUERY GROUPS (progressive-graph-interface `query-groups`)
+
+
+{-| One group's whole-graph total and per-community counts; `size=1` keeps the
+member page to one id (the counts are not paged).
+-}
+evaluateGroupUrl : String -> Groups.Group -> String
+evaluateGroupUrl origin g =
+    endpoint origin
+        [ "api", "groups", "evaluate" ]
+        ([ Builder.string "q" g.query, Builder.int "size" 1 ]
+            ++ (case g.scope of
+                    Just sc ->
+                        [ Builder.string "scope" sc ]
+
+                    Nothing ->
+                        []
+               )
+        )
+
+
+evaluateGroup : String -> Groups.Group -> (Result Slice.Error Groups.Evaluation -> msg) -> Cmd msg
+evaluateGroup origin g toMsg =
+    Http.get
+        { url = evaluateGroupUrl origin g
+        , expect = expectSlice toMsg Groups.evaluationDecoder
+        }
+
+
+{-| The resolve body: the ordered groups and the node ids whose winning group
+is wanted (the server keeps at most 5,000 and says so).
+-}
+resolveBody : List Groups.Group -> List String -> E.Value
+resolveBody groups nodeIds =
+    E.object
+        [ ( "groups", Groups.encodeGroups groups )
+        , ( "node_ids", E.list E.string nodeIds )
+        ]
+
+
+{-| `POST /api/groups/resolve`, declared `application/json` as the server
+requires.
+-}
+resolveGroups : String -> List Groups.Group -> List String -> (Result Slice.Error Groups.Resolution -> msg) -> Cmd msg
+resolveGroups origin groups nodeIds toMsg =
+    Http.post
+        { url = endpoint origin [ "api", "groups", "resolve" ] []
+        , body = Http.jsonBody (resolveBody groups nodeIds)
+        , expect = expectSlice toMsg Groups.resolutionDecoder
+        }
+
+
+{-| The group set saved beside the served graph.json (an empty set when none
+was saved).
+-}
+fetchGroupSet : String -> (Result Slice.Error (List Groups.Group) -> msg) -> Cmd msg
+fetchGroupSet origin toMsg =
+    Http.get
+        { url = endpoint origin [ "api", "groups" ] []
+        , expect =
+            expectSlice toMsg
+                (D.value
+                    |> D.andThen
+                        (\v ->
+                            case Groups.decodeSet v of
+                                Ok gs ->
+                                    D.succeed gs
+
+                                Err e ->
+                                    D.fail (D.errorToString e)
+                        )
+                )
+        }
+
+
+{-| `PUT /api/groups`: save (import) a set on the server, with the API token
+(`X-API-Key`) when one is given. Answers the number of groups saved.
+-}
+saveGroupSet : String -> String -> List Groups.Group -> (Result Slice.Error Int -> msg) -> Cmd msg
+saveGroupSet origin token groups toMsg =
+    Http.request
+        { method = "PUT"
+        , headers =
+            if String.trim token == "" then
+                []
+
+            else
+                [ Http.header "X-API-Key" (String.trim token) ]
+        , url = endpoint origin [ "api", "groups" ] []
+        , body = Http.jsonBody (Groups.encodeSet groups)
+        , expect = expectSlice toMsg (D.field "groups" D.int)
+        , timeout = Nothing
+        , tracker = Nothing
+        }
 
 
 
