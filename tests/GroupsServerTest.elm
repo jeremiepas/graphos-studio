@@ -10,6 +10,7 @@ import Dict
 import Expect
 import Json.Decode as D
 import Json.Encode as E
+import ServerFixtures as Server
 import Set
 import SliceFixtures as F
 import Studio.Api as Api
@@ -229,6 +230,30 @@ suite =
                 \_ ->
                     Api.evaluateGroupUrl "http://h:1" { auth | scope = Just "src/**" }
                         |> Expect.equal "http://h:1/api/groups/evaluate?q=auth%20token&size=1&scope=src%2F**"
+            ]
+        , describe "bodies emitted by graphos serve (origin/main)"
+            [ test "evaluate: whole-graph total and per-community counts" <|
+                \_ ->
+                    D.decodeString Groups.evaluationDecoder Server.groupEvaluate
+                        |> Result.map (\ev -> ( ev.total, Dict.get 0 ev.communities, Dict.size ev.communities ))
+                        |> Expect.equal (Ok ( 320, Just 120, 44 ))
+            , test "resolve: raw and effective counts, winners, unknown ids" <|
+                \_ ->
+                    D.decodeString Groups.resolutionDecoder Server.groupResolve
+                        |> Result.map
+                            (\r ->
+                                ( List.map (\g -> ( g.matches, g.effective )) r.groups
+                                , Dict.toList r.assignments
+                                , ( r.unknownIds, r.idsTruncated, r.budgetHit )
+                                )
+                            )
+                        |> Expect.equal
+                            (Ok
+                                ( [ ( 320, 320 ), ( 496, 177 ) ]
+                                , [ ( "n4_0", Just 0 ), ( "n4_1", Nothing ), ( "n4_70", Just 1 ) ]
+                                , ( [ "gone" ], False, False )
+                                )
+                            )
             ]
         , describe "validation (the server's rules)"
             [ test "a valid set passes" <|
