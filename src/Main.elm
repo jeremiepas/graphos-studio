@@ -24,6 +24,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Set
 import Studio.Api as Api
+import Studio.Data.Connection as Connection exposing (OverviewFetch(..))
 import Studio.Data.Graph as Graph exposing (Graph)
 import Studio.Data.Payload as Payload exposing (Payload(..))
 import Studio.Data.Residency as Residency
@@ -101,6 +102,7 @@ request issued before the caches were dropped is ignored, never merged.
 type alias SliceTicket =
     { origin : String
     , issuedFor : String
+    , token : Int
     , request : Payload.Request
     }
 
@@ -141,6 +143,7 @@ type alias Model =
     , originInput : String
     , connecting : Bool
     , connectingOrigin : Maybe String
+    , overviewFetch : OverviewFetch
     , groupForm : { name : String, query : String, color : String }
     , editLabel : String
     , editKind : String
@@ -221,6 +224,7 @@ init flagsValue url key =
       , originInput = "http://localhost:8080"
       , connecting = False
       , connectingOrigin = Nothing
+      , overviewFetch = Idle
       , groupForm = { name = "", query = "", color = Tokens.defaultGroupColor }
       , editLabel = ""
       , editKind = ""
@@ -288,6 +292,7 @@ type Msg
     | LoadNextPage Int
     | RetrySlice Payload.Request
     | TogglePin String
+    | ReloadOverview
     | ConnectionLost
     | Retry
     | Discard
@@ -481,6 +486,7 @@ update msg model =
                 , probed = 0
                 , overview = Nothing
                 , probedOverview = Nothing
+                , overviewFetch = Idle
                 , connectingOrigin = Just model.originInput
               }
             , Cmd.batch
@@ -490,17 +496,44 @@ update msg model =
             )
 
         ProbedQuery ok ->
-            updateCaps (\c -> { c | query = ok }) model |> afterProbe
+            -- a probe answering after the user disconnected or dropped a file
+            -- changes nothing
+            if not model.connecting then
+                ( model, Cmd.none )
+
+            else
+                updateCaps (\c -> { c | query = ok }) model |> afterProbe
 
         ProbedSlices probe ->
-            updateCaps (\c -> { c | slices = probe /= Nothing }) { model | probedOverview = probe }
-                |> afterProbe
+            if not model.connecting then
+                ( model, Cmd.none )
 
-        GotOverview _ (Err err) ->
-            addToast "error" ("Overview: " ++ Slice.errorMessage err) { model | connecting = False }
+            else
+                updateCaps (\c -> { c | slices = probe /= Nothing }) { model | probedOverview = probe }
+                    |> afterProbe
 
-        GotOverview origin (Ok ov) ->
-            overviewLoaded origin ov { model | connecting = False }
+        GotOverview origin result ->
+            if not (Connection.acceptsOverview model.overviewFetch origin) then
+                -- answered after a disconnect, a file drop or another connect
+                ( model, Cmd.none )
+
+            else
+                case result of
+                    Ok ov ->
+                        overviewLoaded origin ov { model | connecting = False, overviewFetch = Idle }
+
+                    Err err ->
+                        addToast "error"
+                            ("Overview: " ++ Slice.errorMessage err)
+                            { model | connecting = False, overviewFetch = FetchFailed origin }
+
+        ReloadOverview ->
+            case Connection.failedOrigin model.overviewFetch of
+                Just origin ->
+                    ( { model | overviewFetch = Fetching origin }, Api.fetchOverview origin (GotOverview origin) )
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotCommunityPage ticket result ->
             gotCommunityPage ticket result model
@@ -517,16 +550,13 @@ update msg model =
                     ( model, Cmd.none )
 
         RetrySlice req ->
-            case model.payload of
-                Remote store ->
-                    if Residency.isInFlight (Payload.requestKey req) store then
-                        ( model, Cmd.none )
+            -- a toast can outlive what it retries: re-issue only a request the
+            -- current walk still needs
+            if Payload.stillNeeded model.payload req then
+                issueRequests [ req ] model
 
-                    else
-                        issueRequests [ req ] model
-
-                Embedded ->
-                    ( model, Cmd.none )
+            else
+                ( model, Cmd.none )
 
         TogglePin nid ->
             let
@@ -564,7 +594,7 @@ update msg model =
             -- loss, so a Retry can resume from here (studio-data-sources 2.2).
             case model.source of
                 Connected k ->
-                    ( { model | source = Disconnected { origin = k.origin }, connecting = False }
+                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle }
                     , Cmd.none
                     )
 
@@ -574,7 +604,7 @@ update msg model =
         Retry ->
             case model.source of
                 Disconnected k ->
-                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin }
+                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle }
                     , Cmd.batch
                         [ Api.probeQuery k.origin ProbedQuery
                         , Api.probeSlices k.origin ProbedSlices
@@ -602,6 +632,7 @@ update msg model =
                         , payload = Embedded
                         , pinned = Set.empty
                         , connecting = False
+                        , overviewFetch = Idle
                       }
                     , Nav.replaceUrl model.key (Navi.encodeHash Navi.initialState)
                     )
@@ -625,6 +656,8 @@ update msg model =
                         , overview = Nothing
                         , payload = Embedded
                         , pinned = Set.empty
+                        , connecting = False
+                        , overviewFetch = Idle
                     }
             in
             ( m2, Nav.replaceUrl m2.key (Navi.encodeHash m2.nav) )
@@ -1076,7 +1109,7 @@ resolveFetch model =
                 overviewLoaded origin ov { model | connecting = False, probedOverview = Nothing }
 
             Nothing ->
-                ( { model | connecting = False }
+                ( { model | connecting = False, overviewFetch = Fetching origin }
                 , Api.fetchOverview origin (GotOverview origin)
                 )
 
@@ -1167,10 +1200,17 @@ issueRequests requests model =
     case ( model.source, model.payload ) of
         ( Connected c, Remote store ) ->
             let
+                marked =
+                    List.foldl (Payload.requestKey >> Residency.markInFlight) store requests
+
                 send req =
                     let
                         ticket =
-                            { origin = c.origin, issuedFor = store.hash, request = req }
+                            { origin = c.origin
+                            , issuedFor = store.hash
+                            , token = Residency.requestToken (Payload.requestKey req) marked |> Maybe.withDefault 0
+                            , request = req
+                            }
                     in
                     case req of
                         Payload.FetchCommunity r ->
@@ -1182,9 +1222,6 @@ issueRequests requests model =
                             Api.fetchNeighborhood c.origin
                                 { node = nid, depth = 1, limit = Payload.defaultNeighborhoodLimit }
                                 (GotNeighborhood ticket)
-
-                marked =
-                    List.foldl (Payload.requestKey >> Residency.markInFlight) store requests
             in
             ( { model | payload = Remote marked }, Cmd.batch (List.map send requests) )
 
@@ -1291,7 +1328,7 @@ withCurrentStore : SliceTicket -> Model -> (Residency.Store -> ( Model, Cmd Msg 
 withCurrentStore ticket model fn =
     case model.payload of
         Remote store ->
-            if ticket.issuedFor == store.hash then
+            if ticket.issuedFor == store.hash && Residency.isCurrentRequest (Payload.requestKey ticket.request) ticket.token store then
                 fn store
 
             else
@@ -1377,6 +1414,8 @@ graphChanged origin model =
                 | payload = Remote (Residency.empty "")
                 , graph = { graph | nodes = Dict.empty, edges = Dict.empty }
                 , pendingHash = Just (Navi.encodeHash model.nav)
+                , overviewFetch = Fetching origin
+                , toasts = List.filter (\t -> t.retry == Nothing) model.toasts
             }
     in
     addToastWithCmd "info"
@@ -1496,6 +1535,8 @@ graphLoaded source identity content model =
                             , scope = Scope.empty
                             , overview = Nothing
                             , payload = Embedded
+                            , connecting = False
+                            , overviewFetch = Idle
                             , dialog = Nothing
                         }
 
@@ -2248,14 +2289,14 @@ viewInFlight : Model -> Html Msg
 viewInFlight model =
     case model.payload of
         Remote store ->
-            if Set.isEmpty store.inFlight then
+            if Residency.inFlightCount store == 0 then
                 text ""
 
             else
                 UI.badge "accent"
                     ("loading "
-                        ++ String.fromInt (Set.size store.inFlight)
-                        ++ (if Set.size store.inFlight == 1 then
+                        ++ String.fromInt (Residency.inFlightCount store)
+                        ++ (if Residency.inFlightCount store == 1 then
                                 " slice…"
 
                             else
@@ -2410,6 +2451,18 @@ viewSourcePanel model =
                         )
                     ]
                 , viewGraphStats model
+                , case model.overviewFetch of
+                    FetchFailed _ ->
+                        div [ A.class "row" ]
+                            [ UI.badge "danger" "overview not loaded"
+                            , UI.btn { label = "Reload overview", enabled = True, onPress = ReloadOverview }
+                            ]
+
+                    Fetching _ ->
+                        UI.badge "accent" "loading the overview…"
+
+                    Idle ->
+                        text ""
                 , UI.btn { label = "Disconnect", enabled = True, onPress = ConnectionLost }
                 ]
 

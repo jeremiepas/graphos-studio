@@ -13,6 +13,7 @@ module Studio.Data.Payload exposing
     , renderable
     , requestKey
     , requestsFor
+    , stillNeeded
     )
 
 {-| The payload-source seam of the viewer (`progressive-graph-viewer`, Graphos
@@ -148,35 +149,41 @@ requestsFor payload pos =
             []
 
         Remote store ->
-            let
-                missing key =
-                    not (Residency.hasSlice key store) && not (Residency.isInFlight key store)
+            if store.hash == "" then
+                -- the slices were dropped and the overview is reloading: no
+                -- request until the new graph hash is known
+                []
 
-                community cid =
-                    if missing (CommunitySlice cid) then
-                        [ FetchCommunity { community = cid, cursor = Nothing } ]
+            else
+                let
+                    missing key =
+                        not (Residency.hasSlice key store) && not (Residency.isInFlight key store)
 
-                    else
+                    community cid =
+                        if missing (CommunitySlice cid) then
+                            [ FetchCommunity { community = cid, cursor = Nothing } ]
+
+                        else
+                            []
+                in
+                case pos of
+                    Overview ->
                         []
-            in
-            case pos of
-                Overview ->
-                    []
 
-                Community cid ->
-                    community cid
+                    Community cid ->
+                        community cid
 
-                Node cid nid ->
-                    case community cid of
-                        [] ->
-                            if Residency.hasSlice (CommunitySlice cid) store && missing (NeighborhoodSlice nid) then
-                                [ FetchNeighborhood nid ]
+                    Node cid nid ->
+                        case community cid of
+                            [] ->
+                                if Residency.hasSlice (CommunitySlice cid) store && missing (NeighborhoodSlice nid) then
+                                    [ FetchNeighborhood nid ]
 
-                            else
-                                []
+                                else
+                                    []
 
-                        first ->
-                            first
+                            first ->
+                                first
 
 
 {-| What to do with a slice answer, from the hash the request was issued under
@@ -197,7 +204,7 @@ type Fate
 
 answerFate : Store -> { issuedFor : String, answerHash : String } -> Fate
 answerFate store r =
-    if r.issuedFor /= store.hash then
+    if store.hash == "" || r.issuedFor /= store.hash then
         Ignore
 
     else if r.answerHash /= store.hash then
@@ -205,6 +212,38 @@ answerFate store r =
 
     else
         Merge
+
+
+{-| Whether a request (from a Retry toast) is still what the walk needs: not
+in flight, a first page or a neighbourhood not resident, or the next page the
+community's cursor names now. A retry of an earlier page, of a walk that was
+evicted and restarted, or of a slice already resident is dropped.
+-}
+stillNeeded : Payload -> Request -> Bool
+stillNeeded payload req =
+    case payload of
+        Embedded ->
+            False
+
+        Remote store ->
+            if store.hash == "" || Residency.isInFlight (requestKey req) store then
+                False
+
+            else
+                case req of
+                    FetchNeighborhood nid ->
+                        not (Residency.hasSlice (NeighborhoodSlice nid) store)
+
+                    FetchCommunity r ->
+                        case ( r.cursor, Residency.communityState r.community store ) of
+                            ( Nothing, NotLoaded ) ->
+                                True
+
+                            ( Just c, Partial p ) ->
+                                p.nextCursor == Just c
+
+                            _ ->
+                                False
 
 
 {-| The "load the next page" request of a partly resident community. -}
