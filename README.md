@@ -40,7 +40,9 @@ devenv up                          # Ctrl-C stops it
 | mnemo console | <http://127.0.0.1:7482/> (open the tokenised URL the log prints) |
 
 The Graphos v0.3.0 release serves `/graph.json` and `/api/query`; it has no
-`/api/overview` slice API, so the studio connects in its legacy mode. The
+slice API (`/api/slice/overview`, Graphos #328), so the studio connects in its
+legacy mode. A `graphos serve` built from Graphos `main` since #328 boots the
+studio in remote mode (see "Data sources"). The
 studio's default origin is `http://localhost:8080`; on a host where the browser
 does not fall back from `::1`, use `http://127.0.0.1:8080`. For a background
 run use `devenv processes start`, and `devenv processes down` to stop it.
@@ -484,7 +486,10 @@ until it can reach them.**
 | `src/Studio/Edit.elm` | edit intents, validation, inverses, cypher translation, log |
 | `src/Studio/Groups.elm` | query+color groups, first-match-wins, local evaluation |
 | `src/Studio/Scope.elm` | extraction scope algebra + canonical view encoder |
-| `src/Studio/Api.elm` | graphos serve client: probe, fetch, `/api/cypher/mutate`, group counts |
+| `src/Studio/Api.elm` | graphos serve client: probe, fetch, slice requests, `/api/cypher/mutate`, group counts |
+| `src/Studio/Data/Slice.elm` | `graph-slice-api` wire contract: overview, community page, neighbourhood, errors |
+| `src/Studio/Data/Payload.elm` | payload seam: embedded (in memory) or remote (slices); what a position needs |
+| `src/Studio/Data/Residency.elm` | resident slices keyed by graph hash, paging progress, resident-graph projection |
 | `src/Studio/DesignSystem/` | Tokens (single styling source — CI lints hex literals elsewhere) + Components |
 | `src/Mnemo/` | the Mnemo page: entry, decoders, grouping, layout and SVG graph |
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
@@ -508,9 +513,27 @@ fixture artifact; without it those runs exercise the checked-in placeholder.
 
 The studio resolves one of three implementations at connect time
 (`Studio.Data.Source.resolveKind`): `FileSource` (offline), `SlicesMode`
-(server ships the slice API — boots from `/api/overview`, never
+(server ships the slice API — boots from `/api/slice/overview`, never
 `graph.json`), or `LegacyMode` (server has no slice API — full fetch, slice
-affordances labeled with their unavailability reason). Connection state
+affordances labeled with their unavailability reason).
+
+### Remote mode (`progressive-graph-interface`)
+
+The views read one payload seam (`Studio.Data.Payload`). File and legacy modes
+are `Embedded`: the whole graph is in memory and nothing is requested. Slices
+mode is `Remote`: the probe of `/api/slice/overview` is the boot payload
+(aggregates, totals, graph hash; no node or edge). Drilling into a community
+requests `/api/slice/community?id=&size=500` (hubs first) and the slice panel
+shows "N of M members loaded" with **Load next page** (`next_cursor`).
+Selecting a node requests `/api/slice/neighborhood?id=&depth=1&limit=200`. A
+deep link (`#/n/<community>/<node>`) requests the overview, that community,
+then the node's neighbourhood, and nothing else; an unknown node degrades to
+its community.
+
+Every request carries the graph hash it was issued under. An answer from an
+older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
+cursor, drops the resident slices, keeps the position, reloads the overview and
+says so. Connection state
 (origin + capability badges + graph hash) is shown in the shell; a mid-session
 connection loss transitions to `Disconnected` and Retry preserves local work
 (groups, undo stack, edit log, scope) rather than wiping it.

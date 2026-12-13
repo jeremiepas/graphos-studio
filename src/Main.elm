@@ -24,7 +24,11 @@ import Json.Decode as D
 import Json.Encode as E
 import Set
 import Studio.Api as Api
+import Studio.Data.Connection as Connection exposing (OverviewFetch(..))
 import Studio.Data.Graph as Graph exposing (Graph)
+import Studio.Data.Payload as Payload exposing (Payload(..))
+import Studio.Data.Residency as Residency
+import Studio.Data.Slice as Slice
 import Studio.Data.Source as Source
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
@@ -92,6 +96,17 @@ type Dialog
     | GalleryDemo { message : String }
 
 
+{-| Where a slice request was sent and under which graph hash: an answer to a
+request issued before the caches were dropped is ignored, never merged.
+-}
+type alias SliceTicket =
+    { origin : String
+    , issuedFor : String
+    , token : Int
+    , request : Payload.Request
+    }
+
+
 type alias Toast =
     { id : Int, level : String, message : String }
 
@@ -106,6 +121,8 @@ type alias Model =
     , caps : Api.Capabilities
     , probed : Int
     , overview : Maybe Api.Overview
+    , probedOverview : Maybe Api.Overview
+    , payload : Payload
     , nav : Navi.ViewState
     , pendingHash : Maybe String
     , suppressUrlMsg : Bool
@@ -124,6 +141,7 @@ type alias Model =
     , originInput : String
     , connecting : Bool
     , connectingOrigin : Maybe String
+    , overviewFetch : OverviewFetch
     , groupForm : { name : String, query : String, color : String }
     , editLabel : String
     , editKind : String
@@ -183,6 +201,8 @@ init flagsValue url key =
       , caps = Api.noCapabilities
       , probed = 0
       , overview = Nothing
+      , probedOverview = Nothing
+      , payload = Embedded
       , nav = Navi.initialState
       , pendingHash = url.fragment
       , suppressUrlMsg = False
@@ -201,6 +221,7 @@ init flagsValue url key =
       , originInput = "http://localhost:8080"
       , connecting = False
       , connectingOrigin = Nothing
+      , overviewFetch = Idle
       , groupForm = { name = "", query = "", color = Tokens.defaultGroupColor }
       , editLabel = ""
       , editKind = ""
@@ -260,9 +281,13 @@ type Msg
     | OriginInput String
     | Connect
     | ProbedQuery Bool
-    | ProbedSlices Bool
+    | ProbedSlices (Maybe Api.Overview)
     | GotRemoteGraph ( String, Result String String )
-    | GotOverview ( String, Result String String )
+    | GotOverview String (Result Slice.Error Api.Overview)
+    | GotCommunityPage SliceTicket (Result Slice.Error Slice.CommunityPage)
+    | GotNeighborhood SliceTicket (Result Slice.Error Slice.Neighborhood)
+    | LoadNextPage Int
+    | ReloadOverview
     | ConnectionLost
     | Retry
     | Discard
@@ -350,9 +375,9 @@ update msg model =
                         let
                             m2 =
                                 syncEditForms
-                                    { model | nav = Navi.sanitize (validPos model.graph) state }
+                                    { model | nav = Navi.sanitize (validPosFor model.payload model.graph) state }
                         in
-                        ( m2, renderCmd m2 )
+                        withNeededSlices ( m2, renderCmd m2 )
 
                     Nothing ->
                         ( model, Cmd.none )
@@ -455,6 +480,8 @@ update msg model =
                 | connecting = True
                 , probed = 0
                 , overview = Nothing
+                , probedOverview = Nothing
+                , overviewFetch = Idle
                 , connectingOrigin = Just model.originInput
               }
             , Cmd.batch
@@ -464,23 +491,58 @@ update msg model =
             )
 
         ProbedQuery ok ->
-            updateCaps (\c -> { c | query = ok }) model |> afterProbe
+            -- a probe answering after the user disconnected or dropped a file
+            -- changes nothing
+            if not model.connecting then
+                ( model, Cmd.none )
 
-        ProbedSlices ok ->
-            updateCaps (\c -> { c | slices = ok }) model |> afterProbe
+            else
+                updateCaps (\c -> { c | query = ok }) model |> afterProbe
 
-        GotOverview ( origin, Err err ) ->
-            addToast "error" err { model | connecting = False }
+        ProbedSlices probe ->
+            if not model.connecting then
+                ( model, Cmd.none )
 
-        GotOverview ( origin, Ok body ) ->
-            case D.decodeString Api.overviewDecoder body of
-                Ok ov ->
-                    overviewLoaded origin ov { model | connecting = False }
+            else
+                updateCaps (\c -> { c | slices = probe /= Nothing }) { model | probedOverview = probe }
+                    |> afterProbe
 
-                Err err ->
-                    addToast "error"
-                        ("Not an overview: " ++ shortDecodeError err)
-                        { model | connecting = False }
+        GotOverview origin result ->
+            if not (Connection.acceptsOverview model.overviewFetch origin) then
+                -- answered after a disconnect, a file drop or another connect
+                ( model, Cmd.none )
+
+            else
+                case result of
+                    Ok ov ->
+                        overviewLoaded origin ov { model | connecting = False, overviewFetch = Idle }
+
+                    Err err ->
+                        addToast "error"
+                            ("Overview: " ++ Slice.errorMessage err)
+                            { model | connecting = False, overviewFetch = FetchFailed origin }
+
+        ReloadOverview ->
+            case Connection.failedOrigin model.overviewFetch of
+                Just origin ->
+                    ( { model | overviewFetch = Fetching origin }, Api.fetchOverview origin (GotOverview origin) )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotCommunityPage ticket result ->
+            gotCommunityPage ticket result model
+
+        GotNeighborhood ticket result ->
+            gotNeighborhood ticket result model
+
+        LoadNextPage cid ->
+            case Payload.nextPage model.payload cid of
+                Just req ->
+                    issueRequests [ req ] model
+
+                Nothing ->
+                    ( model, Cmd.none )
 
         GotRemoteGraph ( origin, Err err ) ->
             addToast "error" err { model | connecting = False }
@@ -507,7 +569,7 @@ update msg model =
             -- loss, so a Retry can resume from here (studio-data-sources 2.2).
             case model.source of
                 Connected k ->
-                    ( { model | source = Disconnected { origin = k.origin }, connecting = False }
+                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle }
                     , Cmd.none
                     )
 
@@ -517,7 +579,7 @@ update msg model =
         Retry ->
             case model.source of
                 Disconnected k ->
-                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin }
+                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle }
                     , Cmd.batch
                         [ Api.probeQuery k.origin ProbedQuery
                         , Api.probeSlices k.origin ProbedSlices
@@ -542,7 +604,9 @@ update msg model =
                         , log = []
                         , scope = Scope.empty
                         , overview = Nothing
+                        , payload = Embedded
                         , connecting = False
+                        , overviewFetch = Idle
                       }
                     , Nav.replaceUrl model.key (Navi.encodeHash Navi.initialState)
                     )
@@ -563,6 +627,10 @@ update msg model =
                         , stack = Edit.emptyStack
                         , log = []
                         , scope = Scope.empty
+                        , overview = Nothing
+                        , payload = Embedded
+                        , connecting = False
+                        , overviewFetch = Idle
                     }
             in
             ( m2, Nav.replaceUrl m2.key (Navi.encodeHash m2.nav) )
@@ -911,7 +979,7 @@ changeNav newState model =
         m2 =
             syncEditForms { model | nav = newState, suppressUrlMsg = True }
     in
-    ( m2, Cmd.batch [ historyCmd, renderCmd m2 ] )
+    withNeededSlices ( m2, Cmd.batch [ historyCmd, renderCmd m2 ] )
 
 
 {-| Prefill edit forms from the newly selected node.
@@ -944,17 +1012,23 @@ validPos graph pos =
                     False
 
 
+{-| In remote mode a node is not resident before its slice arrives: a position
+is kept when its community exists, and the node is checked once its
+neighbourhood answers (404 degrades to the community).
+-}
+validPosFor : Payload -> Graph -> Position -> Bool
+validPosFor payload graph pos =
+    case ( payload, pos ) of
+        ( Remote _, Node cid nid ) ->
+            Dict.member nid graph.nodes || validPos graph (Community cid)
+
+        _ ->
+            validPos graph pos
+
+
 currentCommunity : Model -> Maybe Int
 currentCommunity model =
-    case model.nav.pos of
-        Community cid ->
-            Just cid
-
-        Node cid _ ->
-            Just cid
-
-        Overview ->
-            Nothing
+    communityOf model.nav.pos
 
 
 selectedNode : Model -> Maybe Graph.Node
@@ -1003,9 +1077,14 @@ resolveFetch model =
             Maybe.withDefault model.originInput model.connectingOrigin
     in
     if model.caps.slices then
-        ( { model | connecting = False }
-        , Api.fetchOverview origin (\r -> GotOverview ( origin, r ))
-        )
+        case model.probedOverview of
+            Just ov ->
+                overviewLoaded origin ov { model | connecting = False, probedOverview = Nothing }
+
+            Nothing ->
+                ( { model | connecting = False, overviewFetch = Fetching origin }
+                , Api.fetchOverview origin (GotOverview origin)
+                )
 
     else
         ( { model | connecting = False }
@@ -1013,25 +1092,24 @@ resolveFetch model =
         )
 
 
-{-| Shared slices-mode load path: boot from the overview (aggregates + totals +
-graph hash) with zero nodes/edges until communities pull their slices on
-drill-down. The overview's totals are authoritative for the stats line.
+{-| Remote-mode boot (`progressive-graph-viewer`, aggregates-first load): the
+overview (aggregates + totals + graph hash) is the whole boot payload; no node
+or edge is fetched until a position needs one. A deep link restores its
+position and fetches only the addressed community (and node neighbourhood).
 -}
 overviewLoaded : String -> Api.Overview -> Model -> ( Model, Cmd Msg )
 overviewLoaded origin ov model =
     let
+        payload =
+            Remote (Residency.empty ov.graphHash)
+
         graph =
-            { nodes = Dict.empty
-            , edges = Dict.empty
-            , aggregates = ov.aggregates
-            , communityLabels =
-                Dict.fromList (List.map (\a -> ( a.id, a.label )) ov.aggregates)
-            }
+            Residency.toGraph ov.aggregates (Residency.empty ov.graphHash)
 
         navState =
             model.pendingHash
                 |> Maybe.andThen Navi.decodeHash
-                |> Maybe.map (Navi.sanitize (validPos graph))
+                |> Maybe.map (Navi.sanitize (validPosFor payload graph))
                 |> Maybe.withDefault Navi.initialState
 
         m2 =
@@ -1040,6 +1118,7 @@ overviewLoaded origin ov model =
                 , graph = graph
                 , identity = Just ov.graphHash
                 , overview = Just ov
+                , payload = payload
                 , nav = navState
                 , pendingHash = Nothing
                 , suppressUrlMsg = True
@@ -1047,12 +1126,252 @@ overviewLoaded origin ov model =
                 , connecting = False
             }
     in
-    ( m2
-    , Cmd.batch
-        [ Nav.replaceUrl m2.key (Navi.encodeHash navState)
-        , renderCmd m2
-        ]
-    )
+    withNeededSlices
+        ( m2
+        , Cmd.batch
+            [ Nav.replaceUrl m2.key (Navi.encodeHash navState)
+            , renderCmd m2
+            ]
+        )
+
+
+{-| After any position change: mark the slices of the position as just viewed
+(LRU) and request the ones it needs. Embedded mode needs nothing.
+-}
+withNeededSlices : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+withNeededSlices ( model, cmd ) =
+    let
+        touched =
+            { model | payload = Payload.mapStore (touchPosition model.nav.pos) model.payload }
+
+        ( m2, fetchCmd ) =
+            issueRequests (Payload.requestsFor touched.payload touched.nav.pos) touched
+    in
+    ( m2, Cmd.batch [ cmd, fetchCmd ] )
+
+
+touchPosition : Position -> Residency.Store -> Residency.Store
+touchPosition pos store =
+    case pos of
+        Overview ->
+            store
+
+        Community cid ->
+            Residency.touch (Residency.CommunitySlice cid) store
+
+        Node cid nid ->
+            store
+                |> Residency.touch (Residency.CommunitySlice cid)
+                |> Residency.touch (Residency.NeighborhoodSlice nid)
+
+
+{-| Send slice requests, each tagged with the graph hash it is issued under,
+and mark them in flight so a position never requests a slice twice.
+-}
+issueRequests : List Payload.Request -> Model -> ( Model, Cmd Msg )
+issueRequests requests model =
+    case ( model.source, model.payload ) of
+        ( Connected c, Remote store ) ->
+            let
+                marked =
+                    List.foldl (Payload.requestKey >> Residency.markInFlight) store requests
+
+                send req =
+                    let
+                        ticket =
+                            { origin = c.origin
+                            , issuedFor = store.hash
+                            , token = Residency.requestToken (Payload.requestKey req) marked |> Maybe.withDefault 0
+                            , request = req
+                            }
+                    in
+                    case req of
+                        Payload.FetchCommunity r ->
+                            Api.fetchCommunityPage c.origin
+                                { community = r.community, size = pageSize model, cursor = r.cursor }
+                                (GotCommunityPage ticket)
+
+                        Payload.FetchNeighborhood nid ->
+                            Api.fetchNeighborhood c.origin
+                                { node = nid, depth = 1, limit = Payload.defaultNeighborhoodLimit }
+                                (GotNeighborhood ticket)
+            in
+            ( { model | payload = Remote marked }, Cmd.batch (List.map send requests) )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The community page size the next request asks for. -}
+pageSize : Model -> Int
+pageSize _ =
+    Payload.defaultPageSize
+
+
+{-| An answer is merged only when it was issued under the current graph hash
+and carries it; an answer from before a cache drop is ignored, and a new hash
+in an answer drops the caches.
+-}
+gotCommunityPage : SliceTicket -> Result Slice.Error Slice.CommunityPage -> Model -> ( Model, Cmd Msg )
+gotCommunityPage ticket result model =
+    withCurrentStore ticket model <|
+        \store ->
+            case result of
+                Ok page ->
+                    if page.graphHash /= store.hash then
+                        graphChanged ticket.origin model
+
+                    else
+                        let
+                            m2 =
+                                refreshGraph { model | payload = Remote (Residency.addCommunityPage page store) }
+                        in
+                        withNeededSlices ( m2, renderCmd m2 )
+
+                Err err ->
+                    sliceFailed ticket err store model
+
+
+gotNeighborhood : SliceTicket -> Result Slice.Error Slice.Neighborhood -> Model -> ( Model, Cmd Msg )
+gotNeighborhood ticket result model =
+    withCurrentStore ticket model <|
+        \store ->
+            case result of
+                Ok slice ->
+                    if slice.graphHash /= store.hash then
+                        graphChanged ticket.origin model
+
+                    else
+                        let
+                            m2 =
+                                refreshGraph { model | payload = Remote (Residency.addNeighborhood slice store) }
+                                    |> syncEditForms
+                        in
+                        ( m2, renderCmd m2 )
+
+                Err err ->
+                    sliceFailed ticket err store model
+
+
+withCurrentStore : SliceTicket -> Model -> (Residency.Store -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withCurrentStore ticket model fn =
+    case model.payload of
+        Remote store ->
+            if ticket.issuedFor == store.hash && Residency.isCurrentRequest (Payload.requestKey ticket.request) ticket.token store then
+                fn store
+
+            else
+                ( model, Cmd.none )
+
+        Embedded ->
+            ( model, Cmd.none )
+
+
+{-| A failed slice request. A stale cursor (409) means the graph was replaced;
+an unknown id (404) degrades the position; anything else is reported.
+-}
+sliceFailed : SliceTicket -> Slice.Error -> Residency.Store -> Model -> ( Model, Cmd Msg )
+sliceFailed ticket err store model =
+    let
+        cleared =
+            { model | payload = Remote (Residency.clearInFlight (Payload.requestKey ticket.request) store) }
+    in
+    case err of
+        Slice.StaleCursor _ ->
+            graphChanged ticket.origin model
+
+        Slice.NotFound message ->
+            let
+                fallback =
+                    case ( ticket.request, cleared.nav.pos ) of
+                        ( Payload.FetchNeighborhood nid, Node cid current ) ->
+                            if nid == current then
+                                Just (Community cid)
+
+                            else
+                                Nothing
+
+                        ( Payload.FetchCommunity r, pos ) ->
+                            if communityOf pos == Just r.community then
+                                Just Overview
+
+                            else
+                                Nothing
+
+                        _ ->
+                            Nothing
+            in
+            case fallback of
+                Just pos ->
+                    let
+                        ( m2, cmd ) =
+                            changeNav { pos = pos, tuning = cleared.nav.tuning } cleared
+                    in
+                    addToastWithCmd "error" message m2 cmd
+
+                Nothing ->
+                    addToast "error" message cleared
+
+        _ ->
+            addToast "error" (describeRequest ticket.request ++ ": " ++ Slice.errorMessage err) cleared
+
+
+describeRequest : Payload.Request -> String
+describeRequest req =
+    case req of
+        Payload.FetchCommunity r ->
+            "Community " ++ String.fromInt r.community
+
+        Payload.FetchNeighborhood nid ->
+            "Neighbourhood of " ++ nid
+
+
+{-| The server's graph was replaced (a different `graph_hash`, or 409 on a
+cursor): drop every resident slice, keep the position, reload the aggregates
+and say so. Stale data never renders silently.
+-}
+graphChanged : String -> Model -> ( Model, Cmd Msg )
+graphChanged origin model =
+    let
+        graph =
+            model.graph
+
+        m2 =
+            { model
+                | payload = Remote (Residency.empty "")
+                , graph = { graph | nodes = Dict.empty, edges = Dict.empty }
+                , pendingHash = Just (Navi.encodeHash model.nav)
+                , overviewFetch = Fetching origin
+            }
+    in
+    addToastWithCmd "info"
+        "The graph changed on the server: resident slices were dropped and the overview reloaded."
+        m2
+        (Cmd.batch [ Api.fetchOverview origin (GotOverview origin), renderCmd m2 ])
+
+
+{-| Re-project the resident graph after the store changed. -}
+refreshGraph : Model -> Model
+refreshGraph model =
+    case model.payload of
+        Remote store ->
+            { model | graph = Residency.toGraph model.graph.aggregates store }
+
+        Embedded ->
+            model
+
+
+communityOf : Position -> Maybe Int
+communityOf pos =
+    case pos of
+        Community cid ->
+            Just cid
+
+        Node cid _ ->
+            Just cid
+
+        Overview ->
+            Nothing
 
 
 updateCaps : (Api.Capabilities -> Api.Capabilities) -> Model -> Model
@@ -1141,6 +1460,9 @@ graphLoaded source identity content model =
                             , log = []
                             , scope = Scope.empty
                             , overview = Nothing
+                            , payload = Embedded
+                            , connecting = False
+                            , overviewFetch = Idle
                             , dialog = Nothing
                         }
 
@@ -1584,10 +1906,23 @@ renderNodes model =
             List.map (renderAggregateDot model) model.graph.aggregates
 
         Community cid ->
-            renderMembers model cid
+            renderResidentMembers model cid
 
         Node cid _ ->
-            renderMembers model cid
+            renderResidentMembers model cid
+
+
+{-| A remote community renders only once a page of the current graph hash is
+resident; while it loads, the canvas stays empty rather than drawing stray or
+stale nodes.
+-}
+renderResidentMembers : Model -> Int -> List E.Value
+renderResidentMembers model cid =
+    if Payload.renderable model.payload cid then
+        renderMembers model cid
+
+    else
+        []
 
 
 renderAggregateDot : Model -> Graph.Aggregate -> E.Value
@@ -1907,11 +2242,12 @@ dropFileDecoder =
 viewSidebar : Model -> Html Msg
 viewSidebar model =
     div [ A.class "studio-sidebar" ]
-        ([ viewSourcePanel model
-         , viewTuningPanel model
-         , viewGroupsPanel model
-         , viewScopePanel model
-         ]
+        (viewSourcePanel model
+            :: viewSlicePanel model
+            ++ [ viewTuningPanel model
+               , viewGroupsPanel model
+               , viewScopePanel model
+               ]
             ++ (case model.source of
                     FileMode _ ->
                         [ viewFileEditPanel model ]
@@ -1958,6 +2294,18 @@ viewSourcePanel model =
                         )
                     ]
                 , viewGraphStats model
+                , case model.overviewFetch of
+                    FetchFailed _ ->
+                        div [ A.class "row" ]
+                            [ UI.badge "danger" "overview not loaded"
+                            , UI.btn { label = "Reload overview", enabled = True, onPress = ReloadOverview }
+                            ]
+
+                    Fetching _ ->
+                        UI.badge "accent" "loading the overview…"
+
+                    Idle ->
+                        text ""
                 , UI.btn { label = "Disconnect", enabled = True, onPress = ConnectionLost }
                 ]
 
@@ -1974,6 +2322,69 @@ viewSourcePanel model =
                     [ text "Working offline — your edits are kept locally and replayed on retry." ]
                 ]
         )
+
+
+{-| Load state of the current community in remote mode: "N of M members
+loaded" from the response totals, and the next page on demand.
+-}
+viewSlicePanel : Model -> List (Html Msg)
+viewSlicePanel model =
+    case ( Maybe.andThen (Payload.communityState model.payload) (currentCommunity model), currentCommunity model ) of
+        ( Just state, Just cid ) ->
+            let
+                loadedLine p =
+                    div [ A.class "muted" ]
+                        [ text
+                            (formatInt p.loadedThrough
+                                ++ " of "
+                                ++ formatInt p.totalMembers
+                                ++ " members loaded"
+                            )
+                        ]
+            in
+            [ UI.panel "Community slice"
+                (case state of
+                    Residency.NotLoaded ->
+                        [ div [ A.class "muted" ] [ text "Not loaded — aggregate only" ] ]
+
+                    Residency.Loading ->
+                        [ UI.badge "accent" "loading…" ]
+
+                    Residency.Partial p ->
+                        [ loadedLine p
+                        , case Payload.nextPage model.payload cid of
+                            Just _ ->
+                                UI.btn { label = "Load next page", enabled = True, onPress = LoadNextPage cid }
+
+                            Nothing ->
+                                UI.badge "accent" "loading…"
+                        ]
+
+                    Residency.Complete p ->
+                        [ loadedLine p, UI.badge "" "complete" ]
+                )
+            ]
+
+        _ ->
+            []
+
+
+{-| `1234567` → `"1,234,567"`. -}
+formatInt : Int -> String
+formatInt n =
+    let
+        group digits =
+            if String.length digits <= 3 then
+                digits
+
+            else
+                group (String.dropRight 3 digits) ++ "," ++ String.right 3 digits
+    in
+    if n < 0 then
+        "-" ++ group (String.fromInt (negate n))
+
+    else
+        group (String.fromInt n)
 
 
 viewGraphStats : Model -> Html Msg
@@ -1999,12 +2410,19 @@ viewGraphStats model =
                 |> Maybe.withDefault ""
 
         statsText =
-            String.fromInt n
+            formatInt n
                 ++ " nodes · "
-                ++ String.fromInt e
+                ++ formatInt e
                 ++ " edges · "
-                ++ String.fromInt c
+                ++ formatInt c
                 ++ " communities"
+                ++ (case model.payload of
+                        Remote store ->
+                            " · " ++ formatInt (Residency.residentCount store) ++ " resident"
+
+                        Embedded ->
+                            ""
+                   )
     in
     div [ A.class "muted" ]
         (List.concat
@@ -2255,7 +2673,16 @@ viewDetail model node =
                     Nothing ->
                         "—"
                 )
-            , info "degree" (String.fromInt (List.length edges))
+            , info "degree"
+                (String.fromInt
+                    (if Payload.isRemote model.payload then
+                        -- the served degree counts neighbours that are not resident
+                        Maybe.withDefault (List.length edges) node.degree
+
+                     else
+                        List.length edges
+                    )
+                )
             , info "bridge"
                 (if node.isBridge == Just True then
                     "yes"

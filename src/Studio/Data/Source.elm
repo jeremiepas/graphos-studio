@@ -2,17 +2,13 @@ module Studio.Data.Source exposing
     ( ConnMode(..)
     , ConnStatus
     , SourceKind(..)
-     , NodeSlice
-     , NeighborhoodSlice
     , sizeThresholdBytes
     , exceedsSizeLimit
     , resolveKind
     , resolveMode
     , slicesAvailable
     , slicesReason
-     , connStatusLabel
-     , communitySliceDecoder
-    , neighborhoodSliceDecoder
+    , connStatusLabel
     )
 
 {-| One data-source interface (`studio-data-sources`). Three implementations
@@ -22,22 +18,21 @@ are resolved from capability detection at connect time:
     from node community fields; the size guard refuses oversized files before
     reading. Used when no origin is connected.
   - `SlicesMode` — the server ships the slice API
-    (`progressive-graph-interface`). A fresh load boots from `/api/overview`
-    (aggregates + totals + graph hash) and never requests the full `graph.json`;
-    communities and neighborhoods are pulled as cursor-paged slices on drill-down.
+    (`progressive-graph-interface`). A fresh load boots from
+    `/api/slice/overview` (aggregates + totals + graph hash) and never requests
+    the full `graph.json`; communities and neighborhoods are pulled as
+    cursor-paged slices on drill-down (`Studio.Data.Payload`).
   - `LegacyMode` — the server has no slice API. The studio falls back to a
     single full `/graph.json` fetch; slice-dependent affordances are labeled
     with their unavailability reason.
 
-The pure resolution, status labels, size guard and wire-format decoders live
-here (all unit-testable). The HTTP effects that service them live in
+The pure resolution, status labels and size guard live here (all
+unit-testable); the slice wire format is `Studio.Data.Slice`. The HTTP effects that service them live in
 `Studio.Api`; `Main.elm` routes through this interface by resolved mode.
 
 -}
 
-import Json.Decode as D
 import Studio.Api as Api
-import Studio.Data.Graph as Graph
 
 
 
@@ -147,55 +142,3 @@ and drag-drop in `Main.elm`. -}
 exceedsSizeLimit : Int -> Int -> Bool
 exceedsSizeLimit limit size =
     size > limit
-
-
-
--- WIRE FORMAT: OVERVIEW (`GET /api/overview`)
-
-
--- WIRE FORMAT: COMMUNITY SLICE (`GET /api/slice/community`)
-
-
-{-| One page of a community's member nodes and internal edges, hubs-first, with
-totals and the next cursor (absent on the last page). -}
-type alias NodeSlice =
-    { communityId : Int
-    , nodes : List Graph.Node
-    , edges : List Graph.Edge
-    , totalMembers : Int
-    , totalInternalEdges : Int
-    , nextCursor : Maybe String
-    }
-
-
-communitySliceDecoder : D.Decoder NodeSlice
-communitySliceDecoder =
-    D.map6 NodeSlice
-        (D.field "community_id" D.int)
-        (D.field "nodes" (D.list Graph.nodeDecoder))
-        (D.field "edges" (D.list Graph.edgeDecoder))
-        (D.oneOf [ D.field "total_members" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "total_internal_edges" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "next_cursor" (D.nullable D.string), D.succeed Nothing ])
-
-
-
--- WIRE FORMAT: NEIGHBORHOOD SLICE (`GET /api/slice/neighborhood`)
-
-
-{-| BFS neighborhood page of one node, with totals and a truncation flag. -}
-type alias NeighborhoodSlice =
-    { nodes : List Graph.Node
-    , edges : List Graph.Edge
-    , totalSize : Int
-    , truncated : Bool
-    }
-
-
-neighborhoodSliceDecoder : D.Decoder NeighborhoodSlice
-neighborhoodSliceDecoder =
-    D.map4 NeighborhoodSlice
-        (D.field "nodes" (D.list Graph.nodeDecoder))
-        (D.field "edges" (D.list Graph.edgeDecoder))
-        (D.oneOf [ D.field "total_size" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "truncated" D.bool, D.succeed False ])

@@ -1,7 +1,7 @@
 module ApiTest exposing (suite)
 
 {-| `Studio.Api` slice probe wiring (`studio-data-sources`): a probe reports the
-slice API available only when the `/api/overview` body decodes as an Overview.
+slice API available only when the `/api/slice/overview` body decodes as an Overview.
 Both HTTP failures and a malformed body are `Err`, so they report NOT available. -}
 
 import Expect
@@ -13,15 +13,16 @@ import Test exposing (Test, describe, test)
 
 overview : Api.Overview
 overview =
-    { aggregates = []
+    { graphHash = "deadbeef"
     , nodeCount = 0
     , edgeCount = 0
     , communityCount = 0
-    , graphHash = "deadbeef"
+    , aggregates = []
+    , derived = False
     }
 
 
-{-| Did an `/api/overview` body decode as an Overview? -}
+{-| Did an `/api/slice/overview` body decode as an Overview? -}
 decodeIsOk result =
     case result of
         Ok _ ->
@@ -56,12 +57,12 @@ suite =
                         |> Expect.equal False
             , test "an overview body missing required fields does not decode" <|
                 \_ ->
-                    D.decodeString Api.overviewDecoder "{ \"node_count\": 1 }"
+                    D.decodeString Api.overviewDecoder "{ \"totals\": { \"nodes\": 1 } }"
                         |> decodeIsOk
                         |> Expect.equal False
             , test "a valid overview body decodes" <|
                 \_ ->
-                    D.decodeString Api.overviewDecoder "{ \"node_count\": 1, \"edge_count\": 2, \"community_count\": 3, \"graph_hash\": \"abc\", \"community_aggregates\": [] }"
+                    D.decodeString Api.overviewDecoder "{ \"graph_hash\": \"abc\", \"totals\": { \"nodes\": 1, \"edges\": 2, \"communities\": 3 }, \"aggregates\": [], \"aggregates_source\": \"derived\" }"
                         |> decodeIsOk
                         |> Expect.equal True
             ]
