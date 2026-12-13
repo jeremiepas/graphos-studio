@@ -934,7 +934,7 @@ viewTraceLink : Decode.StepRunDetail -> Html Msg
 viewTraceLink detail =
     div [ A.class "mnemo-step-section mnemo-step-trace" ]
         (span [ A.class "mnemo-run-title" ] [ text "Trace" ]
-            :: (case detail.page of
+            :: (case detail.page |> Maybe.andThen samePath of
                     Nothing ->
                         [ span [ A.class "muted" ] [ text "Not available: this console does not link the step run's page." ] ]
 
@@ -951,6 +951,18 @@ viewTraceLink detail =
                         ]
                )
         )
+
+
+{-| A `page` is used as a link only when it is a path on the console's own
+origin: it starts with one `/`. Anything else is shown as not available.
+-}
+samePath : String -> Maybe String
+samePath page =
+    if String.startsWith "/" page && not (String.startsWith "//" page) then
+        Just page
+
+    else
+        Nothing
 
 
 traceText : Maybe Decode.TraceSummary -> String
@@ -997,6 +1009,7 @@ viewStepRerun model =
                 run
                 target
                 { label = "Rerun step"
+                , inputs = rerunAvailability RunControl.RerunLastFailed model == RunControl.Absent
                 , explain = "Reopens " ++ step ++ " and the steps after it, then launches the run."
                 , onPress = RerunStep step
                 }
@@ -1011,8 +1024,8 @@ viewRequeue : Model -> Html Msg
 viewRequeue model =
     case model.selectedRun of
         Just run ->
-            case rerunAvailability RunControl.RerunLastFailed model of
-                RunControl.Absent ->
+            case ( rerunAvailability RunControl.RerunLastFailed model, RunControl.phaseFor run RunControl.RerunLastFailed model.runControl ) of
+                ( RunControl.Absent, RunControl.Idle ) ->
                     text ""
 
                 _ ->
@@ -1021,6 +1034,7 @@ viewRequeue model =
                             run
                             RunControl.RerunLastFailed
                             { label = "Put back in queue"
+                            , inputs = True
                             , explain = RunControl.requeueSemantics
                             , onPress = RequeueRun
                             }
@@ -1030,7 +1044,7 @@ viewRequeue model =
             text ""
 
 
-viewRerunControl : Model -> String -> RunControl.Target -> { label : String, explain : String, onPress : Msg } -> Html Msg
+viewRerunControl : Model -> String -> RunControl.Target -> { label : String, inputs : Bool, explain : String, onPress : Msg } -> Html Msg
 viewRerunControl model run target config =
     let
         phase =
@@ -1044,38 +1058,50 @@ viewRerunControl model run target config =
     in
     case availability of
         RunControl.Absent ->
-            text ""
+            -- The console's answer stays in view after the stored run stopped offering the control.
+            case viewRerunPhase phase of
+                [] ->
+                    text ""
+
+                shown ->
+                    div [ A.class "mnemo-rerun" ] shown
 
         _ ->
             div [ A.class "mnemo-rerun" ]
-                ([ div [ A.class "mnemo-run-meta" ] [ text config.explain ]
-                 , UI.field "Your name"
-                    (UI.textInput
-                        { value = model.proposal.by
-                        , placeholder = "who reruns"
-                        , onInput = SetBy
-                        }
-                    )
-                 , UI.field "Note (optional)"
-                    (UI.textInput
-                        { value = model.runControl.note
-                        , placeholder = "why"
-                        , onInput = SetRerunNote
-                        }
-                    )
-                 , div [ A.class "mnemo-thread-action" ]
-                    [ UI.btnPrimary
-                        { label =
-                            if phase == RunControl.Sending then
-                                "Sending…"
+                (div [ A.class "mnemo-run-meta" ] [ text config.explain ]
+                    :: (if config.inputs then
+                            [ UI.field "Your name"
+                                (UI.textInput
+                                    { value = model.proposal.by
+                                    , placeholder = "who reruns"
+                                    , onInput = SetBy
+                                    }
+                                )
+                            , UI.field "Note (optional)"
+                                (UI.textInput
+                                    { value = model.runControl.note
+                                    , placeholder = "why"
+                                    , onInput = SetRerunNote
+                                    }
+                                )
+                            ]
 
-                            else
-                                config.label
-                        , enabled = availability == RunControl.Offered && not sending
-                        , onPress = config.onPress
-                        }
-                    ]
-                 ]
+                        else
+                            [ div [ A.class "muted" ] [ text "Your name and note are the ones above the graph." ] ]
+                       )
+                    ++ [ div [ A.class "mnemo-thread-action" ]
+                            [ UI.btnPrimary
+                                { label =
+                                    if phase == RunControl.Sending then
+                                        "Sending…"
+
+                                    else
+                                        config.label
+                                , enabled = availability == RunControl.Offered && not sending
+                                , onPress = config.onPress
+                                }
+                            ]
+                       ]
                     ++ (case availability of
                             RunControl.Disabled why ->
                                 [ div [ A.class "muted" ] [ text why ] ]
@@ -1137,6 +1163,12 @@ viewRerunPhase phase =
 
                         else
                             ": " ++ refusal.message
+                       )
+                    ++ (if refusal.status == 404 then
+                            " " ++ RunControl.writeSpaceHint
+
+                        else
+                            ""
                        )
                 )
             ]

@@ -49,10 +49,12 @@ recorded. The link SHALL be reachable with the keyboard.
 
 ### Requirement: A finished step can be rerun from its panel
 
-The panel of a step run whose status is `failed` or `passed` SHALL offer **Rerun step**, which
+The panel of a step whose status on the run's board is `failed` or `passed` SHALL offer **Rerun
+step**, which
 SHALL post `POST /api/runs/<run>/rerun` with the session's `X-CSRF-Token` and the JSON body
-`{"by": <name>, "step": <step id>}`, plus `"note"` when the person typed one. A step run that is
-`pending`, `skipped`, `running` or `waiting` SHALL offer no rerun. For a run that is `cancelled`, or
+`{"by": <name>, "step": <step id>}`, plus `"note"` when the person typed one. A step that is
+`pending` (a step a rerun reopened included, whatever its older step run says), `skipped`,
+`running` or `waiting` SHALL offer no rerun. For a run that is `cancelled`, or
 that a process holds (`process.held`, or status `running`), the control SHALL be disabled with the
 reason.
 
@@ -98,8 +100,11 @@ Both reruns SHALL require the person's name: with an empty name the control SHAL
 the page SHALL say that a name is needed, and no request SHALL be sent. While a rerun is in flight
 its control SHALL be disabled, so one press sends one request. On `200` the page SHALL say what the
 console answered (the run's status and the launch's pid and log when it names a launch) and SHALL
-read `/api/runs/<run>`, `/api/runs/<run>/graph`, `/api/runs` and the open step run again; it MUST
-NOT change a status before the console answered. On a refusal (`400`, `403`, `404`, `409`, `503`)
+put the run and the steps of the answer in place of the stored ones, so a control the answered run
+no longer allows cannot be pressed again, and SHALL read `/api/runs/<run>`, `/api/runs/<run>/graph`,
+`/api/runs` and the open step run again; it MUST NOT change a status before the console answered.
+Selecting another run SHALL drop the note and the answer of the last one. A `404` refusal SHALL also
+say that the console writes only the space it was started with. On a refusal (`400`, `403`, `404`, `409`, `503`)
 the page SHALL show the console's `error` inline beside the control, SHALL keep the selected run and
 step run, and SHALL re-enable the control. A `401` SHALL be handled as every other expired session.
 
@@ -115,6 +120,12 @@ step run, and SHALL re-enable the control. A `401` SHALL be handled as every oth
   /state/mnemo/orchestrator/poc/w-ctl.log}`
 - **THEN** the page shows the status, the pid and the log, and reads the run, its graph, the run list
   and the step run again
+
+#### Scenario: A second press after the answer
+
+- **WHEN** the console answered `200` to Put back in queue with the run stopped by `rerun`
+- **THEN** the run header no longer offers Put back in queue before the next read, and a press sends
+  nothing
 
 #### Scenario: No name
 

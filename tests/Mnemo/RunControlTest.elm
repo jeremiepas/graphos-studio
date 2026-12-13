@@ -42,6 +42,33 @@ detailWith status =
             { run = runWith "run|poc|w-ctl" status Nothing, steps = [] }
 
 
+withStepStatus : String -> String -> Decode.RunDetail -> Decode.RunDetail
+withStepStatus id status detail =
+    { detail
+        | steps =
+            List.map
+                (\step ->
+                    if step.id == id then
+                        { step | status = status }
+
+                    else
+                        step
+                )
+                detail.steps
+    }
+
+
+graphed : State.Model -> State.Model
+graphed model =
+    { model | graph = Just (Decode.Graph "run|poc|w-ctl" "w" [] []) }
+
+
+rerunAnswer : RunControl.Outcome
+rerunAnswer =
+    RunControl.outcomeFrom 200 Fixtures.controlRerunJson
+        |> Result.withDefault (RunControl.Refused { status = 0, message = "the fixture did not decode" })
+
+
 runWith : String -> String -> Maybe String -> Run
 runWith key status stoppedBy =
     { key = key
@@ -88,7 +115,7 @@ modelWith by runStatus stepStatus =
     { base
         | session = Just session
         , selectedRun = Just "run|poc|w-ctl"
-        , runDetail = Just (detailWith runStatus)
+        , runDetail = Just (withStepStatus "b" stepStatus (detailWith runStatus))
         , stepRunKey = Just "steprun|poc|w-ctl/b/-/1"
         , stepRun = Just (stepRunWith "steprun|poc|w-ctl/b/-/1" stepStatus)
         , proposal = { proposal | by = by }
@@ -362,6 +389,83 @@ suite =
                     App.view { answered | graph = Just (Decode.Graph "run|poc|w-ctl" "w" [] []) }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "The console reopened the run: it is stopped (stopped by rerun), launched as pid 4242, log /state/mnemo/orchestrator/poc/w-ctl.log." ]
+            ]
+        , describe "review follow-up"
+            [ test "a step a rerun reopened is pending on the board and offers no rerun, whatever its old step run says" <|
+                \_ ->
+                    let
+                        model =
+                            modelWith "ana" "stopped" "passed"
+                    in
+                    Expect.equal
+                        (State.rerunAvailability (RunControl.RerunStep "b")
+                            { model | runDetail = Maybe.map (withStepStatus "b" "pending") model.runDetail }
+                        )
+                        RunControl.Absent
+            , test "after a 200 the console's run replaces the stored one, so a second press sends nothing" <|
+                \_ ->
+                    let
+                        sending =
+                            App.update State.RequeueRun (modelWith "ana" "failed" "failed") |> Tuple.first
+
+                        answered =
+                            App.update (State.GotRerun "run|poc|w-ctl" RunControl.RerunLastFailed (Ok rerunAnswer)) sending |> Tuple.first
+
+                        pressedAgain =
+                            App.update State.RequeueRun answered |> Tuple.first
+
+                        stepAgain =
+                            App.update (State.RerunStep "b") answered |> Tuple.first
+                    in
+                    Expect.equal
+                        ( Maybe.map (.run >> .status) answered.runDetail
+                        , ( pressedAgain.runControl == answered.runControl, stepAgain.runControl == answered.runControl )
+                        , RunControl.isSending answered.runControl
+                        )
+                        ( Just "stopped", ( True, True ), False )
+            , test "selecting another run drops the note and the answer of the last one" <|
+                \_ ->
+                    let
+                        noted =
+                            App.update (State.SetRerunNote "flaky") (modelWith "ana" "failed" "failed") |> Tuple.first
+
+                        sending =
+                            App.update State.RequeueRun noted |> Tuple.first
+
+                        other =
+                            App.update (State.SelectRun "run|poc|other") sending |> Tuple.first
+                    in
+                    Expect.equal other.runControl RunControl.initial
+            , test "a 404 refusal says that the console writes only its own space" <|
+                \_ ->
+                    let
+                        refused =
+                            App.update
+                                (State.GotRerun "run|poc|w-ctl" RunControl.RerunLastFailed (Ok (RunControl.Refused { status = 404, message = "not found: run|other|r1" })))
+                                (App.update State.RequeueRun (modelWith "ana" "failed" "failed") |> Tuple.first)
+                                |> Tuple.first
+                    in
+                    App.view (graphed refused)
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text ("The console refused the rerun (HTTP 404): not found: run|other|r1 " ++ RunControl.writeSpaceHint) ]
+            , test "one name and note pair is shown when both reruns are offered" <|
+                \_ ->
+                    App.view (graphed (modelWith "ana" "failed" "failed"))
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.attribute (Html.Attributes.placeholder "who reruns") ]
+                        |> Query.count (Expect.equal 1)
+            , test "a page that is not a path of the console's origin is not linked" <|
+                \_ ->
+                    let
+                        model =
+                            modelWith "" "failed" "failed"
+
+                        detail =
+                            Maybe.map (\d -> { d | page = Just "https://elsewhere.example/x" }) model.stepRun
+                    in
+                    App.view (graphed { model | stepRun = detail })
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "Not available: this console does not link the step run's page." ]
             ]
         , describe "the queued filter (#27)"
             [ test "a run stopped by queued reads queued, with the warning tone" <|

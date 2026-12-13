@@ -18,6 +18,7 @@ module Mnemo.RunControl exposing
     , rerunRoute
     , stepAvailability
     , targetKey
+    , writeSpaceHint
     )
 
 {-| The two reruns of `mnemo-step-run-actions`, as pure rules: whether the
@@ -66,7 +67,7 @@ type Availability
 started, or its refusal with the status and the reason it gave.
 -}
 type Outcome
-    = Accepted { run : Decode.Run, launch : Maybe Decode.Launch }
+    = Accepted { run : Decode.Run, steps : Maybe (List Decode.Step), launch : Maybe Decode.Launch }
     | Refused { status : Int, message : String }
 
 
@@ -121,7 +122,9 @@ finish phase state =
     { state | phase = phase }
 
 
-{-| Rerun step, for the step run shown in the panel. A step that never ran,
+{-| Rerun step, for the step open in the panel, read from the step's status on
+the run's board, not from an older step run: a step a rerun reopened is
+`pending` again. A step that never ran,
 runs, or waits for a person offers nothing; a cancelled run, or a run a
 process holds, shows the control disabled with the reason; a missing name
 disables it too.
@@ -159,6 +162,14 @@ requeueAvailability given =
 
     else
         Offered
+
+
+{-| Why a `404` refusal of a rerun is most often seen: the console writes only
+the space it was started with, whatever space the session reads.
+-}
+writeSpaceHint : String
+writeSpaceHint =
+    "The console writes only the space it was started with: a run of another selected space is refused (HTTP 404) and must be rerun from a console started on that space."
 
 
 {-| What Put back in queue does, said on the page next to the control.
@@ -224,8 +235,9 @@ the console started one.
 -}
 answerDecoder : D.Decoder Outcome
 answerDecoder =
-    D.map2 (\run launch -> Accepted { run = run, launch = launch })
+    D.map3 (\run steps launch -> Accepted { run = run, steps = steps, launch = launch })
         (D.field "run" Decode.runDecoder)
+        (D.oneOf [ D.map Just (D.field "steps" (D.list Decode.stepDecoder)), D.succeed Nothing ])
         (D.oneOf [ D.field "launch" (D.nullable Decode.launchDecoder), D.succeed Nothing ])
 
 

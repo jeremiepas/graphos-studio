@@ -293,7 +293,15 @@ left waiting in the queue (the console has no queue-without-launch write). Both
 reruns need the name typed beside them (the same name as the other writes), are
 disabled while posted, show the console's refusal inline and change nothing on a
 refusal; on `200` the page shows the run's status and the launch's pid and log,
-then reads the run, its graph, the run list and the step run again.
+puts the run and steps the console answered in place of the stored ones (so a
+reopened step or a requeued run no longer offers a second press), then reads
+the run, its graph, the run list and the step run again. Rerun step reads the
+step's status on the run's board, not the status of an older step run.
+
+The console writes only the space it was started with (`mnemo web`'s configured
+space), whatever space the session selected for its reads, and `/api/session`
+does not say which one that is. A rerun of a run of another selected space is
+refused with `404`; the page shows that refusal with this explanation.
 
 The run filter offers **queued** for the runs stopped by `queued`, waiting for a
 worker or a slot; their badge reads `queued` with the warning tone.

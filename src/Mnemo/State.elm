@@ -1608,6 +1608,7 @@ selectRun key model =
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
             , runProposal = Proposal.Loading
+            , runControl = RunControl.initial
           }
         , Cmd.batch
             (Api.getRun key GotRun
@@ -1637,15 +1638,15 @@ rerunAvailability target model =
         Just detail ->
             case target of
                 RunControl.RerunStep _ ->
-                    case model.stepRun of
+                    case stepOfOpenStepRun model |> Maybe.andThen (\id -> List.head (List.filter (\step -> step.id == id) detail.steps)) of
                         Nothing ->
                             RunControl.Absent
 
-                        Just stepRun ->
+                        Just step ->
                             RunControl.stepAvailability
                                 { runStatus = detail.run.status
                                 , held = detail.run.held
-                                , stepStatus = stepRun.status
+                                , stepStatus = step.status
                                 , by = model.proposal.by
                                 }
 
@@ -1697,12 +1698,28 @@ is shown beside the control and changes nothing else. -}
 gotRerun : String -> RunControl.Target -> Result Api.Error RunControl.Outcome -> Model -> ( Model, Cmd Msg )
 gotRerun run _ result model =
     case result of
-        Ok ((RunControl.Accepted _) as outcome) ->
+        Ok ((RunControl.Accepted answer) as outcome) ->
             let
                 control =
                     model.runControl
+
+                -- The console's own answer replaces the run before the re-read arrives, so a control the stored
+                -- run no longer allows (the requeued run, the reopened step) is gone at once: no second launch.
+                runDetail =
+                    case ( model.selectedRun == Just run, answer.steps, model.runDetail ) of
+                        ( True, Just steps, _ ) ->
+                            Just { run = answer.run, steps = steps }
+
+                        ( True, Nothing, Just detail ) ->
+                            Just { detail | run = answer.run }
+
+                        _ ->
+                            model.runDetail
             in
-            ( { model | runControl = RunControl.finish (RunControl.Answered outcome) { control | note = "" } }
+            ( { model
+                | runControl = RunControl.finish (RunControl.Answered outcome) { control | note = "" }
+                , runDetail = runDetail
+              }
             , if model.selectedRun == Just run then
                 Cmd.batch
                     ([ Api.getRun run GotRun
