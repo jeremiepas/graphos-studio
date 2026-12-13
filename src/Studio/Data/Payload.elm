@@ -240,20 +240,23 @@ stillNeeded payload req =
                                 True
 
                             ( Just c, Partial p ) ->
-                                p.nextCursor == Just c
+                                not p.stalled && p.nextCursor == Just c
 
                             _ ->
                                 False
 
 
-{-| The "load the next page" request of a partly resident community. -}
+{-| The "load the next page" request of a partly resident community; none
+while a page is in flight or once the walk stalled (the server answered its
+cursor without advancing it).
+-}
 nextPage : Payload -> Int -> Maybe Request
 nextPage payload cid =
     case communityState payload cid of
         Just (Partial p) ->
             case payload of
                 Remote store ->
-                    if Residency.isInFlight (CommunitySlice cid) store then
+                    if p.stalled || Residency.isInFlight (CommunitySlice cid) store then
                         Nothing
 
                     else

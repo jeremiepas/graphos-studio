@@ -524,7 +524,12 @@ are `Embedded`: the whole graph is in memory and nothing is requested. Slices
 mode is `Remote`: the probe of `/api/slice/overview` is the boot payload
 (aggregates, totals, graph hash; no node or edge). Drilling into a community
 requests `/api/slice/community?id=&size=500` (hubs first) and the slice panel
-shows "N of M members loaded" with **Load next page** (`next_cursor`).
+shows "N of M members loaded" with **Load next page** (`next_cursor`). A page
+is merged when it answers the cursor the walk asked for and its `next_cursor`
+moves on, even with no new member (a member whose edges exceed the server's
+edge cap is split across pages through a `<offset>:<skip>` cursor). A page that
+names the requested cursor again stops that community's paging: the panel says
+**paging stopped** and the cursor is not requested again.
 Selecting a node requests `/api/slice/neighborhood?id=&depth=1&limit=200`. A
 deep link (`#/n/<community>/<node>`) requests the overview, that community,
 then the node's neighbourhood, and nothing else; an unknown node degrades to
