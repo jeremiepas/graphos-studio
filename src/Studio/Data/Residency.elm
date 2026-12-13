@@ -2,6 +2,7 @@ module Studio.Data.Residency exposing
     ( CommunityState(..)
     , Entry
     , Progress
+    , Protection
     , SliceKey(..)
     , Store
     , addCommunityPage
@@ -10,12 +11,14 @@ module Studio.Data.Residency exposing
     , clearInFlight
     , communityState
     , empty
+    , enforceBudget
     , hasSlice
     , inFlightCount
     , isCurrentRequest
     , isInFlight
     , keyString
     , markInFlight
+    , noProtection
     , requestToken
     , residentCount
     , residentNodes
@@ -35,6 +38,7 @@ Pure and unit-tested: no HTTP, no rendering.
 -}
 
 import Dict exposing (Dict)
+import Set exposing (Set)
 import Studio.Data.Graph as Graph exposing (Graph)
 import Studio.Data.Slice as Slice
 
@@ -355,3 +359,91 @@ newEntry key =
 byId : (a -> String) -> List a -> Dict String a
 byId toId xs =
     Dict.fromList (List.map (\x -> ( toId x, x )) xs)
+
+
+
+-- BUDGET (LRU, slice-granular)
+
+
+{-| What eviction must not remove: whole slices (the current community, the
+selected node's neighbourhood) and single nodes (the selection, a path
+highlight, pinned nodes). A protected node of an evicted slice stays resident
+as a retained node until it is no longer protected.
+-}
+type alias Protection =
+    { keys : List SliceKey
+    , nodes : Set String
+    }
+
+
+noProtection : Protection
+noProtection =
+    { keys = [], nodes = Set.empty }
+
+
+{-| Evict least-recently-viewed slices until the resident nodes fit `budget`
+(or only protected slices remain). Returns the evicted keys, oldest first.
+Retained nodes that are no longer protected, or that a remaining slice holds
+again, are released.
+-}
+enforceBudget : Int -> Protection -> Store -> ( Store, List SliceKey )
+enforceBudget budget protection store =
+    let
+        protectedKeys =
+            Set.fromList (List.map keyString protection.keys)
+
+        candidates =
+            Dict.values store.entries
+                |> List.filter (\e -> not (Set.member (keyString e.key) protectedKeys))
+                |> List.sortBy .lastUsed
+
+        go s evicted remaining =
+            if residentCount s <= budget then
+                ( s, List.reverse evicted )
+
+            else
+                case remaining of
+                    [] ->
+                        ( s, List.reverse evicted )
+
+                    e :: rest ->
+                        go (evict protection e s) (e.key :: evicted) rest
+
+        ( trimmed, evictedKeys ) =
+            go (releaseRetained protection store) [] candidates
+    in
+    ( releaseRetained protection trimmed, evictedKeys )
+
+
+evict : Protection -> Entry -> Store -> Store
+evict protection entry store =
+    let
+        k =
+            keyString entry.key
+
+        remaining =
+            Dict.remove k store.entries
+
+        keep =
+            Dict.filter (\nid _ -> Set.member nid protection.nodes) entry.nodes
+    in
+    -- the in-flight mark stays: the answer still on the wire is the current
+    -- request, refused by `acceptsPage` (no entry, offset > 0) when it lands
+    { store
+        | entries = remaining
+        , retained = Dict.union store.retained keep
+    }
+
+
+releaseRetained : Protection -> Store -> Store
+releaseRetained protection store =
+    let
+        held =
+            Dict.foldl (\_ e acc -> Dict.union acc e.nodes) Dict.empty store.entries
+    in
+    { store
+        | retained =
+            Dict.filter
+                (\nid _ -> Set.member nid protection.nodes && not (Dict.member nid held))
+                store.retained
+    }

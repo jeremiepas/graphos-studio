@@ -1,15 +1,19 @@
 module Studio.Data.Payload exposing
-    ( Payload(..)
+    ( Fate(..)
+    , Payload(..)
     , Request(..)
+    , answerFate
     , communityState
     , defaultNeighborhoodLimit
     , defaultPageSize
+    , defaultResidentBudget
     , isRemote
     , mapStore
     , nextPage
     , renderable
     , requestKey
     , requestsFor
+    , stillNeeded
     )
 
 {-| The payload-source seam of the viewer (`progressive-graph-viewer`, Graphos
@@ -48,6 +52,16 @@ until the tuning panel says otherwise.
 defaultPageSize : Int
 defaultPageSize =
     500
+
+
+{-| Resident nodes the viewer keeps before evicting least-recently-viewed
+slices: ten pages at the server's page cap (2,000), so a whole large community
+plus its neighbours fits, and the `progressive-graph-viewer` floor (twice the
+largest page) holds.
+-}
+defaultResidentBudget : Int
+defaultResidentBudget =
+    20000
 
 
 {-| The server's default neighbourhood node cap (`slDefaultNeighborhoodNodes`). -}
@@ -170,6 +184,66 @@ requestsFor payload pos =
 
                             first ->
                                 first
+
+
+{-| What to do with a slice answer, from the hash the request was issued under
+and the hash the answer carries:
+
+  - `Merge` — both equal the store's hash.
+  - `Ignore` — the request predates the store (its caches were dropped since).
+  - `Replaced` — the server's graph changed: drop the slices and reload.
+
+A 409 on a cursor is `Replaced` too; `Main` maps it before asking.
+
+-}
+type Fate
+    = Merge
+    | Ignore
+    | Replaced
+
+
+answerFate : Store -> { issuedFor : String, answerHash : String } -> Fate
+answerFate store r =
+    if store.hash == "" || r.issuedFor /= store.hash then
+        Ignore
+
+    else if r.answerHash /= store.hash then
+        Replaced
+
+    else
+        Merge
+
+
+{-| Whether a request (from a Retry toast) is still what the walk needs: not
+in flight, a first page or a neighbourhood not resident, or the next page the
+community's cursor names now. A retry of an earlier page, of a walk that was
+evicted and restarted, or of a slice already resident is dropped.
+-}
+stillNeeded : Payload -> Request -> Bool
+stillNeeded payload req =
+    case payload of
+        Embedded ->
+            False
+
+        Remote store ->
+            if store.hash == "" || Residency.isInFlight (requestKey req) store then
+                False
+
+            else
+                case req of
+                    FetchNeighborhood nid ->
+                        not (Residency.hasSlice (NeighborhoodSlice nid) store)
+
+                    FetchCommunity r ->
+                        case ( r.cursor, Residency.communityState r.community store ) of
+                            ( Nothing, NotLoaded ) ->
+                                True
+
+                            ( Just c, Partial p ) ->
+                                p.nextCursor == Just c
+
+                            _ ->
+                                False
 
 
 {-| The "load the next page" request of a partly resident community. -}
