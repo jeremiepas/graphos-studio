@@ -40,6 +40,9 @@ module Mnemo.Fixtures exposing
     , deliveryApproveJson
     , deliveryApproveGivenJson
     , deliveryApproveUnknownJson
+    , deliveriesLinksJson
+    , deliveryPendingJson
+    , spacesJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -899,3 +902,32 @@ deliveryApproveUnknownJson : String
 deliveryApproveUnknownJson =
     """{"approvals":["w3"],"error":"the approval lc is not declared in the catalogue (declared: w3)"}
 """
+
+
+{-| Provisional copy of `mnemo/test/fixtures/console-api/deliveries.json` of the
+`poc-graphos` change `console-delivery-links-spaces` (#70, not merged yet), in
+`tests/Mnemo/fixtures/provisional/delivery-links/deliveries.json`: the list of
+`deliveriesJson` with `pull_requests`; `SOL-2` links the open `acme/repo#7`.
+-}
+deliveriesLinksJson : String
+deliveriesLinksJson =
+    """{"deliveries":[{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation"}],"blockers":[],"current":"lc","done":2,"linear":null,"model":null,"prs":[],"pull_requests":[],"total":4,"workflow":"SOL-1"},{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation"}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"current":"wt","done":1,"linear":null,"model":null,"prs":["acme/repo#7 OPEN"],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"total":4,"workflow":"SOL-2"}],"digest":"0be9a3eb200d8d9fe873e2b46ce237c4"}"""
+
+
+{-| Provisional copy of `delivery-pending.json` of the same change, in
+`tests/Mnemo/fixtures/provisional/delivery-links/delivery-pending.json`: the
+board of `SOL-2` waiting for `w3`, with `done`, `total`, `pull_requests`,
+`changes` and each event's `evidence` and `pr`.
+-}
+deliveryPendingJson : String
+deliveryPendingJson =
+    """{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"changes":[],"current":"wt","digest":"0099995c488a51ff7e1a1566ffcae238","done":1,"events":[{"at":"2026-12-01T10:00:04Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"s0","summary":"recorded s0"}],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"total":4,"workflow":"SOL-2"}"""
+
+
+{-| Provisional copy of `spaces.json` of the same change, in
+`tests/Mnemo/fixtures/provisional/spaces/spaces.json`: `GET /api/spaces` with
+the served `console` (selected) and `graphos-studio`, and `homelab`, not served.
+-}
+spacesJson : String
+spacesJson =
+    """{"digest":"bdcf96759c40e24dda5d5a7461e9ae92","error":null,"spaces":[{"counts":{"deliveries":0,"failed":0,"last_activity":"2026-12-01T09:00:00Z","nodes":2,"runs":2,"waiting":1},"hint":null,"selected":true,"served":true,"space":"console"},{"counts":{"deliveries":0,"failed":0,"last_activity":null,"nodes":0,"runs":0,"waiting":0},"hint":null,"selected":false,"served":true,"space":"graphos-studio"},{"counts":{"deliveries":0,"failed":1,"last_activity":"2026-11-29T08:00:00Z","nodes":1,"runs":1,"waiting":0},"hint":"not served by this console: add homelab to console.spaces in the configuration","selected":false,"served":false,"space":"homelab"}]}"""

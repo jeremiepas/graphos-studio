@@ -23,6 +23,7 @@ import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Deliveries as Deliveries
+import Mnemo.Spaces as Spaces
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
@@ -75,6 +76,7 @@ type alias Model =
     , thread : Thread.State
     , heartbeats : Heartbeats.Model
     , deliveries : Deliveries.Model
+    , spaces : Spaces.State
     , by : String
     , pendingHeldRun : Maybe String
     }
@@ -112,6 +114,7 @@ initialModel =
     , heartbeats = Heartbeats.empty
     , runProposal = Proposal.Loading
     , deliveries = Deliveries.empty
+    , spaces = Spaces.initial
     , by = ""
     , pendingHeldRun = Nothing
     , selectionNotice = Nothing
@@ -144,6 +147,7 @@ type Msg
     = GotSession (Result Api.Error Session)
     | GotSpace (Result Api.Error Session)
     | SelectSpace String
+    | GotSpaces (Result Api.Error Decode.SpaceList)
     | GotRuns (Result Api.Error Api.RunList)
     | GotOrchestrator Time.Posix (Result Api.Error Orchestrator)
     | FetchOrchestrator Time.Posix
@@ -270,6 +274,7 @@ update msg model =
                 ([ Api.getRuns GotRuns
                  , Api.getWorkflows GotWorkflows
                  , Api.getInbox GotInbox
+                 , Api.getSpaces GotSpaces
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
                  ]
@@ -305,6 +310,15 @@ update msg model =
                         ( { model | selectionNotice = Nothing }
                         , Api.selectSpace { csrf = session.csrf, space = name } GotSpace
                         )
+
+        GotSpaces (Ok list) ->
+            ( { model | spaces = Spaces.receive list model.spaces }, Cmd.none )
+
+        GotSpaces (Err Api.NotFound) ->
+            ( { model | spaces = Spaces.notServed }, Cmd.none )
+
+        GotSpaces (Err err) ->
+            ( { model | spaces = Spaces.fail (describeError "/api/spaces" err) model.spaces }, Cmd.none )
 
         GotSpace (Ok session) ->
             let
@@ -348,6 +362,7 @@ update msg model =
                 ([ Api.getRuns GotRuns
                  , Api.getWorkflows GotWorkflows
                  , Api.getInbox GotInbox
+                 , Api.getSpaces GotSpaces
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
                  ]

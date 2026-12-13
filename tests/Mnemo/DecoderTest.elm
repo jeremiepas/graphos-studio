@@ -754,9 +754,9 @@ suite =
                                 , \_ -> Expect.equal (Just "wt") (board.approvals |> List.head |> Maybe.map .gates)
                                 , \_ ->
                                     Expect.equal
-                                        [ { step = "wt", kind = "record", summary = "recorded wt", by = Just "walker", at = "2026-12-01T10:00:03Z" }
-                                        , { step = "wt", kind = "approve", summary = "w3", by = Just "ana", at = "2026-12-01T10:00:02Z" }
-                                        , { step = "s0", kind = "record", summary = "recorded s0", by = Just "walker", at = "2026-12-01T10:00:01Z" }
+                                        [ { step = "wt", kind = "record", summary = "recorded wt", by = Just "walker", at = "2026-12-01T10:00:03Z", evidence = [], pr = Nothing }
+                                        , { step = "wt", kind = "approve", summary = "w3", by = Just "ana", at = "2026-12-01T10:00:02Z", evidence = [], pr = Nothing }
+                                        , { step = "s0", kind = "record", summary = "recorded s0", by = Just "walker", at = "2026-12-01T10:00:01Z", evidence = [], pr = Nothing }
                                         ]
                                         board.events
                                 ]

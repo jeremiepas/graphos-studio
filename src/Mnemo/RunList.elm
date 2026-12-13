@@ -19,6 +19,7 @@ import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (inlineNotice, noticeText, statusBadge, viewNotice)
 import Mnemo.State exposing (Model, Msg(..))
+import Mnemo.Summary as Summary
 import Studio.DesignSystem.Components as UI
 import Time
 
@@ -615,7 +616,11 @@ viewDeliveryRow model delivery =
         selected =
             Deliveries.selected model.deliveries == Just delivery.workflow
     in
-    button
+    {- The row is a group, not one button: its pull requests are links, and a
+       link inside a button is neither valid nor reachable by keyboard. The
+       button selects the delivery; each link is its own tab stop.
+    -}
+    div
         [ A.class
             ("mnemo-delivery-row"
                 ++ (if selected then
@@ -625,30 +630,35 @@ viewDeliveryRow model delivery =
                         ""
                    )
             )
-        , A.type_ "button"
-        , A.attribute "aria-current" (if selected then "true" else "false")
-        , Ev.onClick (SelectDelivery delivery.workflow)
         ]
-        [ div [ A.class "mnemo-run-head" ]
-            [ span [ A.class "mnemo-run-title" ] [ text delivery.workflow ]
-            , UI.badge "muted" facts.linear
-            , if Deliveries.waitsForPerson delivery then
-                UI.badge "warning" "waits for a person"
+        [ button
+            [ A.class "mnemo-delivery-row-select"
+            , A.type_ "button"
+            , A.attribute "aria-current" (if selected then "true" else "false")
+            , Ev.onClick (SelectDelivery delivery.workflow)
+            ]
+            [ div [ A.class "mnemo-run-head" ]
+                [ span [ A.class "mnemo-run-title" ] [ text delivery.workflow ]
+                , UI.badge "muted" facts.linear
+                , if Deliveries.waitsForPerson delivery then
+                    UI.badge "warning" "waits for a person"
 
-              else
-                text ""
+                  else
+                    text ""
+                ]
+            , div [ A.class "mnemo-run-meta" ]
+                [ text
+                    ("step "
+                        ++ facts.step
+                        ++ " · "
+                        ++ Deliveries.who delivery
+                        ++ " · "
+                        ++ facts.counts
+                    )
+                ]
             ]
-        , div [ A.class "mnemo-run-meta" ]
-            [ text
-                ("step "
-                    ++ facts.step
-                    ++ " · "
-                    ++ Deliveries.who delivery
-                    ++ " · "
-                    ++ facts.counts
-                )
-            ]
-        , div [ A.class "mnemo-run-meta" ] [ text ("Pull requests: " ++ facts.prs) ]
+        , div [ A.class "mnemo-run-meta mnemo-delivery-prs" ]
+            (Summary.viewPullRequestsLine "Pull requests: " delivery.pullRequests delivery.prs)
         , div [ A.class "mnemo-run-meta" ] [ text ("Blockers: " ++ facts.blockers) ]
         , div [ A.class "mnemo-delivery-approvals" ]
             (List.map
@@ -710,6 +720,11 @@ viewDeliveryBoardContent model board =
                        )
                 )
             ]
+         , div [ A.class "mnemo-run-meta mnemo-delivery-prs" ]
+            (Summary.viewPullRequestsLine "Pull requests: "
+                (boardPullRequests model board)
+                (Maybe.map .prs (Deliveries.deliveryFor board.workflow model.deliveries) |> Maybe.withDefault [])
+            )
          ]
             ++ viewDeliveryHumanStep model board
             ++ [ div [ A.class "mnemo-group-title" ] [ text "Steps and gates" ]
@@ -731,7 +746,7 @@ viewDeliveryBoardContent model board =
                     []
                )
             ++ [ div [ A.class "mnemo-delivery-approvals" ]
-                    (List.map (viewDeliveryApproval model board.workflow) board.approvals)
+                    (List.map (viewDeliveryApproval model board) board.approvals)
                ]
             ++ (case model.deliveries.notice of
                     Nothing ->
@@ -831,8 +846,21 @@ viewDeliveryStep step =
         ]
 
 
-viewDeliveryApproval : Model -> String -> Decode.DeclaredApproval -> Html Msg
-viewDeliveryApproval model issue approval =
+{-| The pull requests of a board: the board's own, or, from a console whose
+board carries none, those of the selected row of the list.
+-}
+boardPullRequests : Model -> Decode.Board -> List Decode.PullRequest
+boardPullRequests model board =
+    if List.isEmpty board.pullRequests then
+        Maybe.map .pullRequests (Deliveries.deliveryFor board.workflow model.deliveries)
+            |> Maybe.withDefault []
+
+    else
+        board.pullRequests
+
+
+viewDeliveryApproval : Model -> Decode.Board -> Decode.DeclaredApproval -> Html Msg
+viewDeliveryApproval model board approval =
     div [ A.class "mnemo-delivery-approval" ]
         [ span [ A.class "mnemo-delivery-approval-text" ] [ text (Deliveries.approvalText approval) ]
         , text (" · gates " ++ approval.gates)
@@ -843,16 +871,22 @@ viewDeliveryApproval model issue approval =
              else
                 " · not reached"
             )
-        , viewDeliveryApproveControl model issue approval
+        , viewDeliveryApproveControl model board approval
         ]
 
 
 {-| The Approve control of an approval the delivery reached and that is not
-given. It is disabled while the write is posted and while no name is typed, so
-one click sends one write and no empty `by` is sent.
+given, always after the summary of what is approved (graphos-studio #23): the
+control is drawn only together with its summary. It is disabled while the
+write is posted and while no name is typed, so one click sends one write and
+no empty `by` is sent.
 -}
-viewDeliveryApproveControl : Model -> String -> Decode.DeclaredApproval -> Html Msg
-viewDeliveryApproveControl model issue approval =
+viewDeliveryApproveControl : Model -> Decode.Board -> Decode.DeclaredApproval -> Html Msg
+viewDeliveryApproveControl model board approval =
+    let
+        issue =
+            board.workflow
+    in
     if
         not (Deliveries.canApprove approval)
             || Deliveries.isClosed issue approval.id model.deliveries
@@ -861,7 +895,13 @@ viewDeliveryApproveControl model issue approval =
 
     else
         div [ A.class "mnemo-delivery-approve-control" ]
-            [ UI.btn
+            [ Summary.viewSummary
+                (Summary.deliveryApprovalSummary
+                    { board | pullRequests = boardPullRequests model board }
+                    (Deliveries.deliveryFor issue model.deliveries)
+                    approval
+                )
+            , UI.btn
                 { label = "Approve " ++ approval.id
                 , enabled =
                     not (Deliveries.isSending issue approval.id model.deliveries)
@@ -891,6 +931,12 @@ viewDeliveryEvents events =
                                 ++ event.summary
                                 ++ " · "
                                 ++ Maybe.withDefault "—" event.by
+                                ++ (if List.isEmpty event.evidence then
+                                        ""
+
+                                    else
+                                        " · evidence: " ++ String.join "; " event.evidence
+                                   )
                             )
                         ]
                 )

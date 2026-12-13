@@ -463,9 +463,23 @@ stylesheet theme =
         , rule ".mnemo-deliveries" ("margin-bottom:" ++ px t.s4)
         , rule ".mnemo-deliveries-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
         , rule ".mnemo-delivery-row"
-            ("display:block;width:100%;text-align:left;cursor:pointer;background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
+            ("display:block;width:100%;text-align:left;background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
         , rule ".mnemo-delivery-row:hover" ("border-color:" ++ t.accent)
         , rule ".mnemo-delivery-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-delivery-row-select"
+            ("display:block;width:100%;text-align:left;cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit")
+        , rule ".mnemo-delivery-row-select:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-pr-link" ("color:" ++ t.accent ++ ";text-decoration:underline")
+        , rule ".mnemo-pr-link:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-approval-summary"
+            ("margin:" ++ px t.s1 ++ " 0;padding:" ++ px t.s2 ++ ";background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-left:3px solid " ++ t.warning ++ ";border-radius:" ++ px t.radiusSm ++ ";font-size:" ++ px t.fontXs ++ ";color:" ++ t.text)
+        , rule ".mnemo-summary-line" ("margin-top:" ++ px t.s1)
+        , rule ".mnemo-summary-label" ("font-weight:600;color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
+        , rule ".mnemo-summary-event" ("color:" ++ t.textMuted ++ ";margin-top:2px")
+        , rule ".mnemo-summary-more summary" "cursor:pointer"
+        , rule ".mnemo-space-entry" ("margin-bottom:" ++ px t.s1)
+        , rule ".mnemo-space-unserved"
+            ("padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border:1px dashed " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";color:" ++ t.textMuted)
         , rule ".mnemo-delivery-row-selected" ("background:" ++ t.surfaceAlt ++ ";border-color:" ++ t.accent ++ ";border-left:3px solid " ++ t.accent)
         , rule ".mnemo-delivery-approvals" ("margin-top:" ++ px t.s1)
         , rule ".mnemo-delivery-approval" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)

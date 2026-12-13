@@ -18,6 +18,7 @@ import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
 import Mnemo.Proposal as Proposal
 import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId)
 import Mnemo.Status as Status
+import Mnemo.Summary as Summary
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme)
@@ -321,7 +322,19 @@ viewDecisionForm model decision state =
                    ]
 
         Decode.Approval ->
-            [ div [ A.class "mnemo-thread-action" ]
+            -- The Approve control is drawn only after the summary of what is
+            -- approved (graphos-studio #23).
+            [ Summary.viewSummary
+                (Summary.gateSummary decision
+                    (if Maybe.map (.run >> .key) model.runDetail == Just decision.run then
+                        model.runDetail
+
+                     else
+                        Nothing
+                    )
+                    (Proposal.proposal model.runProposal)
+                )
+            , div [ A.class "mnemo-thread-action" ]
                 [ UI.btnPrimary
                     { label = "Approve"
                     , enabled = ready

@@ -72,6 +72,10 @@ emptyBoard =
     , approvals = []
     , events = []
     , digest = Nothing
+    , done = Nothing
+    , total = Nothing
+    , pullRequests = []
+    , changes = []
     }
 
 
@@ -822,4 +826,5 @@ deliveryNamed issue =
             , prs = []
             , blockers = []
             , approvals = []
+            , pullRequests = []
             }

@@ -230,8 +230,8 @@ The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `/api/runs/<run>/graph`, `/api/runs/<run>/proposal`,
 `/api/step-runs/<step-run>`, `/api/workflows`,
-`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/deliveries` and
-`/api/deliveries/<issue>`. Its writes are
+`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/spaces`,
+`/api/deliveries` and `/api/deliveries/<issue>`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
 `POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
@@ -361,6 +361,19 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
+### Every space
+
+The Spaces panel reads `GET /api/spaces` (`mnemo-delivery-links-spaces`, served by poc-graphos #70)
+with the session and after each selection. It lists the spaces the console serves first. Each one
+is still a button that selects it through `POST /api/session/space`, with its runs, waiting and
+failed runs, deliveries and last activity. Under "Not served by this console" it lists every other
+space the memory graph holds, with its counts and the console's hint to add it to `console.spaces`.
+Those spaces have no control: listing never selects, creates or deletes a space. Counts the console
+could not read say "counts not available". A console that does not serve the route (`404`) leaves
+the panel as it was, with the served spaces and no counts. A failed read keeps the served spaces and
+says the list of every space is not available. The same list is printed by `mnemo spaces` (or
+`mnemo space list --json`).
+
 ### Deliveries view
 
 The Mnemo page lists, for the selected space, either its runs or its deliveries
@@ -375,7 +388,13 @@ space changes, after an approval, and on the poll while it is shown. One row per
 delivery gives its issue, its Linear state (or "not synced"), its current step
 (or "done"), who does that step ("a person" for a human step, otherwise the
 model named), its done-of-total count, its pull requests, its blocker count and
-each declared approval, given by whom or pending. A delivery waits for a person
+each declared approval, given by whom or pending. Each pull request of the
+console's `pull_requests` is a link to its `url`, labelled `<repo>#<number>` and
+followed by its state. It opens in a new tab with `rel="noopener noreferrer"`
+and is reachable by keyboard: the row is a group whose select button holds no
+link. The page never builds a URL. A pull request without an `http(s)` `url` is
+text, a console without `pull_requests` shows `prs` as text, and a delivery with
+none says "none". The board of the selected delivery shows the same links. A delivery waits for a person
 when its current step is human, or when a pending approval gates the current
 step. The rows are ordered waiting first, then the other deliveries not done,
 then the done ones, each by issue. A filter offers all, waiting for a person,
@@ -393,7 +412,24 @@ delivery backfill <issue> --through <step> --summary "<what was delivered>"`,
 as copyable text and never a control that records it.
 
 An approval the delivery has reached and that is not given offers an Approve
-control with the page's name field. It posts `POST
+control with the page's name field. The control is always drawn after a
+read-only summary of what is approved, in the same block, and never without it.
+The summary covers:
+
+- the delivery, the approval id and label, and the gated step with its title
+  and state;
+- the current step with the done-of-total count, and the blockers;
+- the pull requests as links, and the OpenSpec changes the board names;
+- the recent events of the gate (stored under the gated step or naming the
+  approval), newest first, with their pull request and evidence: three are
+  shown and the rest are under "more".
+
+What the console does not give says "not available". An approval gate of the
+run thread draws the same kind of summary before its Approve button. That one
+covers the run, the step run, the gated step's state, what the gate asks, how
+many steps passed, what blocks the run, the recent step runs and the change of
+the loaded proposal. Step titles and pull requests are not in a run, so they
+say "not available" there. It posts `POST
 /api/deliveries/<issue>/approvals/<approval>` with the session's
 `X-CSRF-Token` and the JSON body `{"by"}`, and is disabled while it is sent. The
 page shows what the console answered: the new board on `200` (and reads the
