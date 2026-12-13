@@ -1,11 +1,13 @@
 module Studio.Data.Residency exposing
     ( CommunityState(..)
     , Entry
+    , PageOutcome(..)
     , Progress
     , Protection
     , SliceKey(..)
     , Store
     , addCommunityPage
+    , addCommunityPageFor
     , acceptsPage
     , addNeighborhood
     , clearInFlight
@@ -70,6 +72,7 @@ type alias Progress =
     , nextCursor : Maybe String
     , pages : Int
     , pageSize : Slice.PageSize
+    , stalled : Bool
     }
 
 
@@ -237,24 +240,71 @@ touch key store =
         store
 
 
-{-| Whether a page continues its community's walk: a first page (offset 0)
-for a community with no entry, or, for a resident one, the page its cursor
-asked for and further than what is loaded. Anything else — a page of an
-evicted walk, a duplicate, a stale retry — would skip or rewind members.
+{-| What became of a community page (`pageOutcome`). -}
+type PageOutcome
+    = Merged
+    | Stalled
+    | Refused
+
+
+{-| Whether a page continues its community's walk, given the cursor its
+request was sent with (`Nothing` for a first page).
+
+  - `Merged` — a first page (offset 0) for a community with no entry, or the
+    answer to the walk's current cursor that moves the walk forward: its
+    `next_cursor` is absent or differs from the requested cursor. A resumed
+    `<offset>:<skip>` cursor inside a member split across pages (Graphos
+    `communitySlice`, 20,000-edge cap) is answered with no new member and the
+    same `loaded_through`; only the cursor moves, so progress is read from it.
+  - `Stalled` — the answer to the walk's current cursor names that same cursor
+    as the next one: re-requesting it would loop forever.
+  - `Refused` — anything else: a page of an evicted walk, a duplicate, a stale
+    retry, a rewind. Merging it would skip or rewind members.
+
 -}
-acceptsPage : Slice.CommunityPage -> Store -> Bool
-acceptsPage page store =
+pageOutcome : Maybe String -> Slice.CommunityPage -> Store -> PageOutcome
+pageOutcome requested page store =
     case Dict.get (keyString (CommunitySlice page.community)) store.entries |> Maybe.andThen .progress of
         Nothing ->
-            page.offset == 0
+            if requested == Nothing && page.offset == 0 then
+                Merged
+
+            else
+                Refused
 
         Just p ->
             case p.nextCursor of
                 Nothing ->
-                    False
+                    Refused
 
                 Just cursor ->
-                    page.offset == cursorOffset cursor p.loadedThrough && page.loadedThrough > p.loadedThrough
+                    if p.stalled || requested /= Just cursor || page.offset /= cursorOffset cursor p.loadedThrough then
+                        Refused
+
+                    else if page.nextCursor == Just cursor then
+                        Stalled
+
+                    else if page.loadedThrough < p.loadedThrough then
+                        Refused
+
+                    else
+                        Merged
+
+
+{-| Whether a page answering the walk's current request is merged. -}
+acceptsPage : Slice.CommunityPage -> Store -> Bool
+acceptsPage page store =
+    pageOutcome (expectedCursor page.community store) page store == Merged
+
+
+{-| The cursor a community's walk asks for next: `Nothing` before its first
+page, its `next_cursor` after.
+-}
+expectedCursor : Int -> Store -> Maybe String
+expectedCursor cid store =
+    Dict.get (keyString (CommunitySlice cid)) store.entries
+        |> Maybe.andThen .progress
+        |> Maybe.andThen .nextCursor
 
 
 {-| The member offset a cursor resumes at (`<hash prefix>:<offset>[:<skip>]`,
@@ -270,17 +320,44 @@ cursorOffset cursor fallback =
             fallback
 
 
-{-| Merge one community page into its entry (created on the first page). A
-page that does not continue the walk (`acceptsPage`) only clears the in-flight
-mark.
+{-| Merge one community page answering the request sent with `requested`
+(`pageOutcome`). A `Stalled` answer marks the walk stopped (no next page is
+offered for it); a `Refused` one only clears the in-flight mark.
+-}
+addCommunityPageFor : Maybe String -> Slice.CommunityPage -> Store -> ( Store, PageOutcome )
+addCommunityPageFor requested page store =
+    let
+        outcome =
+            pageOutcome requested page store
+
+        key =
+            CommunitySlice page.community
+    in
+    case outcome of
+        Merged ->
+            ( addPage page store, outcome )
+
+        Stalled ->
+            ( clearInFlight key
+                { store
+                    | entries =
+                        Dict.update (keyString key)
+                            (Maybe.map (\e -> { e | progress = Maybe.map (\p -> { p | stalled = True }) e.progress }))
+                            store.entries
+                }
+            , outcome
+            )
+
+        Refused ->
+            ( clearInFlight key store, outcome )
+
+
+{-| `addCommunityPageFor` for a page answering the walk's current request
+(the cursor it expects now).
 -}
 addCommunityPage : Slice.CommunityPage -> Store -> Store
 addCommunityPage page store =
-    if acceptsPage page store then
-        addPage page store
-
-    else
-        clearInFlight (CommunitySlice page.community) store
+    Tuple.first (addCommunityPageFor (expectedCursor page.community store) page store)
 
 
 addPage : Slice.CommunityPage -> Store -> Store
@@ -317,6 +394,7 @@ addPage page store =
                         , nextCursor = page.nextCursor
                         , pages = pages + 1
                         , pageSize = page.size
+                        , stalled = False
                         }
             }
     in
