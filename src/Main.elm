@@ -1703,14 +1703,28 @@ gotCommunityPage ticket result model =
                 Ok page ->
                     case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = page.graphHash } of
                         Payload.Merge ->
-                            let
-                                merged =
-                                    admit (Residency.addCommunityPage page store) model
+                            case Residency.addCommunityPageFor (requestedCursor ticket.request) page store of
+                                ( stalled, Residency.Stalled ) ->
+                                    let
+                                        stopped =
+                                            admit stalled model
+                                    in
+                                    addToastWithCmd "error"
+                                        (describeRequest ticket.request
+                                            ++ ": paging stopped, the server answered the cursor without advancing it"
+                                        )
+                                        stopped
+                                        (renderCmd stopped)
 
-                                ( m2, memberCmd ) =
-                                    groupMemberRequests (List.map .id page.nodes) model.groups merged
-                            in
-                            withNeededSlices ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
+                                ( added, _ ) ->
+                                    let
+                                        merged =
+                                            admit added model
+
+                                        ( m2, memberCmd ) =
+                                            groupMemberRequests (List.map .id page.nodes) model.groups merged
+                                    in
+                                    withNeededSlices ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1720,6 +1734,17 @@ gotCommunityPage ticket result model =
 
                 Err err ->
                     sliceFailed ticket err store model
+
+
+{-| The cursor a community request was sent with (`Nothing` for a first page). -}
+requestedCursor : Payload.Request -> Maybe String
+requestedCursor req =
+    case req of
+        Payload.FetchCommunity r ->
+            r.cursor
+
+        Payload.FetchNeighborhood _ ->
+            Nothing
 
 
 gotNeighborhood : SliceTicket -> Result Slice.Error Slice.Neighborhood -> Model -> ( Model, Cmd Msg )
@@ -3379,14 +3404,21 @@ viewSlicePanel model =
                         [ UI.badge "accent" "loading…" ]
 
                     Residency.Partial p ->
-                        [ loadedLine p
-                        , case Payload.nextPage model.payload cid of
-                            Just _ ->
-                                UI.btn { label = "Load next page", enabled = True, onPress = LoadNextPage cid }
+                        if p.stalled then
+                            [ loadedLine p
+                            , UI.badge "danger" "paging stopped"
+                            , div [ A.class "muted" ] [ text "The server answered the next page without advancing; no further page is requested." ]
+                            ]
 
-                            Nothing ->
-                                UI.badge "accent" "loading…"
-                        ]
+                        else
+                            [ loadedLine p
+                            , case Payload.nextPage model.payload cid of
+                                Just _ ->
+                                    UI.btn { label = "Load next page", enabled = True, onPress = LoadNextPage cid }
+
+                                Nothing ->
+                                    UI.badge "accent" "loading…"
+                            ]
 
                     Residency.Complete p ->
                         [ loadedLine p, UI.badge "" "complete" ]
