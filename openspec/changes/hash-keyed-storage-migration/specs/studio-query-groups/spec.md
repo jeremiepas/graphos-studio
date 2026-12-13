@@ -11,16 +11,18 @@ The Studio SHALL record, per source (a server origin, or a dropped file's name),
 it last loaded from that source, the identities it loaded before, and whether a successful edit
 made by the Studio itself against the recorded identity is what changed it since. A late answer
 to an edit made against an identity the source has already moved past MUST NOT mark any
-identity as edited. When a graph is loaded and no groups, tuning or edit log is stored for its
+identity as edited, and loading the recorded identity again (an undo, a no-op edit) SHALL clear
+that mark. When a graph is loaded and no groups, tuning or edit log is stored for its
 identity, the Studio SHALL:
 
 - carry the groups and tuning stored for the source's previous identity to the new identity
   without asking, and say so, when that previous identity was left by the Studio's own
   successful edit;
 - otherwise offer, in one dialog, to adopt the groups and tuning stored for the source's
-  previous identity; for a server origin with no record, and only until the first migration
-  decision on any server origin, the offer lists the stored states no source claims (current
-  or past). Each candidate SHALL show its group count and names, whether it has a tuning, and
+  previous identity; for a server origin with no record, the offer lists the stored states
+  no source claims. An identity is claimed once a source has loaded it, superseded it or
+  adopted it; claims never expire. A source is asked at most once, because its record is
+  written when it answers; other sources are still offered what nobody adopted. Each candidate SHALL show its group count and names, whether it has a tuning, and
   when it was last loaded when known; the most recently loaded candidate SHALL be preselected,
   and none when no candidate has a known time.
 
@@ -59,11 +61,22 @@ has stored state MUST load that state and MUST NOT be offered another.
 - **THEN** the dialog lists that stored state with its group names, and adopting it shows those
   groups for the new hash
 
-#### Scenario: The upgrade offer is made once
+#### Scenario: An unchanged origin connected first
 
-- **WHEN** a migration decision was settled on one server origin and the user then connects to
-  another origin the Studio has no record of
-- **THEN** no stored state of another graph is offered
+- **WHEN** the user first connects to an origin whose graph has stored state, then to another
+  origin the Studio has no record of, with pre-upgrade groups stored under an unclaimed hash
+- **THEN** the second origin is offered those groups
+
+#### Scenario: Adopting one candidate leaves the others
+
+- **WHEN** origin A adopts its pre-upgrade state, and origin B then connects with no record
+- **THEN** B is offered its own pre-upgrade state and not A's
+
+#### Scenario: Undo back to the edited version
+
+- **WHEN** the Studio's edit moved the graph from h0, the edit is undone so the server is at h0
+  again, the user loads h0, and the graph is later rebuilt elsewhere to h5
+- **THEN** loading h5 offers h0's state instead of carrying it
 
 #### Scenario: Declined offer
 

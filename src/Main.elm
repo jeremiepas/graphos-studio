@@ -1077,13 +1077,19 @@ update msg model =
             case model.dialog of
                 Just (AdoptState d) ->
                     -- Declining is an answer: remembered for this identity,
-                    -- and the source's lineage moves on.
+                    -- and the source's lineage moves on. If another graph
+                    -- was loaded meanwhile, only the decline is recorded:
+                    -- the source's lineage now belongs to that load.
                     let
                         ( closed, cmd ) =
                             closeDialog model
 
                         ( settled, settleCmd ) =
-                            settleMigration d.source d.identity Persist.Declined closed
+                            if closed.identity == Just d.identity then
+                                settleMigration d.source d.identity Persist.Declined closed
+
+                            else
+                                storeValue (Persist.declinedKey d.identity) (E.bool True) closed
                     in
                     ( settled, Cmd.batch [ cmd, settleCmd ] )
 
@@ -2323,20 +2329,17 @@ lineageSource source =
 
 
 {-| Record a successful edit of the Studio's own against the version it was
-made on (`Persist.ownEditWrites`): only while the answer still concerns the
-current source, and never for a version the source has moved past.
+made on (`Persist.ownEditWrites`), on the lineage of the source the edit was
+sent to, even if the Studio has since moved to another source (it is that
+source's key); never for a version that source has moved past.
 -}
 recordOwnEdit : EditBase -> Model -> ( Model, Cmd Msg )
 recordOwnEdit editBase model =
     case ( editBase.source, editBase.base ) of
         ( Just source, Just base ) ->
-            if lineageSource model.source == Just source then
-                storeValues
-                    (Persist.ownEditWrites { source = source, base = base, now = model.now } model.stored)
-                    model
-
-            else
-                ( model, Cmd.none )
+            storeValues
+                (Persist.ownEditWrites { source = source, base = base } model.stored)
+                model
 
         _ ->
             ( model, Cmd.none )
@@ -2474,9 +2477,14 @@ syncStorage value model =
                                 Nothing ->
                                     Dict.remove change.key model.stored
                     }
+
+                message =
+                    "Could not store " ++ change.key ++ " (storage full or unavailable)."
             in
-            if change.failed then
-                addToast "error" ("Could not store " ++ change.key ++ " (storage full or unavailable).") updated
+            if change.failed && not (List.any (\t -> t.message == message) model.toasts) then
+                -- One toast per key while it is shown: a slider dragged
+                -- with storage full does not stack them.
+                addToast "error" message updated
 
             else
                 ( updated, Cmd.none )

@@ -15,7 +15,7 @@ module Studio.Persist exposing
     , lineageDecoder
     , lineageFor
     , lineageKey
-    , migratedKey
+    , claimedKey
     , migrationFor
     , ownEditWrites
     , settle
@@ -127,13 +127,13 @@ lineageKey source =
     key "lineage" source
 
 
-{-| Set once the first migration decision on a server origin is settled: from
-then on, keys no lineage claims (written before lineage existed) are no longer
-offered. The offer of those keys is a one-time upgrade step.
+{-| An identity a source has owned (a superseded version) or adopted: never
+offered to another source as unclaimed. One key per identity, so no cap ever
+lets a claimed identity become unclaimed again.
 -}
-migratedKey : String
-migratedKey =
-    key "lineage-migrated" "v1"
+claimedKey : String -> String
+claimedKey identity =
+    key "claimed" identity
 
 
 {-| An identity whose migration offer the user declined: never offered again. -}
@@ -201,9 +201,10 @@ isServerOrigin source =
   - `Carry from` — the source's previous identity was left by the Studio's own
     successful edit: its groups and tuning follow without asking;
   - `Offer candidates` — the user chooses: the source's previous identity, or,
-    once only (`migratedKey`), for a server origin with no record, the
-    identities with groups or tuning that no lineage claims (keys written
-    before lineage existed).
+    for a server origin with no record, the identities with groups or tuning
+    that no source claims (keys written before lineage existed). A source's
+    record is written once its offer is answered, so each source is asked at
+    most once; another source still gets the candidates nobody adopted.
 
 -}
 type Migration
@@ -230,11 +231,10 @@ migrationFor source identity stored =
                     Offer [ l.hash ]
 
             Nothing ->
-                -- Only a server origin, and only until the first decision:
-                -- its hash is what Graphos#379 moved under keys written
-                -- before lineage existed. A file's fingerprint did not change
-                -- with the upgrade.
-                if isServerOrigin source && not (Dict.member migratedKey stored) then
+                -- Only a server origin: its hash is what Graphos#379 moved
+                -- under keys written before lineage existed. A file's
+                -- fingerprint did not change with the upgrade.
+                if isServerOrigin source then
                     case unclaimed identity stored of
                         [] ->
                             NoMigration
@@ -246,8 +246,8 @@ migrationFor source identity stored =
                     NoMigration
 
 
-{-| Identities with stored groups or tuning that no lineage record names,
-current or past.
+{-| Identities with stored groups or tuning that no source claims: neither a
+lineage's current identity or history, nor a `claimedKey`.
 -}
 unclaimed : String -> Dict String D.Value -> List String
 unclaimed identity stored =
@@ -255,10 +255,16 @@ unclaimed identity stored =
         lineagePrefix =
             key "lineage" ""
 
+        claimedPrefix =
+            key "claimed" ""
+
         claimed =
             Dict.foldl
                 (\k v acc ->
-                    if String.startsWith lineagePrefix k then
+                    if String.startsWith claimedPrefix k then
+                        Set.insert (String.dropLeft (String.length claimedPrefix) k) acc
+
+                    else if String.startsWith lineagePrefix k then
                         case D.decodeValue lineageDecoder v of
                             Ok l ->
                                 Set.union acc (Set.fromList (l.hash :: l.history))
@@ -323,9 +329,11 @@ type Settlement
 
 {-| Every write that settles a load of `identity` from `source` at `now`: the
 carried entries (never over state the identity already has), the declined
-mark, the advanced lineage (the previous identity joins its history), and, on
-a server origin, the one-time migration marker. Nothing is written while an
-offer waits for its answer.
+mark, the advanced lineage (the previous identity, and an adopted one, join
+its history and are claimed), and the claims. Loading the identity the lineage
+already names clears its own-edit mark: the graph came back to that version
+(an undo, a no-op edit), so a later change is not the Studio's. Nothing is
+written while an offer waits for its answer.
 -}
 settle : { source : String, identity : String, now : Int } -> Settlement -> Dict String D.Value -> List ( String, D.Value )
 settle r settlement stored =
@@ -350,37 +358,57 @@ settle r settlement stored =
                 _ ->
                     []
 
-        advanced =
-            case lineageFor r.source stored of
+        adopted =
+            case settlement of
+                Adopted from ->
+                    [ from ]
+
+                _ ->
+                    []
+
+        previous =
+            lineageFor r.source stored
+
+        superseded =
+            case previous of
                 Just l ->
                     if l.hash == r.identity then
-                        { l | seen = r.now }
+                        []
 
                     else
-                        { hash = r.identity
-                        , ownEdit = False
-                        , history = List.take historyCap (l.hash :: List.filter (\h -> h /= r.identity && h /= l.hash) l.history)
-                        , seen = r.now
-                        }
+                        [ l.hash ]
 
                 Nothing ->
-                    { hash = r.identity, ownEdit = False, history = [], seen = r.now }
+                    []
 
-        marker =
-            if isServerOrigin r.source then
-                [ ( migratedKey, E.bool True ) ]
+        newClaims =
+            List.filter (\h -> h /= r.identity) (adopted ++ superseded)
 
-            else
-                []
+        advanced =
+            case previous of
+                Just l ->
+                    { hash = r.identity
+                    , ownEdit = False
+                    , history =
+                        List.take historyCap
+                            (newClaims ++ List.filter (\h -> h /= r.identity && not (List.member h newClaims)) l.history)
+                    , seen = r.now
+                    }
+
+                Nothing ->
+                    { hash = r.identity, ownEdit = False, history = newClaims, seen = r.now }
+
+        claims =
+            List.map (\h -> ( claimedKey h, E.bool True )) newClaims
     in
-    carried ++ declined ++ (( lineageKey r.source, encodeLineage advanced ) :: marker)
+    carried ++ declined ++ claims ++ [ ( lineageKey r.source, encodeLineage advanced ) ]
 
 
 {-| The write recording that the Studio's own edit, made against `base` on
 `source`, succeeded. A late answer for an identity the source has already
 moved past writes nothing, so it never marks another version as edited.
 -}
-ownEditWrites : { source : String, base : String, now : Int } -> Dict String D.Value -> List ( String, D.Value )
+ownEditWrites : { source : String, base : String } -> Dict String D.Value -> List ( String, D.Value )
 ownEditWrites r stored =
     case lineageFor r.source stored of
         Just l ->
@@ -392,8 +420,9 @@ ownEditWrites r stored =
 
         Nothing ->
             -- The load's decision is still pending (an offer not answered):
-            -- the edit still names the version it moved on from.
-            [ ( lineageKey r.source, encodeLineage { hash = r.base, ownEdit = True, history = [], seen = r.now } ) ]
+            -- writing a lineage now would settle it without an answer and
+            -- hide the offer, so nothing is recorded.
+            []
 
 
 {-| What the adopt dialog says about a candidate identity. -}
@@ -421,7 +450,7 @@ candidates stored ids =
                     if String.startsWith lineagePrefix k then
                         case D.decodeValue lineageDecoder v of
                             Ok l ->
-                                if l.hash == identity || List.member identity l.history then
+                                if l.seen > 0 && (l.hash == identity || List.member identity l.history) then
                                     Just (max l.seen (Maybe.withDefault 0 acc))
 
                                 else

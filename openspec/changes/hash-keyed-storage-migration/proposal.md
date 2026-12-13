@@ -19,9 +19,9 @@ reconnect, that graph's groups and tuning are no longer found (#34). The Graphos
     told;
   - otherwise, if the previous identity of the same source has stored groups or tuning, the
     Studio offers to adopt them (one dialog, adopt or keep empty);
-  - for a server origin the Studio has no record of, and only until the first migration
-    decision on any server origin (the first connection after the upgrade), it offers the
-    stored states no source claims, so the orphaned keys can be adopted once.
+  - for a server origin the Studio has no record of (the first connection after the upgrade),
+    it offers the stored states no source claims (loaded, superseded or adopted by a source),
+    so each origin can adopt its orphaned keys; a source is asked once.
 - The source's record is written only once the decision is settled (nothing to offer, carried,
   adopted or declined); an unanswered offer is made again. A decline is remembered per identity.
 - Adopting never replaces state the new identity got meanwhile (another tab, a server set).
@@ -63,5 +63,5 @@ replacement; across sessions the new requirement's rules apply.
   a new `storageChanged` port.
 - `tests/PersistTest.elm`: migration decisions and carried entries.
 - localStorage gains `graphos-studio:lineage:<source>`, `graphos-studio:declined:<identity>` and
-  `graphos-studio:lineage-migrated:v1` keys; existing keys are read unchanged.
+  `graphos-studio:claimed:<identity>` keys; existing keys are read unchanged.
 - No change to Graphos or to the wire contract.

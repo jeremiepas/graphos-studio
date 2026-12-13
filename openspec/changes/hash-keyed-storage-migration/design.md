@@ -38,11 +38,14 @@ carry-over: unconditional for a mid-session replacement, by the rules below acro
 `graphos-studio:lineage:<source>` holds `{ hash, own_edit, history, seen }`, where `<source>` is
 `origin:<url>` or `file:<name>`, `history` lists the identities the source had before (most
 recent first, capped at 50) and `seen` is when it was last loaded (ms, from the flags' start-up
-time, refreshed every minute). A record without `history`/`seen` (written by the first version
+time, refreshed every minute; 0 means unknown and is shown as no time). A record without `history`/`seen` (written by the first version
 of this branch) decodes with defaults.
 
-`history` keeps superseded hashes claimed, so they are never offered to another source as
-"unclaimed".
+Claims: a superseded or adopted identity gets `graphos-studio:claimed:<identity>` (and joins
+the history, capped at 50 for display only). The per-identity key means no cap can ever make a
+claimed identity unclaimed again. Loading the identity the lineage already names clears
+`own_edit`: the graph came back to that version (undo, no-op edit), so a later change is not
+the Studio's.
 
 Alternative considered: store state by origin and keep the hash as a staleness check. Rejected:
 two graphs served from one origin over time would share groups silently, which the spec
@@ -58,14 +61,16 @@ In `Studio.Persist`, all unit-tested:
   2. lineage names `identity` → `NoMigration`;
   3. lineage names another identity with groups or tuning → `Carry` if `own_edit`, else
      `Offer [it]`;
-  4. no lineage, a server origin, and `lineage-migrated:v1` not set → `Offer` the identities
-     with groups or tuning no lineage claims (current or history); otherwise `NoMigration`.
+  4. no lineage and a server origin → `Offer` the identities with groups or tuning that no
+     source claims (a lineage's current identity or history, or a `claimed:` key); otherwise
+     `NoMigration`.
 - `settle {source, identity, now} (Settled | Adopted from | Declined) stored` → the writes:
   carried entries (only keys the identity does not have, and none at all if it has state), the
-  declined mark, the advanced lineage, and on a server origin the one-time marker.
-- `ownEditWrites {source, base, now} stored` → the lineage with `own_edit` set, only when the
+  declined mark, the claims for the superseded and adopted identities, and the advanced
+  lineage (`own_edit` cleared).
+- `ownEditWrites {source, base} stored` → the lineage with `own_edit` set, only when the
   lineage still names `base`; nothing for a version already moved past. With no lineage (an
-  offer still pending) it records `base` as edited.
+  offer still pending) it writes nothing, so the pending offer is not hidden.
 - `candidates stored ids` → group names, tuning, last-loaded time; sorted most recent first.
 
 ### Settlement timing
@@ -77,16 +82,19 @@ made at the next load. Adopt re-checks `hasState` at confirm time: state that ar
 dialog was open is kept and the offer settles as `Settled`. The OfferReplay path also settles
 (its identity has state, so `NoMigration`).
 
-The one-time marker is set by the first settled decision on any server origin: the upgrade's
-orphaned keys are offered once. A second project whose old keys were not chosen then keeps them
-stored (still exportable by hand), at the cost of no automatic offer; this bounds the offer and
-stops it from growing with every superseded hash.
+Bounding the offer: superseded and adopted identities are claimed, so the unclaimed list only
+holds keys from before lineage and shrinks as origins adopt them. Each source answers at most
+once (its lineage is written on the answer); a declined identity is never offered again.
+Another origin is still offered what nobody adopted, which is how a second project recovers its
+own pre-upgrade keys. When the user cancels after another graph was loaded, only the decline is
+written: the source's lineage belongs to that later load.
 
 ### Edits carry their own base
 
 `MutateResult` carries `{ source, base }` captured when the mutation was sent. On `Ok`, the
-Studio writes `ownEditWrites` only if the current source is still that source; `ownEditWrites`
-itself refuses a base the lineage has moved past, so a late answer cannot mark a newer version.
+Studio writes `ownEditWrites` on that source's lineage, even if the Studio has moved to another
+source since (it is that source's key); `ownEditWrites` refuses a base the lineage has moved
+past, so a late answer cannot mark a newer version.
 
 ### The session sees storage as it is
 
@@ -94,7 +102,7 @@ Every write goes through `storeValue`, which also updates `model.stored`. `ports
 things on a new `storageChanged` port: `storage` events (another tab wrote or removed a Studio
 key) and failed writes (`failed: true`, with what storage really holds for the key), so
 `model.stored` never claims an unsaved value and a decision sees another tab's writes. A failed
-write also raises an error toast.
+write also raises an error toast, once per key while it is shown.
 
 ### Carried tuning goes through the live pipeline
 

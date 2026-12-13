@@ -584,15 +584,17 @@ weights (Graphos#379), so an edit made by the Studio, or the Graphos upgrade,
 gives the same graph a new hash. The Studio records, per source
 (`graphos-studio:lineage:origin:<url>` or `…:file:<name>`), the identity it last
 loaded, the ones before it, when, and whether its own successful edit against
-it moved it on (a late edit answer never marks a newer version). When a graph
+it moved it on (a late edit answer never marks a newer version; loading that
+version again, after an undo, clears the mark). When a graph
 loads with nothing stored under its identity:
 
 - after the Studio's own edit, the previous version's groups and tuning are
   carried over (the tuning applied at once) and a notice says so;
 - otherwise a dialog offers to adopt the previous version's groups and tuning,
   showing group names, tuning and last-loaded time. For an origin with no record
-  it lists the stored states no source claims, once only: the first decision on
-  any server origin sets `graphos-studio:lineage-migrated:v1`.
+  it lists the stored states no source claims; a source's superseded and adopted
+  hashes are claimed (`graphos-studio:claimed:<identity>`), so each origin can
+  adopt its own pre-upgrade keys and is asked once.
 
 The record is written once the decision is settled; an offer left unanswered is
 made again at the next load. Cancel or Escape declines, remembered for that
