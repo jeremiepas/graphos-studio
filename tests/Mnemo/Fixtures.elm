@@ -40,6 +40,8 @@ module Mnemo.Fixtures exposing
     , deliveryApproveJson
     , deliveryApproveGivenJson
     , deliveryApproveUnknownJson
+    , controlRerunJson
+    , stepRunLinksJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -898,4 +900,25 @@ the catalogue does not declare, naming the declared approvals.
 deliveryApproveUnknownJson : String
 deliveryApproveUnknownJson =
     """{"approvals":["w3"],"error":"the approval lc is not declared in the catalogue (declared: w3)"}
+"""
+
+
+{-| `mnemo-step-run-actions`: the `200` answer of `POST /api/runs/<run>/rerun`,
+copied byte for byte from `poc-graphos` `mnemo/test/fixtures/console-api/control-rerun.json`
+(merged): the run stopped by `rerun` and its `launch`.
+-}
+controlRerunJson : String
+controlRerunJson =
+    """{"digest":"5b3c407d420068dfbd989ac537acdef4","launch":{"log":"/state/mnemo/orchestrator/poc/w-ctl.log","pid":4242},"run":{"ended":null,"key":"run|poc|w-ctl","pause":null,"process":{"held":false},"started":"2026-11-22T00:00:00Z","status":"stopped","step_runs":4,"stopped_by":"rerun","tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"pending","step_runs":[{"attempt":1,"ended":"2026-11-22T00:02:00Z","item":null,"key":"steprun|poc|w-ctl/b/-/1","reason":null,"started":"2026-11-22T00:02:00Z","status":"passed"}]},{"id":"c","reason":null,"status":"pending","step_runs":[{"attempt":1,"ended":"2026-11-22T00:03:00Z","item":null,"key":"steprun|poc|w-ctl/c/-/1","reason":null,"started":"2026-11-22T00:03:00Z","status":"passed"}]},{"id":"d","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:04:00Z","item":null,"key":"steprun|poc|w-ctl/d/-/1","reason":null,"started":"2026-11-22T00:04:00Z","status":"passed"}]}]}
+"""
+
+
+{-| `mnemo-step-run-actions`: `GET /api/step-runs/<step-run>` with `page` and
+`trace`, copied byte for byte from `poc-graphos` `mnemo/test/fixtures/console-api/step-run.json`
+as `console-step-run-links` emits it (provisional until that change is merged).
+A `\\n` here is the JSON escape of the file, doubled for Elm.
+-}
+stepRunLinksJson : String
+stepRunLinksJson =
+    """{"answered":null,"approval":null,"attempt":1,"card":[{"how":"the first candidate","key":"step|poc|w-passed/a","rank":1,"reason":"the first candidate","score":1,"tier":1,"tokens":10,"type":"shown","via":[]},{"how":"step → fact","key":"fact|poc|left","reason":"no space","score":0.4,"tier":null,"tokens":12,"type":"left_out","via":["step|poc|w-passed/a","fact|poc|left"]}],"card_tokens":10,"digest":"2a9562175415ebdad52450e05ed33859","ended":"2026-11-22T01:00:00Z","grants":[],"item":null,"key":"steprun|poc|passed-1/a/-/1","log":{"bytes":71,"stderr":"warning: one file was skipped\\n","stdout":"built 3 files\\n","truncated":{"stderr":false,"stdout":false}},"output":null,"page":"/step-runs/steprun%7Cpoc%7Cpassed-1%2Fa%2F-%2F1","prompt_tokens":null,"reason":null,"run":"run|poc|passed-1","started":"2026-11-22T00:00:00Z","status":"passed","step":"a","trace":null}
 """

@@ -567,4 +567,15 @@ stylesheet theme =
         , rule ".mnemo-thread-text"
             ("margin-top:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";background:" ++ t.canvasBg)
         , rule ".mnemo-thread-body" ("font-size:" ++ px t.fontSm ++ ";margin-top:" ++ px t.s1 ++ ";white-space:pre-wrap")
+
+        -- mnemo-step-run-actions: the step run's output, its trace link and the reruns
+        , rule ".mnemo-step-section" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-step-output-head" ("display:flex;align-items:center;gap:" ++ px t.s1)
+        , rule ".mnemo-step-output"
+            ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";white-space:pre;overflow:auto;max-height:16rem;max-width:100%;margin:" ++ px t.s1 ++ " 0 0;padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".mnemo-step-output:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-step-trace" ("display:flex;flex-wrap:wrap;align-items:baseline;gap:" ++ px t.s1)
+        , rule ".mnemo-step-trace a:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-rerun" ("margin-top:" ++ px t.s2 ++ ";display:flex;flex-direction:column;gap:" ++ px t.s1)
+        , rule ".mnemo-run-controls" ("margin-bottom:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surfaceAlt)
         ]

@@ -1,0 +1,254 @@
+module Mnemo.RunControl exposing
+    ( Availability(..)
+    , Outcome(..)
+    , Phase(..)
+    , RerunRequest
+    , State
+    , Target(..)
+    , answerDecoder
+    , begin
+    , finish
+    , initial
+    , isSending
+    , outcomeFrom
+    , phaseFor
+    , requeueAvailability
+    , requeueSemantics
+    , rerunRequest
+    , rerunRoute
+    , stepAvailability
+    , targetKey
+    )
+
+{-| The two reruns of `mnemo-step-run-actions`, as pure rules: whether the
+step panel offers **Rerun step** and the run header **Put back in queue**, the
+request each sends to the console's `POST /api/runs/<run>/rerun`, and what the
+console answered. Nothing here sends a request or changes a status; the page
+shows only the console's answer.
+-}
+
+import Json.Decode as D
+import Json.Encode as E
+import Mnemo.Decode as Decode
+import Url
+
+
+{-| What a rerun names: one step of the run, or its last failed step.
+-}
+type Target
+    = RerunStep String
+    | RerunLastFailed
+
+
+{-| One key per target, so the step panel and the run header keep their own
+answer apart.
+-}
+targetKey : Target -> String
+targetKey target =
+    case target of
+        RerunStep step ->
+            "step:" ++ step
+
+        RerunLastFailed ->
+            "last-failed"
+
+
+{-| Whether a control is offered: not at all, disabled with the reason, or
+enabled.
+-}
+type Availability
+    = Absent
+    | Disabled String
+    | Offered
+
+
+{-| What the console answered to a rerun: the run it stored and the launch it
+started, or its refusal with the status and the reason it gave.
+-}
+type Outcome
+    = Accepted { run : Decode.Run, launch : Maybe Decode.Launch }
+    | Refused { status : Int, message : String }
+
+
+type Phase
+    = Idle
+    | Sending
+    | Answered Outcome
+    | Failed String
+
+
+{-| The run the controls belong to, the target last pressed and where it is,
+and the optional note a person typed. The state is dropped when another run is
+selected.
+-}
+type alias State =
+    { run : Maybe String
+    , target : Maybe Target
+    , phase : Phase
+    , note : String
+    }
+
+
+initial : State
+initial =
+    { run = Nothing, target = Nothing, phase = Idle, note = "" }
+
+
+{-| The phase of a target on a run: the last answer is shown only beside the
+control that asked for it, on the run it was asked for.
+-}
+phaseFor : String -> Target -> State -> Phase
+phaseFor run target state =
+    if state.run == Just run && state.target == Just target then
+        state.phase
+
+    else
+        Idle
+
+
+isSending : State -> Bool
+isSending state =
+    state.phase == Sending
+
+
+begin : String -> Target -> State -> State
+begin run target state =
+    { state | run = Just run, target = Just target, phase = Sending }
+
+
+finish : Phase -> State -> State
+finish phase state =
+    { state | phase = phase }
+
+
+{-| Rerun step, for the step run shown in the panel. A step that never ran,
+runs, or waits for a person offers nothing; a cancelled run, or a run a
+process holds, shows the control disabled with the reason; a missing name
+disables it too.
+-}
+stepAvailability : { runStatus : String, held : Bool, stepStatus : String, by : String } -> Availability
+stepAvailability given =
+    if not (List.member given.stepStatus [ "failed", "passed" ]) then
+        Absent
+
+    else if given.runStatus == "cancelled" then
+        Disabled "The run is cancelled: a cancelled run cannot be rerun."
+
+    else if given.held || given.runStatus == "running" then
+        Disabled "A process is running this run: pause it or wait for it to stop, then rerun."
+
+    else if String.isEmpty (String.trim given.by) then
+        Disabled "Type your name to rerun: every write names who made it."
+
+    else
+        Offered
+
+
+{-| Put back in queue, for the selected run: offered on a failed run only.
+-}
+requeueAvailability : { runStatus : String, held : Bool, by : String } -> Availability
+requeueAvailability given =
+    if given.runStatus /= "failed" then
+        Absent
+
+    else if given.held then
+        Disabled "A process still holds this run: wait for it to stop."
+
+    else if String.isEmpty (String.trim given.by) then
+        Disabled "Type your name to put the run back: every write names who made it."
+
+    else
+        Offered
+
+
+{-| What Put back in queue does, said on the page next to the control.
+-}
+requeueSemantics : String
+requeueSemantics =
+    "Reruns the last failed step: the console reopens it and the steps after it, then launches the run at once. It is not left waiting in the queue."
+
+
+{-| The rerun request, as values a test can read: the route, the session's
+CSRF header, and the JSON body `{"by", "step"}` or `{"by", "last_failed":
+true}`, with `note` when one was typed.
+-}
+type alias RerunRequest =
+    { method : String
+    , url : String
+    , headers : List ( String, String )
+    , body : E.Value
+    }
+
+
+rerunRoute : String -> String
+rerunRoute run =
+    "/api/runs/" ++ Url.percentEncode run ++ "/rerun"
+
+
+rerunRequest : String -> Target -> { csrf : String, by : String, note : String } -> RerunRequest
+rerunRequest run target config =
+    let
+        what =
+            case target of
+                RerunStep step ->
+                    ( "step", E.string step )
+
+                RerunLastFailed ->
+                    ( "last_failed", E.bool True )
+
+        note =
+            String.trim config.note
+    in
+    { method = "POST"
+    , url = rerunRoute run
+    , headers =
+        [ ( "X-CSRF-Token", config.csrf )
+        , ( "Accept", "application/json" )
+        ]
+    , body =
+        E.object
+            (( "by", E.string (String.trim config.by) )
+                :: what
+                :: (if String.isEmpty note then
+                        []
+
+                    else
+                        [ ( "note", E.string note ) ]
+                   )
+            )
+    }
+
+
+{-| The `200` answer: the run object of `/api/runs/<run>` and the launch when
+the console started one.
+-}
+answerDecoder : D.Decoder Outcome
+answerDecoder =
+    D.map2 (\run launch -> Accepted { run = run, launch = launch })
+        (D.field "run" Decode.runDecoder)
+        (D.oneOf [ D.field "launch" (D.nullable Decode.launchDecoder), D.succeed Nothing ])
+
+
+{-| The outcome of a status and a body: a `2xx` is decoded as the answer, any
+other status as a refusal carrying the console's `error`, or the status alone
+when the body says nothing readable.
+-}
+outcomeFrom : Int -> String -> Result String Outcome
+outcomeFrom status body =
+    if status >= 200 && status < 300 then
+        D.decodeString answerDecoder body
+            |> Result.mapError D.errorToString
+
+    else
+        Ok
+            (Refused
+                { status = status
+                , message =
+                    case D.decodeString (D.field "error" D.string) body of
+                        Ok message ->
+                            message
+
+                        Err _ ->
+                            String.trim body
+                }
+            )

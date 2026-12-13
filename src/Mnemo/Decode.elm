@@ -27,6 +27,7 @@ module Mnemo.Decode exposing
     , Step
     , StepRun
     , StepRunDetail
+    , TraceSummary
     , Tokens
     , WorkflowEntry
     , Write
@@ -42,6 +43,7 @@ module Mnemo.Decode exposing
     , decodeRuns
     , fieldsForSchema
     , inboxDecoder
+    , launchDecoder
     , graphDecoder
     , orchestratorDecoder
     , refusalDecoder
@@ -75,6 +77,7 @@ run, so one bad run leaves the others.
 -}
 
 import Json.Decode as D exposing (Decoder)
+import Json.Encode as E
 
 
 type alias Tokens =
@@ -116,6 +119,8 @@ type alias Run =
     , waiting : Int
     , tokens : Maybe Tokens
     , params : Maybe (List ( String, String ))
+    , stoppedBy : Maybe String
+    , held : Bool
     }
 
 
@@ -298,6 +303,13 @@ type alias Graph =
     }
 
 
+{-| A step run as `/api/step-runs/<step-run>` answers it. `output` keeps the
+reading the thread and the pull request link rely on (a JSON string output);
+`outputText` is the whole output as the panel shows it: a string as its text,
+any other value pretty-printed. `page` is the console's step-run page, and
+`trace` what that page holds; both are absent from a console older than
+`console-step-run-links`.
+-}
 type alias StepRunDetail =
     { key : String
     , status : String
@@ -306,6 +318,21 @@ type alias StepRunDetail =
     , cardTokens : Int
     , promptTokens : Int
     , output : Maybe String
+    , outputText : Maybe String
+    , page : Maybe String
+    , trace : Maybe TraceSummary
+    }
+
+
+{-| The summary of a step run's trace: its mode, the number of model and tool
+calls, whether content was recorded, and why it is not shown when it is not.
+-}
+type alias TraceSummary =
+    { mode : String
+    , modelCalls : Int
+    , toolCalls : Int
+    , content : Bool
+    , unavailable : Maybe String
     }
 
 
@@ -556,8 +583,8 @@ saveNoteDecoder =
 
 runDecoder : Decoder Run
 runDecoder =
-    D.map2
-        (\run params -> { run | params = params })
+    D.map4
+        (\run params stoppedBy held -> { run | params = params, stoppedBy = stoppedBy, held = held })
         (D.map8
             (\key workflow status started ended stepRuns waiting tokens ->
                 { key = key
@@ -569,6 +596,8 @@ runDecoder =
                 , waiting = waiting
                 , tokens = tokens
                 , params = Nothing
+                , stoppedBy = Nothing
+                , held = False
                 }
             )
                 (D.field "key" D.string)
@@ -581,6 +610,8 @@ runDecoder =
                 (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
         )
         (D.maybe (D.field "params" (D.keyValuePairs D.string)))
+        (D.oneOf [ D.field "stopped_by" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.at [ "process", "held" ] D.bool, D.succeed False ])
 
 
 runsDecoder : Decoder (List D.Value)
@@ -685,14 +716,58 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map7 StepRunDetail
-        (D.field "key" D.string)
-        (D.field "status" D.string)
-        (D.field "attempt" D.int)
-        (D.maybe (D.field "reason" D.string))
-        (D.oneOf [ D.field "card_tokens" D.int, D.succeed 0 ])
-        (D.oneOf [ D.field "prompt_tokens" D.int, D.succeed 0 ])
-        (D.oneOf [ D.map Just (D.field "output" D.string), D.succeed Nothing ])
+    D.map4
+        (\detail outputText page trace ->
+            { detail | outputText = outputText, page = page, trace = trace }
+        )
+        (D.map7
+            (\key status attempt reason cardTokens promptTokens output ->
+                { key = key
+                , status = status
+                , attempt = attempt
+                , reason = reason
+                , cardTokens = cardTokens
+                , promptTokens = promptTokens
+                , output = output
+                , outputText = Nothing
+                , page = Nothing
+                , trace = Nothing
+                }
+            )
+            (D.field "key" D.string)
+            (D.field "status" D.string)
+            (D.field "attempt" D.int)
+            (D.maybe (D.field "reason" D.string))
+            (D.oneOf [ D.field "card_tokens" D.int, D.succeed 0 ])
+            (D.oneOf [ D.field "prompt_tokens" D.int, D.succeed 0 ])
+            (D.oneOf [ D.map Just (D.field "output" D.string), D.succeed Nothing ])
+        )
+        (D.oneOf [ D.field "output" outputTextDecoder, D.succeed Nothing ])
+        (D.oneOf [ D.field "page" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "trace" (D.nullable traceSummaryDecoder), D.succeed Nothing ])
+
+
+{-| The output of a step run as the panel shows it: `null` is no output, a
+string is its own text, and any other JSON value is pretty-printed with two
+spaces of indentation.
+-}
+outputTextDecoder : Decoder (Maybe String)
+outputTextDecoder =
+    D.oneOf
+        [ D.null Nothing
+        , D.map Just D.string
+        , D.map (\value -> Just (E.encode 2 value)) D.value
+        ]
+
+
+traceSummaryDecoder : Decoder TraceSummary
+traceSummaryDecoder =
+    D.map5 TraceSummary
+        (D.field "mode" D.string)
+        (D.oneOf [ D.field "model_calls" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "tool_calls" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "content" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "unavailable" (D.nullable D.string), D.succeed Nothing ])
 
 
 cardItemDecoder : Decoder CardItem

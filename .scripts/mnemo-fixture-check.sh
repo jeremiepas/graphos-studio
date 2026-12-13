@@ -40,6 +40,10 @@ COPIED=(
   "delivery-approve.json:merged"
   "delivery-approve-given.json:merged"
   "delivery-approve-unknown.json:merged"
+  # mnemo-step-run-actions. A third field names the source file when the copy
+  # is kept under another name.
+  "control-rerun.json:merged"
+  "step-run-links.json:provisional:step-run.json"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"
@@ -50,7 +54,12 @@ fi
 status=0
 for entry in "${COPIED[@]}"; do
   file="${entry%%:*}"
-  state="${entry##*:}"
+  rest="${entry#*:}"
+  state="${rest%%:*}"
+  source_file="$file"
+  if [ "$rest" != "$state" ]; then
+    source_file="${rest#*:}"
+  fi
   path="$FIXTURES/$file"
   if [ ! -f "$path" ]; then
     echo "MISSING: $path" >&2
@@ -63,11 +72,11 @@ for entry in "${COPIED[@]}"; do
     echo "  written here, not copied: no source to compare"
     continue
   fi
-  if [ -n "$source_dir" ] && [ -f "$source_dir/$SOURCE_SUBDIR/$file" ]; then
-    if cmp -s "$path" "$source_dir/$SOURCE_SUBDIR/$file"; then
-      echo "  matches $source_dir/$SOURCE_SUBDIR/$file"
+  if [ -n "$source_dir" ] && [ -f "$source_dir/$SOURCE_SUBDIR/$source_file" ]; then
+    if cmp -s "$path" "$source_dir/$SOURCE_SUBDIR/$source_file"; then
+      echo "  matches $source_dir/$SOURCE_SUBDIR/$source_file"
     else
-      echo "DRIFT: $path differs from $source_dir/$SOURCE_SUBDIR/$file" >&2
+      echo "DRIFT: $path differs from $source_dir/$SOURCE_SUBDIR/$source_file" >&2
       status=1
     fi
   else

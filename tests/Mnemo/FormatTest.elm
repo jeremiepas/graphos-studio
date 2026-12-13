@@ -23,6 +23,9 @@ prStep key status output =
     , output =
         Just
             ("{ \"number\": " ++ output ++ ", \"url\": \"https://github.com/x/y/pull/" ++ output ++ "\" }")
+    , outputText = Nothing
+    , page = Nothing
+    , trace = Nothing
     }
 
 

@@ -42,6 +42,9 @@ proposalStepRun =
             , cardTokens = 0
             , promptTokens = 0
             , output = Nothing
+            , outputText = Nothing
+            , page = Nothing
+            , trace = Nothing
             }
 
 
