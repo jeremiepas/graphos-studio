@@ -41,6 +41,7 @@ import Studio.Scope as Scope
 import Studio.Tuning as Tuning
 import Process
 import Task
+import Time
 import Url exposing (Url)
 
 
@@ -55,6 +56,12 @@ port fromRenderer : (D.Value -> msg) -> Sub msg
 
 
 port persist : E.Value -> Cmd msg
+
+
+{-| What storage holds for a key after another tab changed it, or after a
+write of this tab failed (`failed: true`); `value` is null for a removed key.
+-}
+port storageChanged : (D.Value -> msg) -> Sub msg
 
 
 
@@ -96,7 +103,7 @@ type Dialog
     | OfferReplay (List Edit.EditIntent)
     | ExportScopeDialog { title : String, bake : Bool }
     | GalleryDemo { message : String }
-    | AdoptState { identity : String, candidates : List Persist.Candidate, choice : String }
+    | AdoptState { source : String, identity : String, candidates : List Persist.Candidate, choice : Maybe String }
 
 
 {-| Where a slice request was sent and under which graph hash: an answer to a
@@ -107,6 +114,15 @@ type alias SliceTicket =
     , issuedFor : String
     , token : Int
     , request : Payload.Request
+    }
+
+
+{-| Where an edit was sent: the lineage source and the identity it was made
+against, so a late answer records the Studio's own edit for that version only.
+-}
+type alias EditBase =
+    { source : Maybe String
+    , base : Maybe String
     }
 
 
@@ -128,6 +144,7 @@ type alias Model =
     { key : Nav.Key
     , theme : Theme
     , stored : Dict String D.Value
+    , now : Int
     , source : Source
     , graph : Graph
     , identity : Maybe String
@@ -190,14 +207,16 @@ type alias Model =
 type alias Flags =
     { stored : Dict String D.Value
     , osDark : Bool
+    , now : Int
     }
 
 
 flagsDecoder : D.Decoder Flags
 flagsDecoder =
-    D.map2 Flags
+    D.map3 Flags
         (D.field "stored" (D.dict D.value))
         (D.field "osDark" D.bool)
+        (D.oneOf [ D.field "now" D.int, D.succeed 0 ])
 
 
 init : D.Value -> Url -> Nav.Key -> ( Model, Cmd Msg )
@@ -205,7 +224,7 @@ init flagsValue url key =
     let
         flags =
             D.decodeValue flagsDecoder flagsValue
-                |> Result.withDefault { stored = Dict.empty, osDark = False }
+                |> Result.withDefault { stored = Dict.empty, osDark = False, now = 0 }
 
         theme =
             case Dict.get "graphos-studio:theme" flags.stored of
@@ -220,6 +239,7 @@ init flagsValue url key =
     ( { key = key
       , theme = theme
       , stored = flags.stored
+      , now = flags.now
       , source = NoGraph
       , graph = Graph.empty
       , identity = Nothing
@@ -375,9 +395,11 @@ type Msg
     | ConfirmDialog
     | CancelDialog
     | AdoptChoice String
+    | Tick Time.Posix
+    | StorageChanged D.Value
     | DialogTab
     | DialogShiftTab
-    | MutateResult Edit.EditIntent Edit.UndoStack (Result String ())
+    | MutateResult EditBase Edit.EditIntent Edit.UndoStack (Result String ())
     | Undo
     | Redo
     | ExportGraph
@@ -1052,12 +1074,32 @@ update msg model =
             confirmDialog model
 
         CancelDialog ->
-            closeDialog model
+            case model.dialog of
+                Just (AdoptState d) ->
+                    -- Declining is an answer: remembered for this identity,
+                    -- and the source's lineage moves on.
+                    let
+                        ( closed, cmd ) =
+                            closeDialog model
+
+                        ( settled, settleCmd ) =
+                            settleMigration d.source d.identity Persist.Declined closed
+                    in
+                    ( settled, Cmd.batch [ cmd, settleCmd ] )
+
+                _ ->
+                    closeDialog model
+
+        Tick now ->
+            ( { model | now = Time.posixToMillis now }, Cmd.none )
+
+        StorageChanged value ->
+            syncStorage value model
 
         AdoptChoice identity ->
             case model.dialog of
                 Just (AdoptState d) ->
-                    ( { model | dialog = Just (AdoptState { d | choice = identity }) }, Cmd.none )
+                    ( { model | dialog = Just (AdoptState { d | choice = Just identity }) }, Cmd.none )
 
                 _ ->
                     ( model, Cmd.none )
@@ -1078,7 +1120,7 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
-        MutateResult intent prevStack result ->
+        MutateResult editBase intent prevStack result ->
             case result of
                 Ok () ->
                     -- The server's graph (and so its hash) moved on through
@@ -1086,7 +1128,7 @@ update msg model =
                     -- carries the stored groups and tuning over (#34).
                     let
                         ( recorded, lineageCmd ) =
-                            recordLineage True model
+                            recordOwnEdit editBase model
                     in
                     -- RestoreNode: node create succeeded; re-create its edges
                     -- now that the endpoint node exists server-side.
@@ -1099,7 +1141,7 @@ update msg model =
                                         (\e ->
                                             Api.mutate c.origin
                                                 (Edit.toCypher (Edit.CreateEdge e))
-                                                (MutateResult (Edit.CreateEdge e) recorded.stack)
+                                                (MutateResult editBase (Edit.CreateEdge e) recorded.stack)
                                         )
                                         edges
                                 )
@@ -1452,7 +1494,12 @@ overviewLoaded origin ov model =
                     |> (\( m, c ) ->
                             let
                                 ( recorded, lineageCmd ) =
-                                    recordLineage False m
+                                    case lineageSource m.source of
+                                        Just source ->
+                                            settleMigration source ov.graphHash Persist.Settled m
+
+                                        Nothing ->
+                                            ( m, Cmd.none )
                             in
                             ( recorded, Cmd.batch [ c, lineageCmd ] )
                        )
@@ -1716,7 +1763,7 @@ gotCommunityPage ticket result model =
                                         stopped
                                         (renderCmd stopped)
 
-                                ( added, _ ) ->
+                                ( added, Residency.Merged ) ->
                                     let
                                         merged =
                                             admit added model
@@ -1725,6 +1772,13 @@ gotCommunityPage ticket result model =
                                             groupMemberRequests (List.map .id page.nodes) model.groups merged
                                     in
                                     withNeededSlices ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
+
+                                ( cleared, Residency.Refused ) ->
+                                    -- Nothing was merged: no member lookups and
+                                    -- no redraw. Only the in-flight mark went,
+                                    -- so a walk the position still needs (an
+                                    -- evicted one) can restart.
+                                    withNeededSlices ( admit cleared model, Cmd.none )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1999,9 +2053,11 @@ graphLoaded source identity content model =
                             , dialog = Nothing
                         }
 
+                -- A replay offer means state is stored for this identity, so the
+                -- migration settles at once (the lineage is still recorded).
                 ( armed, openCmd ) =
                     if offerReplay then
-                        armDialog (OfferReplay storedLog) m2
+                        migrateStoredState (armDialog (OfferReplay storedLog) m2)
 
                     else
                         migrateStoredState ( m2, Cmd.none )
@@ -2106,19 +2162,38 @@ confirmDialog model =
             closeDialog model
 
         Just (AdoptState d) ->
-            let
-                ( closed, cmd ) =
-                    closeDialog model
-            in
-            if closed.identity == Just d.identity then
-                let
-                    ( adopted, adoptCmd ) =
-                        carryState d.choice d.identity closed
-                in
-                ( adopted, Cmd.batch [ cmd, adoptCmd ] )
+            case d.choice of
+                Nothing ->
+                    -- Nothing chosen yet (no candidate has a known time to
+                    -- default to): the dialog stays.
+                    ( model, Cmd.none )
 
-            else
-                ( closed, cmd )
+                Just choice ->
+                    let
+                        ( closed, cmd ) =
+                            closeDialog model
+                    in
+                    if closed.identity /= Just d.identity then
+                        ( closed, cmd )
+
+                    else if Persist.hasState d.identity closed.stored then
+                        -- State arrived while the dialog was open (a server
+                        -- set loaded, another tab): it is kept, not replaced.
+                        let
+                            ( settled, settleCmd ) =
+                                settleMigration d.source d.identity Persist.Settled closed
+
+                            ( told, toastCmd ) =
+                                addToast "info" "This graph has stored state now; nothing was adopted." settled
+                        in
+                        ( told, Cmd.batch [ cmd, settleCmd, toastCmd ] )
+
+                    else
+                        let
+                            ( adopted, adoptCmd ) =
+                                settleMigration d.source d.identity (Persist.Adopted choice) closed
+                        in
+                        ( adopted, Cmd.batch [ cmd, adoptCmd ] )
 
         Nothing ->
             ( model, Cmd.none )
@@ -2153,7 +2228,9 @@ applyAndSend intent prevStack model =
             ( m2
             , Cmd.batch
                 [ renderCmd m2
-                , Api.mutate c.origin (Edit.toCypher intent) (MutateResult intent prevStack)
+                , Api.mutate c.origin
+                    (Edit.toCypher intent)
+                    (MutateResult { source = lineageSource m2.source, base = m2.identity } intent prevStack)
                 ]
             )
 
@@ -2245,16 +2322,21 @@ lineageSource source =
             Nothing
 
 
-{-| Record what the current source looks like now (`ownEdit`: the Studio's
-own successful edit has just moved it on).
+{-| Record a successful edit of the Studio's own against the version it was
+made on (`Persist.ownEditWrites`): only while the answer still concerns the
+current source, and never for a version the source has moved past.
 -}
-recordLineage : Bool -> Model -> ( Model, Cmd Msg )
-recordLineage ownEdit model =
-    case ( lineageSource model.source, model.identity ) of
-        ( Just source, Just identity ) ->
-            storeValue (Persist.lineageKey source)
-                (Persist.encodeLineage { hash = identity, ownEdit = ownEdit })
-                model
+recordOwnEdit : EditBase -> Model -> ( Model, Cmd Msg )
+recordOwnEdit editBase model =
+    case ( editBase.source, editBase.base ) of
+        ( Just source, Just base ) ->
+            if lineageSource model.source == Just source then
+                storeValues
+                    (Persist.ownEditWrites { source = source, base = base, now = model.now } model.stored)
+                    model
+
+            else
+                ( model, Cmd.none )
 
         _ ->
             ( model, Cmd.none )
@@ -2262,7 +2344,9 @@ recordLineage ownEdit model =
 
 {-| After a load (`studio-query-groups`, #34): when nothing is stored for the
 loaded identity, carry the state of the source's previous version (left by the
-Studio's own edit) or offer to adopt one; then record the source's identity.
+Studio's own edit) or offer to adopt one. The lineage is recorded once the
+decision is settled: at once, or when the offer is answered. An offer that
+cannot be shown now is made again at the next load.
 -}
 migrateStoredState : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
 migrateStoredState ( model, cmd ) =
@@ -2272,12 +2356,12 @@ migrateStoredState ( model, cmd ) =
                 ( migrated, migrateCmd ) =
                     case Persist.migrationFor source identity model.stored of
                         Persist.NoMigration ->
-                            ( model, Cmd.none )
+                            settleMigration source identity Persist.Settled model
 
                         Persist.Carry from ->
                             let
                                 ( carried, carryCmd ) =
-                                    carryState from identity model
+                                    settleMigration source identity (Persist.Adopted from) model
 
                                 ( told, toastCmd ) =
                                     addToast "info"
@@ -2289,84 +2373,222 @@ migrateStoredState ( model, cmd ) =
                             in
                             ( told, Cmd.batch [ carryCmd, toastCmd ] )
 
-                        Persist.Offer candidates ->
-                            case List.map (Persist.candidate model.stored) candidates of
+                        Persist.Offer ids ->
+                            case Persist.candidates model.stored ids of
                                 [] ->
-                                    ( model, Cmd.none )
+                                    settleMigration source identity Persist.Settled model
 
                                 (first :: _) as described ->
                                     if model.dialog == Nothing then
-                                        armDialog (AdoptState { identity = identity, candidates = described, choice = first.identity }) model
+                                        armDialog
+                                            (AdoptState
+                                                { source = source
+                                                , identity = identity
+                                                , candidates = described
+                                                , choice = Maybe.map (\_ -> first.identity) first.seen
+                                                }
+                                            )
+                                            model
 
                                     else
                                         ( model, Cmd.none )
-
-                ( recorded, lineageCmd ) =
-                    recordLineage False migrated
             in
-            ( recorded, Cmd.batch [ cmd, migrateCmd, lineageCmd ] )
+            ( migrated, Cmd.batch [ cmd, migrateCmd ] )
 
         _ ->
             ( model, cmd )
 
 
-{-| Copy the groups and tuning stored for `from` under `to` (never the edit
-log), and show them: the groups as a load would (validated in remote mode),
-the tuning from the next render.
+{-| Write what settles the load (`Persist.settle`): carried entries, the
+declined mark, the lineage, the one-time marker. When state was carried, show
+it: the groups as a load would (validated in remote mode), the tuning through
+the live pipeline.
 -}
-carryState : String -> String -> Model -> ( Model, Cmd Msg )
-carryState from to model =
+settleMigration : String -> String -> Persist.Settlement -> Model -> ( Model, Cmd Msg )
+settleMigration source identity settlement model =
     let
+        writes =
+            Persist.settle { source = source, identity = identity, now = model.now } settlement model.stored
+
+        carried =
+            List.any (\( k, _ ) -> k == Persist.groupsKey identity || k == Persist.tuningKey identity) writes
+
         ( stored, storeCmd ) =
-            storeValues (Persist.carryEntries from to model.stored) model
+            storeValues writes model
+    in
+    if carried && stored.identity == Just identity then
+        let
+            ( tuned, tunedCmd ) =
+                case
+                    Dict.get (Persist.tuningKey identity) stored.stored
+                        |> Maybe.andThen (D.decodeValue Tuning.decoder >> Result.toMaybe)
+                of
+                    Just tuning ->
+                        applyTuning { stored | liveTuning = tuning }
 
-        tuning =
-            Dict.get (Persist.tuningKey to) stored.stored
-                |> Maybe.andThen (D.decodeValue Tuning.decoder >> Result.toMaybe)
-                |> Maybe.withDefault stored.liveTuning
+                    Nothing ->
+                        ( stored, Cmd.none )
 
-        ( groups, dropped ) =
-            Groups.keepValid (storedGroupsFor to stored)
+            remote =
+                Payload.isRemote tuned.payload
 
-        kept =
-            if Payload.isRemote stored.payload then
-                groups
+            ( groups, dropped ) =
+                if remote then
+                    Groups.keepValid (storedGroupsFor identity tuned)
+
+                else
+                    ( storedGroupsFor identity tuned, [] )
+
+            ( shown, groupCmd ) =
+                groupsChanged groups (droppedNotice dropped tuned)
+        in
+        ( shown, Cmd.batch [ storeCmd, tunedCmd, groupCmd ] )
+
+    else
+        ( stored, storeCmd )
+
+
+{-| Another tab wrote or removed a key (the `storage` event), or a write of
+this tab failed and the port reports what storage really holds: the session's
+view follows, so a later decision never overwrites state it has not seen.
+-}
+syncStorage : D.Value -> Model -> ( Model, Cmd Msg )
+syncStorage value model =
+    let
+        decoder =
+            D.map3 (\k v failed -> { key = k, value = v, failed = failed })
+                (D.field "key" D.string)
+                (D.field "value" (D.nullable D.value))
+                (D.oneOf [ D.field "failed" D.bool, D.succeed False ])
+    in
+    case D.decodeValue decoder value of
+        Ok change ->
+            let
+                updated =
+                    { model
+                        | stored =
+                            case change.value of
+                                Just v ->
+                                    Dict.insert change.key v model.stored
+
+                                Nothing ->
+                                    Dict.remove change.key model.stored
+                    }
+            in
+            if change.failed then
+                addToast "error" ("Could not store " ++ change.key ++ " (storage full or unavailable).") updated
 
             else
-                storedGroupsFor to stored
+                ( updated, Cmd.none )
 
-        ( shown, groupCmd ) =
-            groupsChanged kept
-                (droppedNotice
-                    (if Payload.isRemote stored.payload then
-                        dropped
-
-                     else
-                        []
-                    )
-                    { stored | liveTuning = tuning, appliedTuning = tuning }
-                )
-    in
-    ( shown, Cmd.batch [ storeCmd, groupCmd ] )
+        Err _ ->
+            ( model, Cmd.none )
 
 
 describeCandidate : Persist.Candidate -> String
 describeCandidate c =
-    String.left 12 c.identity
-        ++ " — "
-        ++ String.fromInt c.groups
-        ++ (if c.groups == 1 then
+    let
+        count =
+            List.length c.groupNames
+
+        names =
+            case c.groupNames of
+                [] ->
+                    ""
+
+                _ ->
+                    ": "
+                        ++ String.join ", " (List.take 4 c.groupNames)
+                        ++ (if count > 4 then
+                                ", …"
+
+                            else
+                                ""
+                           )
+    in
+    String.fromInt count
+        ++ (if count == 1 then
                 " group"
 
             else
                 " groups"
            )
+        ++ names
         ++ (if c.tuning then
-                ", tuning"
+                " · tuning"
 
             else
                 ""
            )
+        ++ (case c.seen of
+                Just ms ->
+                    " · last loaded " ++ formatTime ms
+
+                Nothing ->
+                    " · stored before versions were tracked"
+           )
+        ++ " · "
+        ++ String.left 16 c.identity
+
+
+{-| `YYYY-MM-DD HH:MM` UTC. -}
+formatTime : Int -> String
+formatTime ms =
+    let
+        t =
+            Time.millisToPosix ms
+
+        pad n =
+            String.padLeft 2 '0' (String.fromInt n)
+
+        month =
+            case Time.toMonth Time.utc t of
+                Time.Jan ->
+                    1
+
+                Time.Feb ->
+                    2
+
+                Time.Mar ->
+                    3
+
+                Time.Apr ->
+                    4
+
+                Time.May ->
+                    5
+
+                Time.Jun ->
+                    6
+
+                Time.Jul ->
+                    7
+
+                Time.Aug ->
+                    8
+
+                Time.Sep ->
+                    9
+
+                Time.Oct ->
+                    10
+
+                Time.Nov ->
+                    11
+
+                Time.Dec ->
+                    12
+    in
+    String.fromInt (Time.toYear Time.utc t)
+        ++ "-"
+        ++ pad month
+        ++ "-"
+        ++ pad (Time.toDay Time.utc t)
+        ++ " "
+        ++ pad (Time.toHour Time.utc t)
+        ++ ":"
+        ++ pad (Time.toMinute Time.utc t)
+        ++ " UTC"
 
 
 groupsChanged : List Groups.Group -> Model -> ( Model, Cmd Msg )
@@ -2674,7 +2896,13 @@ handleKey k model =
     if k.key == "Escape" then
         -- Hierarchical dismissal: dialog → help overlay → navigation escape.
         if model.dialog /= Nothing then
-            ( { model | dialog = Nothing }, Cmd.none )
+            case model.dialog of
+                Just (AdoptState _) ->
+                    -- Escape answers the adopt offer like Cancel: declined.
+                    update CancelDialog model
+
+                _ ->
+                    ( { model | dialog = Nothing }, Cmd.none )
 
         else if model.helpOpen then
             ( { model | helpOpen = False }, Cmd.none )
@@ -3092,6 +3320,8 @@ subscriptions _ =
     Sub.batch
         [ fromRenderer RendererEvent
         , Browser.Events.onKeyDown keyDecoder
+        , storageChanged StorageChanged
+        , Time.every 60000 Tick
         ]
 
 
@@ -4054,14 +4284,14 @@ viewDialog model =
             [ UI.dialog
                 { title = "Stored state from another version"
                 , body =
-                    text "Nothing is stored for this graph yet. Adopt the groups and tuning stored for another version of it? The edit log is not carried."
+                    text "Nothing is stored for this graph yet. Adopt the groups and tuning stored for another version of it? Cancel keeps it empty and is remembered. The edit log is not carried."
                         :: List.map
                             (\c ->
                                 Html.label [ A.class "list-item row" ]
                                     [ input
                                         [ A.type_ "radio"
                                         , A.name "adopt-state"
-                                        , A.checked (c.identity == d.choice)
+                                        , A.checked (Just c.identity == d.choice)
                                         , Ev.onCheck (\_ -> AdoptChoice c.identity)
                                         ]
                                         []

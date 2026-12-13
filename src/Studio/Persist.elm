@@ -2,8 +2,10 @@ module Studio.Persist exposing
     ( Candidate
     , Lineage
     , Migration(..)
-    , candidate
+    , Settlement(..)
+    , candidates
     , carryEntries
+    , declinedKey
     , editlogKey
     , encodeLineage
     , filterFor
@@ -13,7 +15,10 @@ module Studio.Persist exposing
     , lineageDecoder
     , lineageFor
     , lineageKey
+    , migratedKey
     , migrationFor
+    , ownEditWrites
+    , settle
     , tuningKey
     )
 
@@ -98,16 +103,22 @@ filterFor identity stored =
 
 
 
+
 -- MIGRATION ACROSS GRAPH VERSIONS (#34)
 
 
 {-| What the Studio last loaded from a source (`origin:<url>` or
-`file:<name>`): the identity, and whether a successful edit made by the Studio
-itself has moved the graph on since. Stored under `lineageKey source`.
+`file:<name>`): the identity, whether a successful edit made by the Studio
+itself against that identity has moved the graph on since, the identities the
+source had before (most recent first, so they stay claimed), and when it was
+last loaded (milliseconds since the epoch; 0 when unknown). Stored under
+`lineageKey source`.
 -}
 type alias Lineage =
     { hash : String
     , ownEdit : Bool
+    , history : List String
+    , seen : Int
     }
 
 
@@ -116,16 +127,43 @@ lineageKey source =
     key "lineage" source
 
 
+{-| Set once the first migration decision on a server origin is settled: from
+then on, keys no lineage claims (written before lineage existed) are no longer
+offered. The offer of those keys is a one-time upgrade step.
+-}
+migratedKey : String
+migratedKey =
+    key "lineage-migrated" "v1"
+
+
+{-| An identity whose migration offer the user declined: never offered again. -}
+declinedKey : String -> String
+declinedKey identity =
+    key "declined" identity
+
+
+historyCap : Int
+historyCap =
+    50
+
+
 encodeLineage : Lineage -> E.Value
 encodeLineage l =
-    E.object [ ( "hash", E.string l.hash ), ( "own_edit", E.bool l.ownEdit ) ]
+    E.object
+        [ ( "hash", E.string l.hash )
+        , ( "own_edit", E.bool l.ownEdit )
+        , ( "history", E.list E.string l.history )
+        , ( "seen", E.int l.seen )
+        ]
 
 
 lineageDecoder : D.Decoder Lineage
 lineageDecoder =
-    D.map2 Lineage
+    D.map4 Lineage
         (D.field "hash" D.string)
         (D.oneOf [ D.field "own_edit" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "history" (D.list D.string), D.succeed [] ])
+        (D.oneOf [ D.field "seen" D.int, D.succeed 0 ])
 
 
 lineageFor : String -> Dict String D.Value -> Maybe Lineage
@@ -150,16 +188,22 @@ hasCarryable identity stored =
     Dict.member (groupsKey identity) stored || Dict.member (tuningKey identity) stored
 
 
+isServerOrigin : String -> Bool
+isServerOrigin source =
+    String.startsWith "origin:" source
+
+
 {-| What to do with stored state when a graph of `identity` is loaded from
 `source`:
 
-  - `NoMigration` — the identity has its own state, or the source's record
-    already names it (an offer declined earlier), or there is nothing to offer;
+  - `NoMigration` — the identity has its own state, or its offer was declined,
+    or the source's record already names it, or there is nothing to offer;
   - `Carry from` — the source's previous identity was left by the Studio's own
     successful edit: its groups and tuning follow without asking;
   - `Offer candidates` — the user chooses: the source's previous identity, or,
-    for a source with no record (keys written before lineage existed), every
-    identity with groups or tuning that no source claims.
+    once only (`migratedKey`), for a server origin with no record, the
+    identities with groups or tuning that no lineage claims (keys written
+    before lineage existed).
 
 -}
 type Migration
@@ -170,7 +214,7 @@ type Migration
 
 migrationFor : String -> String -> Dict String D.Value -> Migration
 migrationFor source identity stored =
-    if hasState identity stored then
+    if hasState identity stored || Dict.member (declinedKey identity) stored then
         NoMigration
 
     else
@@ -186,32 +230,38 @@ migrationFor source identity stored =
                     Offer [ l.hash ]
 
             Nothing ->
-                -- Only a server origin: its hash is what Graphos#379 moved
-                -- under keys written before lineage existed. A file's
-                -- fingerprint did not change with the upgrade.
-                if String.startsWith "origin:" source then
+                -- Only a server origin, and only until the first decision:
+                -- its hash is what Graphos#379 moved under keys written
+                -- before lineage existed. A file's fingerprint did not change
+                -- with the upgrade.
+                if isServerOrigin source && not (Dict.member migratedKey stored) then
                     case unclaimed identity stored of
                         [] ->
                             NoMigration
 
-                        candidates ->
-                            Offer candidates
+                        found ->
+                            Offer found
 
                 else
                     NoMigration
 
 
-{-| Identities with stored groups or tuning that no lineage record names. -}
+{-| Identities with stored groups or tuning that no lineage record names,
+current or past.
+-}
 unclaimed : String -> Dict String D.Value -> List String
 unclaimed identity stored =
     let
+        lineagePrefix =
+            key "lineage" ""
+
         claimed =
             Dict.foldl
                 (\k v acc ->
-                    if String.startsWith (key "lineage" "") k then
+                    if String.startsWith lineagePrefix k then
                         case D.decodeValue lineageDecoder v of
                             Ok l ->
-                                Set.insert l.hash acc
+                                Set.union acc (Set.fromList (l.hash :: l.history))
 
                             Err _ ->
                                 acc
@@ -245,31 +295,158 @@ unclaimed identity stored =
         |> Set.toList
 
 
-{-| The groups and tuning stored for `from`, re-keyed for `to`. The edit log
-is not carried: its pending edits were made against `from`'s graph.
+{-| The groups and tuning stored for `from`, re-keyed for `to`, leaving out
+any key `to` already has (another tab may have written it). The edit log is
+never carried: its pending edits were made against `from`'s graph.
 -}
 carryEntries : String -> String -> Dict String D.Value -> List ( String, D.Value )
 carryEntries from to stored =
     List.filterMap
-        (\( fromKey, toKey ) -> Dict.get fromKey stored |> Maybe.map (\v -> ( toKey, v )))
+        (\( fromKey, toKey ) ->
+            if Dict.member toKey stored then
+                Nothing
+
+            else
+                Dict.get fromKey stored |> Maybe.map (\v -> ( toKey, v ))
+        )
         [ ( groupsKey from, groupsKey to ), ( tuningKey from, tuningKey to ) ]
+
+
+{-| How a migration decision ended: nothing to carry (`Settled`), state
+carried or adopted from an identity, or the offer declined.
+-}
+type Settlement
+    = Settled
+    | Adopted String
+    | Declined
+
+
+{-| Every write that settles a load of `identity` from `source` at `now`: the
+carried entries (never over state the identity already has), the declined
+mark, the advanced lineage (the previous identity joins its history), and, on
+a server origin, the one-time migration marker. Nothing is written while an
+offer waits for its answer.
+-}
+settle : { source : String, identity : String, now : Int } -> Settlement -> Dict String D.Value -> List ( String, D.Value )
+settle r settlement stored =
+    let
+        carried =
+            case settlement of
+                Adopted from ->
+                    if hasState r.identity stored then
+                        []
+
+                    else
+                        carryEntries from r.identity stored
+
+                _ ->
+                    []
+
+        declined =
+            case settlement of
+                Declined ->
+                    [ ( declinedKey r.identity, E.bool True ) ]
+
+                _ ->
+                    []
+
+        advanced =
+            case lineageFor r.source stored of
+                Just l ->
+                    if l.hash == r.identity then
+                        { l | seen = r.now }
+
+                    else
+                        { hash = r.identity
+                        , ownEdit = False
+                        , history = List.take historyCap (l.hash :: List.filter (\h -> h /= r.identity && h /= l.hash) l.history)
+                        , seen = r.now
+                        }
+
+                Nothing ->
+                    { hash = r.identity, ownEdit = False, history = [], seen = r.now }
+
+        marker =
+            if isServerOrigin r.source then
+                [ ( migratedKey, E.bool True ) ]
+
+            else
+                []
+    in
+    carried ++ declined ++ (( lineageKey r.source, encodeLineage advanced ) :: marker)
+
+
+{-| The write recording that the Studio's own edit, made against `base` on
+`source`, succeeded. A late answer for an identity the source has already
+moved past writes nothing, so it never marks another version as edited.
+-}
+ownEditWrites : { source : String, base : String, now : Int } -> Dict String D.Value -> List ( String, D.Value )
+ownEditWrites r stored =
+    case lineageFor r.source stored of
+        Just l ->
+            if l.hash == r.base && not l.ownEdit then
+                [ ( lineageKey r.source, encodeLineage { l | ownEdit = True } ) ]
+
+            else
+                []
+
+        Nothing ->
+            -- The load's decision is still pending (an offer not answered):
+            -- the edit still names the version it moved on from.
+            [ ( lineageKey r.source, encodeLineage { hash = r.base, ownEdit = True, history = [], seen = r.now } ) ]
 
 
 {-| What the adopt dialog says about a candidate identity. -}
 type alias Candidate =
     { identity : String
-    , groups : Int
+    , groupNames : List String
     , tuning : Bool
+    , seen : Maybe Int
     }
 
 
-candidate : Dict String D.Value -> String -> Candidate
-candidate stored identity =
-    { identity = identity
-    , groups =
-        Dict.get (groupsKey identity) stored
-            |> Maybe.andThen (Groups.decodeSet >> Result.toMaybe)
-            |> Maybe.map List.length
-            |> Maybe.withDefault 0
-    , tuning = Dict.member (tuningKey identity) stored
-    }
+{-| The offered identities, described, most recently seen first (an identity
+a lineage names, current or past, carries that lineage's time; keys from
+before lineage have none and come last).
+-}
+candidates : Dict String D.Value -> List String -> List Candidate
+candidates stored ids =
+    let
+        lineagePrefix =
+            key "lineage" ""
+
+        seenOf identity =
+            Dict.foldl
+                (\k v acc ->
+                    if String.startsWith lineagePrefix k then
+                        case D.decodeValue lineageDecoder v of
+                            Ok l ->
+                                if l.hash == identity || List.member identity l.history then
+                                    Just (max l.seen (Maybe.withDefault 0 acc))
+
+                                else
+                                    acc
+
+                            Err _ ->
+                                acc
+
+                    else
+                        acc
+                )
+                Nothing
+                stored
+
+        describe identity =
+            { identity = identity
+            , groupNames =
+                Dict.get (groupsKey identity) stored
+                    |> Maybe.andThen (Groups.decodeSet >> Result.toMaybe)
+                    |> Maybe.map (List.map .name)
+                    |> Maybe.withDefault []
+            , tuning = Dict.member (tuningKey identity) stored
+            , seen = seenOf identity
+            }
+    in
+    ids
+        |> List.map describe
+        |> List.sortBy (\c -> negate (Maybe.withDefault -1 c.seen))

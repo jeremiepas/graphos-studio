@@ -106,7 +106,7 @@ suite =
                     bag [ editlog "h0", lineage "origin:o" "h0" True ]
                         |> Persist.migrationFor "origin:o" "h1"
                         |> Expect.equal Persist.NoMigration
-            , test "declined earlier: the record already names the identity" <|
+            , test "the record already names the identity" <|
                 \_ ->
                     bag [ group "h0", lineage "origin:o" "h1" False ]
                         |> Persist.migrationFor "origin:o" "h1"
@@ -121,9 +121,14 @@ suite =
                     bag [ group "old-a", tuning "old-b", group "h9", lineage "origin:other" "h9" False ]
                         |> Persist.migrationFor "origin:o" "h1"
                         |> Expect.equal (Persist.Offer [ "old-a", "old-b" ])
-            , test "origin with no record and nothing unclaimed: no offer" <|
+            , test "a superseded hash stays claimed by its lineage's history" <|
                 \_ ->
-                    bag [ group "h9", lineage "origin:other" "h9" False ]
+                    bag [ group "h8", group "h9", ( Persist.lineageKey "origin:other", Persist.encodeLineage { hash = "h9", ownEdit = False, history = [ "h8" ], seen = 5 } ) ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "unclaimed keys are offered once: not after the first decision" <|
+                \_ ->
+                    bag [ group "old-a", ( Persist.migratedKey, E.bool True ) ]
                         |> Persist.migrationFor "origin:o" "h1"
                         |> Expect.equal Persist.NoMigration
             , test "a file with no record is never offered unclaimed keys" <|
@@ -137,6 +142,12 @@ suite =
                         |> Persist.carryEntries "h0" "h1"
                         |> List.map Tuple.first
                         |> Expect.equal [ Persist.groupsKey "h1", Persist.tuningKey "h1" ]
+            , test "carried entries never replace a key the target has" <|
+                \_ ->
+                    bag [ group "h0", tuning "h0", tuning "h1" ]
+                        |> Persist.carryEntries "h0" "h1"
+                        |> List.map Tuple.first
+                        |> Expect.equal [ Persist.groupsKey "h1" ]
             , test "carried values are the stored ones" <|
                 \_ ->
                     bag [ group "h0" ]
@@ -145,16 +156,93 @@ suite =
                         |> Expect.equal [ Ok [ "auth" ] ]
             , test "lineage round-trips" <|
                 \_ ->
-                    Persist.encodeLineage { hash = "h0", ownEdit = True }
+                    Persist.encodeLineage { hash = "h0", ownEdit = True, history = [ "g" ], seen = 7 }
                         |> D.decodeValue Persist.lineageDecoder
-                        |> Expect.equal (Ok { hash = "h0", ownEdit = True })
-            , test "a candidate names its group count and tuning" <|
+                        |> Expect.equal (Ok { hash = "h0", ownEdit = True, history = [ "g" ], seen = 7 })
+            , test "a lineage written before history and time decodes" <|
                 \_ ->
-                    Persist.candidate (bag [ group "h0", tuning "h0" ]) "h0"
-                        |> Expect.equal { identity = "h0", groups = 1, tuning = True }
+                    E.object [ ( "hash", E.string "h0" ), ( "own_edit", E.bool True ) ]
+                        |> D.decodeValue Persist.lineageDecoder
+                        |> Expect.equal (Ok { hash = "h0", ownEdit = True, history = [], seen = 0 })
+            , test "candidates name their groups and tuning, most recently seen first" <|
+                \_ ->
+                    Persist.candidates
+                        (bag
+                            [ group "old"
+                            , group "h0"
+                            , tuning "h0"
+                            , ( Persist.lineageKey "origin:o", Persist.encodeLineage { hash = "h2", ownEdit = False, history = [ "h0" ], seen = 99 } )
+                            ]
+                        )
+                        [ "old", "h0" ]
+                        |> Expect.equal
+                            [ { identity = "h0", groupNames = [ "auth" ], tuning = True, seen = Just 99 }
+                            , { identity = "old", groupNames = [ "auth" ], tuning = False, seen = Nothing }
+                            ]
+            ]
+        , describe "settling a load (#34)"
+            [ test "settled: the lineage advances and the old hash joins its history" <|
+                \_ ->
+                    bag [ lineage "origin:o" "h0" True ]
+                        |> settleAndRead { source = "origin:o", identity = "h1", now = 10 } Persist.Settled
+                        |> Persist.lineageFor "origin:o"
+                        |> Expect.equal (Just { hash = "h1", ownEdit = False, history = [ "h0" ], seen = 10 })
+            , test "settled on a server origin sets the one-time marker; a file does not" <|
+                \_ ->
+                    ( bag [] |> settleAndRead { source = "origin:o", identity = "h1", now = 1 } Persist.Settled |> Dict.member Persist.migratedKey
+                    , bag [] |> settleAndRead { source = "file:g.json", identity = "f1", now = 1 } Persist.Settled |> Dict.member Persist.migratedKey
+                    )
+                        |> Expect.equal ( True, False )
+            , test "adopted: groups and tuning copied, the source keeps its keys" <|
+                \_ ->
+                    bag [ group "h0", tuning "h0", editlog "h0", lineage "origin:o" "h0" False ]
+                        |> settleAndRead { source = "origin:o", identity = "h1", now = 1 } (Persist.Adopted "h0")
+                        |> (\st ->
+                                List.map (\k -> Dict.member k st)
+                                    [ Persist.groupsKey "h1", Persist.tuningKey "h1", Persist.editlogKey "h1", Persist.groupsKey "h0" ]
+                           )
+                        |> Expect.equal [ True, True, False, True ]
+            , test "adopted onto an identity that got state meanwhile copies nothing" <|
+                \_ ->
+                    bag [ group "h0", tuning "h1", lineage "origin:o" "h0" False ]
+                        |> Persist.settle { source = "origin:o", identity = "h1", now = 1 } (Persist.Adopted "h0")
+                        |> List.map Tuple.first
+                        |> List.filter (\k -> k == Persist.groupsKey "h1" || k == Persist.tuningKey "h1")
+                        |> Expect.equal []
+            , test "declined: remembered for the identity, even after the lineage moves on" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h0" False ]
+                        |> settleAndRead { source = "origin:o", identity = "h1", now = 1 } Persist.Declined
+                        |> settleAndRead { source = "origin:o", identity = "h2", now = 2 } Persist.Settled
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "an offer not yet answered writes nothing: it is made again" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h0" False ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Offer [ "h0" ])
+            ]
+        , describe "the Studio's own edits (#34)"
+            [ test "an edit on the current version marks it" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h0" False ]
+                        |> applyWrites (Persist.ownEditWrites { source = "origin:o", base = "h0", now = 3 })
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Carry "h0")
+            , test "a late answer for a version already moved past writes nothing" <|
+                \_ ->
+                    bag [ lineage "origin:o" "h1" False ]
+                        |> Persist.ownEditWrites { source = "origin:o", base = "h0", now = 3 }
+                        |> Expect.equal []
+            , test "an edit while the load's offer is pending still records its version" <|
+                \_ ->
+                    bag [ group "h0" ]
+                        |> applyWrites (Persist.ownEditWrites { source = "origin:o", base = "h1", now = 3 })
+                        |> Persist.lineageFor "origin:o"
+                        |> Maybe.map (\l -> ( l.hash, l.ownEdit ))
+                        |> Expect.equal (Just ( "h1", True ))
             ]
         ]
-
 
 bag : List ( String, D.Value ) -> Dict String D.Value
 bag =
@@ -180,4 +268,14 @@ editlog identity =
 
 lineage : String -> String -> Bool -> ( String, D.Value )
 lineage source hash ownEdit =
-    ( Persist.lineageKey source, Persist.encodeLineage { hash = hash, ownEdit = ownEdit } )
+    ( Persist.lineageKey source, Persist.encodeLineage { hash = hash, ownEdit = ownEdit, history = [], seen = 0 } )
+
+
+applyWrites : (Dict String D.Value -> List ( String, D.Value )) -> Dict String D.Value -> Dict String D.Value
+applyWrites writes stored =
+    List.foldl (\( k, v ) acc -> Dict.insert k v acc) stored (writes stored)
+
+
+settleAndRead : { source : String, identity : String, now : Int } -> Persist.Settlement -> Dict String D.Value -> Dict String D.Value
+settleAndRead r settlement =
+    applyWrites (Persist.settle r settlement)

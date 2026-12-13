@@ -5,9 +5,14 @@ See proposal.md for the problem. Stored state lives in localStorage under
 to Elm as `flags.stored` at start-up, and `persist` writes through a port. The identity is
 `graph_hash` from `/api/slice/overview` (slices mode) or `Graph.fingerprint` of the body
 (legacy connection, file mode). A mid-session replacement (`graphChanged`) already carries the
-panel's groups to the new hash (`carryGroups`) and persists them; the carried tuning stays in
+panel's groups to the new hash (`carryGroups`) and persists them; the carried tuning stayed in
 memory only. `Api.mutate` answers `Ok ()` with no hash, so the new identity of an edited graph
 is only known at the next overview or full fetch.
+
+**Archive order.** The capabilities this change adds to (`studio-query-groups`,
+`studio-live-tuning`) are introduced by the in-flight `progressive-graph-interface` change. This
+change MUST be archived after it. Its groups requirement refines that change's unconditional
+carry-over: unconditional for a mid-session replacement, by the rules below across sessions.
 
 ## Goals / Non-Goals
 
@@ -16,6 +21,7 @@ is only known at the next overview or full fetch.
 - No stored groups or tuning are lost because the hash moved under them, whether the Studio's
   own edit or the Graphos upgrade moved it.
 - Reuse across versions is explicit unless the Studio itself caused the change.
+- A decision is made once, on what storage actually holds, and survives a closed tab.
 
 **Non-Goals:**
 
@@ -27,55 +33,81 @@ is only known at the next overview or full fetch.
 
 ## Decisions
 
-### A lineage record per source
+### A lineage record per source, with history
 
-`graphos-studio:lineage:<source>` holds `{ "hash": <identity>, "own_edit": <bool> }`, where
-`<source>` is `origin:<url>` or `file:<name>`. It is written when a graph is loaded
-(`own_edit: false`) and after every successful mutation in connected mode (`own_edit: true`,
-under the identity the edit was made against). It names what the source looked like last, so
-the next load can tell a version change from a different graph.
+`graphos-studio:lineage:<source>` holds `{ hash, own_edit, history, seen }`, where `<source>` is
+`origin:<url>` or `file:<name>`, `history` lists the identities the source had before (most
+recent first, capped at 50) and `seen` is when it was last loaded (ms, from the flags' start-up
+time, refreshed every minute). A record without `history`/`seen` (written by the first version
+of this branch) decodes with defaults.
+
+`history` keeps superseded hashes claimed, so they are never offered to another source as
+"unclaimed".
 
 Alternative considered: store state by origin and keep the hash as a staleness check. Rejected:
-two graphs served from one origin over time (a different `--graph`) would then share groups
-silently, which the spec forbids; and existing keys would need a rewrite anyway.
+two graphs served from one origin over time would share groups silently, which the spec
+forbids; and existing keys would need a rewrite anyway.
 
-### The decision is a pure function
+### Decisions are pure functions; Main only writes what they return
 
-`Persist.migrationFor : String -> String -> Dict String Value -> Migration` (source, identity,
-stored) returns `NoMigration`, `Carry from` or `Offer [candidates]`:
+In `Studio.Persist`, all unit-tested:
 
-1. state stored for `identity` (any of groups, tuning, edit log) → `NoMigration`;
-2. lineage for `source` names `identity` → `NoMigration` (an offer declined earlier);
-3. lineage names another identity with stored groups or tuning → `Carry` if `own_edit`, else
-   `Offer [that identity]`;
-4. no lineage, and the source is a server origin → `Offer` the identities with stored groups
-   or tuning that no lineage claims (the keys written before this change), or `NoMigration`
-   when there are none. A file source with no lineage gets `NoMigration`: the upgrade did not
-   change a file's fingerprint.
+- `migrationFor source identity stored` → `NoMigration | Carry from | Offer ids`:
+  1. state stored for `identity` (groups, tuning or edit log), or `declined:<identity>` set →
+     `NoMigration`;
+  2. lineage names `identity` → `NoMigration`;
+  3. lineage names another identity with groups or tuning → `Carry` if `own_edit`, else
+     `Offer [it]`;
+  4. no lineage, a server origin, and `lineage-migrated:v1` not set → `Offer` the identities
+     with groups or tuning no lineage claims (current or history); otherwise `NoMigration`.
+- `settle {source, identity, now} (Settled | Adopted from | Declined) stored` → the writes:
+  carried entries (only keys the identity does not have, and none at all if it has state), the
+  declined mark, the advanced lineage, and on a server origin the one-time marker.
+- `ownEditWrites {source, base, now} stored` → the lineage with `own_edit` set, only when the
+  lineage still names `base`; nothing for a version already moved past. With no lineage (an
+  offer still pending) it records `base` as edited.
+- `candidates stored ids` → group names, tuning, last-loaded time; sorted most recent first.
 
-`Persist.carryEntries from to stored` returns the groups and tuning entries re-keyed for `to`;
-never the edit log. Both are unit-tested.
+### Settlement timing
 
-### Adoption reuses the load paths
+`migrateStoredState` settles at once for `NoMigration` and `Carry`. For `Offer` it only opens
+the dialog; the lineage is written by `settle` when the dialog is answered (Adopt, Cancel or
+Escape = decline). If a dialog is already open the offer is skipped and, nothing being written,
+made at the next load. Adopt re-checks `hasState` at confirm time: state that arrived while the
+dialog was open is kept and the offer settles as `Settled`. The OfferReplay path also settles
+(its identity has state, so `NoMigration`).
 
-Carrying or adopting writes the entries, then sets the panel's groups (validated against the
-server's rules in remote mode, as on load) and the live and applied tuning from them, and
-renders. The adopt dialog is a regular `Dialog` with one radio choice per candidate (group
-count, tuning present, identity prefix); confirm adopts the chosen one, cancel closes. The
-lineage was already written at load, so a declined offer is not repeated.
+The one-time marker is set by the first settled decision on any server origin: the upgrade's
+orphaned keys are offered once. A second project whose old keys were not chosen then keeps them
+stored (still exportable by hand), at the cost of no automatic offer; this bounds the offer and
+stops it from growing with every superseded hash.
 
-### The session sees its own writes
+### Edits carry their own base
 
-A helper persists a value and inserts it into `model.stored`. Every per-graph write goes
-through it, so a reconnect in the same session reads what was written, not the start-up
-snapshot. A mid-session replacement now also persists the carried tuning.
+`MutateResult` carries `{ source, base }` captured when the mutation was sent. On `Ok`, the
+Studio writes `ownEditWrites` only if the current source is still that source; `ownEditWrites`
+itself refuses a base the lineage has moved past, so a late answer cannot mark a newer version.
+
+### The session sees storage as it is
+
+Every write goes through `storeValue`, which also updates `model.stored`. `ports.js` reports two
+things on a new `storageChanged` port: `storage` events (another tab wrote or removed a Studio
+key) and failed writes (`failed: true`, with what storage really holds for the key), so
+`model.stored` never claims an unsaved value and a decision sees another tab's writes. A failed
+write also raises an error toast.
+
+### Carried tuning goes through the live pipeline
+
+Carried or adopted tuning is applied with `applyTuning` (effects on the canvas, page size,
+budget, and persistence under the new identity), not just assigned.
 
 ## Risks / Trade-offs
 
 - [An edit by the Studio followed by an unrelated rebuild before the next load] → the state is
   carried automatically to a graph it was not made for. The notice names the carry; group
   queries are re-evaluated against the new graph, and the previous keys are still stored.
-- [Unclaimed keys include file-mode fingerprints from before this change] → they are offered
-  once to a source with no record, never applied without a choice.
-- [Two tabs on the same origin] → last writer wins on the lineage record; at worst an offer
-  is shown instead of a carry.
+- [Two tabs deciding at the same instant] → the `storage` event arrives asynchronously, so a
+  narrow race remains; carried entries never replace keys already seen, and the losing write is
+  at worst a duplicate of the same state.
+- [Unclaimed keys include file-mode fingerprints from before this change] → offered once, with
+  their group names, never applied without a choice.

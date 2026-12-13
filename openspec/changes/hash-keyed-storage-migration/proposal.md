@@ -11,15 +11,22 @@ reconnect, that graph's groups and tuning are no longer found (#34). The Graphos
 ## What Changes
 
 - The Studio remembers, per source (a server origin, or a file name), the last identity it
-  loaded from it and whether the Studio's own successful edit is what moved it on.
+  loaded from it, the identities before it, when it last loaded it, and whether the Studio's
+  own successful edit made against it is what moved it on.
 - When a graph is loaded and nothing is stored for its identity:
   - if the previous identity of the same source was left by the Studio's own successful edit,
     its groups and tuning are carried over to the new identity automatically and the user is
     told;
   - otherwise, if the previous identity of the same source has stored groups or tuning, the
     Studio offers to adopt them (one dialog, adopt or keep empty);
-  - for a server origin the Studio has no record of (the first connection after the upgrade),
-    it offers the stored states no source claims, so the orphaned keys can be adopted once.
+  - for a server origin the Studio has no record of, and only until the first migration
+    decision on any server origin (the first connection after the upgrade), it offers the
+    stored states no source claims, so the orphaned keys can be adopted once.
+- The source's record is written only once the decision is settled (nothing to offer, carried,
+  adopted or declined); an unanswered offer is made again. A decline is remembered per identity.
+- Adopting never replaces state the new identity got meanwhile (another tab, a server set).
+- Storage changes made by other tabs (`storage` event) and failed writes reach the Studio's view
+  of storage, so decisions are made on what storage holds.
 - Adopting copies the groups and tuning under the new key; the previous identity's keys stay
   stored. The edit log is never carried: its pending edits were made against the previous
   version (`studio-data-sources`: no pending edit applies to another hash).
@@ -41,14 +48,20 @@ None.
   log.
 - `studio-live-tuning`: adds that a carried or adopted tuning is stored under the new identity.
 
-Both capabilities are introduced by the in-flight `progressive-graph-interface` change; the
-deltas are written as ADDED so they apply once that change is archived.
+Both capabilities are introduced by the in-flight `progressive-graph-interface` change. The
+deltas are written as ADDED and **this change MUST be archived after
+`progressive-graph-interface`**. The groups requirement refines that change's unconditional
+"SHALL be carried over when the hash changes": the unconditional carry stays for a mid-session
+replacement; across sessions the new requirement's rules apply.
 
 ## Impact
 
 - `src/Studio/Persist.elm`: lineage record per source, migration decision, carry entries.
-- `src/Main.elm`: lineage written at load and after a successful mutation, migration at load,
-  adopt dialog, store writes mirrored into the session's view of storage.
+- `src/Main.elm`: settlement at load and on the dialog's answer, own-edit record carried on the
+  mutation message, adopt dialog, store writes mirrored into the session's view of storage.
+- `public/ports.js`: start-up time in the flags; `storage` events and failed writes reported on
+  a new `storageChanged` port.
 - `tests/PersistTest.elm`: migration decisions and carried entries.
-- localStorage gains `graphos-studio:lineage:<source>` keys; existing keys are read unchanged.
+- localStorage gains `graphos-studio:lineage:<source>`, `graphos-studio:declined:<identity>` and
+  `graphos-studio:lineage-migrated:v1` keys; existing keys are read unchanged.
 - No change to Graphos or to the wire contract.
