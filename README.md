@@ -574,6 +574,23 @@ tuning is stored in localStorage by graph hash and applied from the first
 render; like the group set, it is carried over only when the same server's
 graph is replaced, and another graph starts from its own stored tuning.
 
+Graphos' `graph_hash` covers labels, kinds, communities and edge relations and
+weights (Graphos#379), so an edit made by the Studio, or the Graphos upgrade,
+gives the same graph a new hash. The Studio records, per source
+(`graphos-studio:lineage:origin:<url>` or `…:file:<name>`), the identity it last
+loaded and whether its own successful edit moved it on. When a graph loads with
+nothing stored under its identity:
+
+- after the Studio's own edit, the previous version's groups and tuning are
+  carried over and a notice says so;
+- otherwise a dialog offers to adopt the previous version's groups and tuning
+  (for an origin with no record, such as the first connection after the
+  upgrade, the stored states no source claims); declining is remembered.
+
+Carried or adopted state is copied under the new hash; the previous hash keeps
+its own keys. The edit log is never carried: its pending edits belong to the
+version they were made against.
+
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
 cursor, drops the resident slices, keeps the position, reloads the overview and

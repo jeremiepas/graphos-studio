@@ -96,6 +96,7 @@ type Dialog
     | OfferReplay (List Edit.EditIntent)
     | ExportScopeDialog { title : String, bake : Bool }
     | GalleryDemo { message : String }
+    | AdoptState { identity : String, candidates : List Persist.Candidate, choice : String }
 
 
 {-| Where a slice request was sent and under which graph hash: an answer to a
@@ -373,6 +374,7 @@ type Msg
     | RequestDeleteEdge String
     | ConfirmDialog
     | CancelDialog
+    | AdoptChoice String
     | DialogTab
     | DialogShiftTab
     | MutateResult Edit.EditIntent Edit.UndoStack (Result String ())
@@ -1052,6 +1054,14 @@ update msg model =
         CancelDialog ->
             closeDialog model
 
+        AdoptChoice identity ->
+            case model.dialog of
+                Just (AdoptState d) ->
+                    ( { model | dialog = Just (AdoptState { d | choice = identity }) }, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
         DialogTab ->
             case model.dialog of
                 Just _ ->
@@ -1071,24 +1081,32 @@ update msg model =
         MutateResult intent prevStack result ->
             case result of
                 Ok () ->
+                    -- The server's graph (and so its hash) moved on through
+                    -- the Studio's own edit: the next load of this origin
+                    -- carries the stored groups and tuning over (#34).
+                    let
+                        ( recorded, lineageCmd ) =
+                            recordLineage True model
+                    in
                     -- RestoreNode: node create succeeded; re-create its edges
                     -- now that the endpoint node exists server-side.
-                    case ( intent, model.source ) of
+                    case ( intent, recorded.source ) of
                         ( Edit.RestoreNode _ edges, Connected c ) ->
-                            ( model
+                            ( recorded
                             , Cmd.batch
-                                (List.map
-                                    (\e ->
-                                        Api.mutate c.origin
-                                            (Edit.toCypher (Edit.CreateEdge e))
-                                            (MutateResult (Edit.CreateEdge e) model.stack)
-                                    )
-                                    edges
+                                (lineageCmd
+                                    :: List.map
+                                        (\e ->
+                                            Api.mutate c.origin
+                                                (Edit.toCypher (Edit.CreateEdge e))
+                                                (MutateResult (Edit.CreateEdge e) recorded.stack)
+                                        )
+                                        edges
                                 )
                             )
 
                         _ ->
-                            ( model, Cmd.none )
+                            ( recorded, lineageCmd )
 
                 Err serverErr ->
                     -- Optimistic apply → revert: inverse locally, restore the
@@ -1419,17 +1437,35 @@ overviewLoaded origin ov model =
 
         ( m3, groupCmd ) =
             groupData (droppedNotice dropped m2)
+
+        -- A replacement of the same server's graph carries the panel's groups
+        -- and tuning; both are stored under the new hash so a reload finds
+        -- them. A new connection reads its own stored state, or migrates the
+        -- state of a previous version of this source (#34).
+        ( m4, storeCmd ) =
+            if model.carryGroups then
+                storeValues
+                    [ ( Persist.groupsKey ov.graphHash, Groups.encodeSet groups )
+                    , ( Persist.tuningKey ov.graphHash, Tuning.encode m3.liveTuning )
+                    ]
+                    m3
+                    |> (\( m, c ) ->
+                            let
+                                ( recorded, lineageCmd ) =
+                                    recordLineage False m
+                            in
+                            ( recorded, Cmd.batch [ c, lineageCmd ] )
+                       )
+
+            else
+                migrateStoredState ( m3, Cmd.none )
     in
     withNeededSlices
-        ( m3
+        ( m4
         , Cmd.batch
-            [ Nav.replaceUrl m3.key (Navi.encodeHash navState)
-            , renderCmd m3
-            , if model.carryGroups then
-                persistValue (Persist.groupsKey ov.graphHash) (Groups.encodeSet groups)
-
-              else
-                Cmd.none
+            [ Nav.replaceUrl m4.key (Navi.encodeHash navState)
+            , renderCmd m4
+            , storeCmd
             , groupCmd
             , Api.fetchGroupSet origin GotServerGroups
             ]
@@ -1569,22 +1605,22 @@ applyTuning model =
         redraw =
             fx.redraw || Graph.nodeCount m2.graph /= Graph.nodeCount model.graph
 
-        persistCmd =
+        ( m3, persistCmd ) =
             case model.identity of
                 Just identity ->
-                    persistValue (Persist.tuningKey identity) (Tuning.encode tuning)
+                    storeValue (Persist.tuningKey identity) (Tuning.encode tuning) m2
 
                 Nothing ->
-                    Cmd.none
+                    ( m2, Cmd.none )
     in
-    ( m2
+    ( m3
     , Cmd.batch
         [ persistCmd
         , if redraw then
-            renderCmd m2
+            renderCmd m3
 
           else
-            tuneCmd fx m2
+            tuneCmd fx m3
         ]
     )
 
@@ -1943,7 +1979,7 @@ graphLoaded source identity content model =
                         armDialog (OfferReplay storedLog) m2
 
                     else
-                        ( m2, Cmd.none )
+                        migrateStoredState ( m2, Cmd.none )
             in
             ( armed
             , Cmd.batch
@@ -2044,6 +2080,21 @@ confirmDialog model =
         Just (GalleryDemo _) ->
             closeDialog model
 
+        Just (AdoptState d) ->
+            let
+                ( closed, cmd ) =
+                    closeDialog model
+            in
+            if closed.identity == Just d.identity then
+                let
+                    ( adopted, adoptCmd ) =
+                        carryState d.choice d.identity closed
+                in
+                ( adopted, Cmd.batch [ cmd, adoptCmd ] )
+
+            else
+                ( closed, cmd )
+
         Nothing ->
             ( model, Cmd.none )
 
@@ -2087,8 +2138,11 @@ applyAndSend intent prevStack model =
             let
                 m3 =
                     { m2 | log = intent :: m2.log }
+
+                ( m4, logCmd ) =
+                    persistLog m3
             in
-            ( m3, Cmd.batch [ renderCmd m3, persistLog m3 ] )
+            ( m4, Cmd.batch [ renderCmd m4, logCmd ] )
 
         Disconnected _ ->
             -- Connected mode after a connection loss: apply locally and keep
@@ -2097,8 +2151,11 @@ applyAndSend intent prevStack model =
             let
                 m3 =
                     { m2 | log = intent :: m2.log }
+
+                ( m4, logCmd ) =
+                    persistLog m3
             in
-            ( m3, Cmd.batch [ renderCmd m3, persistLog m3 ] )
+            ( m4, Cmd.batch [ renderCmd m4, logCmd ] )
 
         NoGraph ->
             ( model, Cmd.none )
@@ -2109,30 +2166,194 @@ persistValue key value =
     persist (E.object [ ( "key", E.string key ), ( "value", value ) ])
 
 
-persistLog : Model -> Cmd Msg
+persistLog : Model -> ( Model, Cmd Msg )
 persistLog model =
     case model.identity of
         Just identity ->
-            persistValue (Persist.editlogKey identity)
+            storeValue (Persist.editlogKey identity)
                 (Edit.encodeLog (List.reverse model.log))
+                model
 
         Nothing ->
-            Cmd.none
+            ( model, Cmd.none )
+
+
+{-| Persist a value and keep the session's view of storage (`model.stored`,
+read at start-up) in step, so a later load in the same session reads it.
+-}
+storeValue : String -> E.Value -> Model -> ( Model, Cmd Msg )
+storeValue k value model =
+    ( { model | stored = Dict.insert k value model.stored }, persistValue k value )
+
+
+storeValues : List ( String, E.Value ) -> Model -> ( Model, Cmd Msg )
+storeValues entries model =
+    List.foldl
+        (\( k, v ) ( m, cmds ) ->
+            let
+                ( m2, c ) =
+                    storeValue k v m
+            in
+            ( m2, c :: cmds )
+        )
+        ( model, [] )
+        entries
+        |> Tuple.mapSecond Cmd.batch
+
+
+{-| The lineage source of a loaded graph: its server origin, or the dropped
+file's name (`Persist.Lineage`).
+-}
+lineageSource : Source -> Maybe String
+lineageSource source =
+    case source of
+        Connected c ->
+            Just ("origin:" ++ c.origin)
+
+        Disconnected d ->
+            Just ("origin:" ++ d.origin)
+
+        FileMode name ->
+            Just ("file:" ++ name)
+
+        NoGraph ->
+            Nothing
+
+
+{-| Record what the current source looks like now (`ownEdit`: the Studio's
+own successful edit has just moved it on).
+-}
+recordLineage : Bool -> Model -> ( Model, Cmd Msg )
+recordLineage ownEdit model =
+    case ( lineageSource model.source, model.identity ) of
+        ( Just source, Just identity ) ->
+            storeValue (Persist.lineageKey source)
+                (Persist.encodeLineage { hash = identity, ownEdit = ownEdit })
+                model
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| After a load (`studio-query-groups`, #34): when nothing is stored for the
+loaded identity, carry the state of the source's previous version (left by the
+Studio's own edit) or offer to adopt one; then record the source's identity.
+-}
+migrateStoredState : ( Model, Cmd Msg ) -> ( Model, Cmd Msg )
+migrateStoredState ( model, cmd ) =
+    case ( lineageSource model.source, model.identity ) of
+        ( Just source, Just identity ) ->
+            let
+                ( migrated, migrateCmd ) =
+                    case Persist.migrationFor source identity model.stored of
+                        Persist.NoMigration ->
+                            ( model, Cmd.none )
+
+                        Persist.Carry from ->
+                            let
+                                ( carried, carryCmd ) =
+                                    carryState from identity model
+
+                                ( told, toastCmd ) =
+                                    addToast "info"
+                                        ("Groups and tuning carried over from the previous version of this graph ("
+                                            ++ String.left 12 from
+                                            ++ "), changed by your edit."
+                                        )
+                                        carried
+                            in
+                            ( told, Cmd.batch [ carryCmd, toastCmd ] )
+
+                        Persist.Offer candidates ->
+                            case List.map (Persist.candidate model.stored) candidates of
+                                [] ->
+                                    ( model, Cmd.none )
+
+                                (first :: _) as described ->
+                                    if model.dialog == Nothing then
+                                        armDialog (AdoptState { identity = identity, candidates = described, choice = first.identity }) model
+
+                                    else
+                                        ( model, Cmd.none )
+
+                ( recorded, lineageCmd ) =
+                    recordLineage False migrated
+            in
+            ( recorded, Cmd.batch [ cmd, migrateCmd, lineageCmd ] )
+
+        _ ->
+            ( model, cmd )
+
+
+{-| Copy the groups and tuning stored for `from` under `to` (never the edit
+log), and show them: the groups as a load would (validated in remote mode),
+the tuning from the next render.
+-}
+carryState : String -> String -> Model -> ( Model, Cmd Msg )
+carryState from to model =
+    let
+        ( stored, storeCmd ) =
+            storeValues (Persist.carryEntries from to model.stored) model
+
+        tuning =
+            Dict.get (Persist.tuningKey to) stored.stored
+                |> Maybe.andThen (D.decodeValue Tuning.decoder >> Result.toMaybe)
+                |> Maybe.withDefault stored.liveTuning
+
+        ( groups, dropped ) =
+            Groups.keepValid (storedGroupsFor to stored)
+
+        kept =
+            if Payload.isRemote stored.payload then
+                groups
+
+            else
+                storedGroupsFor to stored
+
+        ( shown, groupCmd ) =
+            groupsChanged kept
+                (droppedNotice
+                    (if Payload.isRemote stored.payload then
+                        dropped
+
+                     else
+                        []
+                    )
+                    { stored | liveTuning = tuning, appliedTuning = tuning }
+                )
+    in
+    ( shown, Cmd.batch [ storeCmd, groupCmd ] )
+
+
+describeCandidate : Persist.Candidate -> String
+describeCandidate c =
+    String.left 12 c.identity
+        ++ " — "
+        ++ String.fromInt c.groups
+        ++ (if c.groups == 1 then
+                " group"
+
+            else
+                " groups"
+           )
+        ++ (if c.tuning then
+                ", tuning"
+
+            else
+                ""
+           )
 
 
 groupsChanged : List Groups.Group -> Model -> ( Model, Cmd Msg )
 groupsChanged groups model =
     let
-        m2 =
-            { model | groups = groups, serverCounts = Dict.empty }
-
-        persistCmd =
+        ( m2, persistCmd ) =
             case model.identity of
                 Just identity ->
-                    persistValue (Persist.groupsKey identity) (Groups.encodeSet groups)
+                    storeValue (Persist.groupsKey identity) (Groups.encodeSet groups) { model | groups = groups, serverCounts = Dict.empty }
 
                 Nothing ->
-                    Cmd.none
+                    ( { model | groups = groups, serverCounts = Dict.empty }, Cmd.none )
 
         ( m3, groupCmd ) =
             groupData m2
@@ -3789,6 +4010,34 @@ viewDialog model =
                         ]
                     ]
                 , confirmLabel = "Download"
+                , onConfirm = ConfirmDialog
+                , onCancel = CancelDialog
+                , onTab = DialogTab
+                , onShiftTab = DialogShiftTab
+                , destructive = False
+                }
+            ]
+
+        Just (AdoptState d) ->
+            [ UI.dialog
+                { title = "Stored state from another version"
+                , body =
+                    text "Nothing is stored for this graph yet. Adopt the groups and tuning stored for another version of it? The edit log is not carried."
+                        :: List.map
+                            (\c ->
+                                Html.label [ A.class "list-item row" ]
+                                    [ input
+                                        [ A.type_ "radio"
+                                        , A.name "adopt-state"
+                                        , A.checked (c.identity == d.choice)
+                                        , Ev.onCheck (\_ -> AdoptChoice c.identity)
+                                        ]
+                                        []
+                                    , text (describeCandidate c)
+                                    ]
+                            )
+                            d.candidates
+                , confirmLabel = "Adopt"
                 , onConfirm = ConfirmDialog
                 , onCancel = CancelDialog
                 , onTab = DialogTab

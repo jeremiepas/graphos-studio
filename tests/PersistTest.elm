@@ -8,6 +8,8 @@ no browser required.
 import Dict exposing (Dict)
 import Expect
 import Json.Decode as D
+import Json.Encode as E
+import Studio.Groups as Groups
 import Studio.Persist as Persist
 import Test exposing (Test, describe, test)
 
@@ -78,4 +80,104 @@ suite =
                     Dict.member "graphos-studio:theme" (Persist.filterFor corpusB both)
                         |> Expect.equal False
             ]
+        , describe "migration across graph versions (#34)"
+            [ test "known identity: nothing to migrate" <|
+                \_ ->
+                    bag [ group "h1", lineage "origin:o" "h0" True ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "previous version left by the Studio's own edit: carried" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h0" True ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Carry "h0")
+            , test "previous version changed elsewhere: offered" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h0" False ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Offer [ "h0" ])
+            , test "only tuning stored for the previous version still counts" <|
+                \_ ->
+                    bag [ tuning "h0", lineage "origin:o" "h0" True ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Carry "h0")
+            , test "a previous version with only an edit log is not carried" <|
+                \_ ->
+                    bag [ editlog "h0", lineage "origin:o" "h0" True ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "declined earlier: the record already names the identity" <|
+                \_ ->
+                    bag [ group "h0", lineage "origin:o" "h1" False ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "an emptied panel is state: no migration" <|
+                \_ ->
+                    bag [ ( Persist.groupsKey "h1", Groups.encodeSet [] ), group "h0", lineage "origin:o" "h0" True ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "origin with no record: unclaimed keys are offered (the upgrade)" <|
+                \_ ->
+                    bag [ group "old-a", tuning "old-b", group "h9", lineage "origin:other" "h9" False ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal (Persist.Offer [ "old-a", "old-b" ])
+            , test "origin with no record and nothing unclaimed: no offer" <|
+                \_ ->
+                    bag [ group "h9", lineage "origin:other" "h9" False ]
+                        |> Persist.migrationFor "origin:o" "h1"
+                        |> Expect.equal Persist.NoMigration
+            , test "a file with no record is never offered unclaimed keys" <|
+                \_ ->
+                    bag [ group "old-a" ]
+                        |> Persist.migrationFor "file:graph.json" "fp1"
+                        |> Expect.equal Persist.NoMigration
+            , test "carried entries: groups and tuning re-keyed, never the edit log" <|
+                \_ ->
+                    bag [ group "h0", tuning "h0", editlog "h0" ]
+                        |> Persist.carryEntries "h0" "h1"
+                        |> List.map Tuple.first
+                        |> Expect.equal [ Persist.groupsKey "h1", Persist.tuningKey "h1" ]
+            , test "carried values are the stored ones" <|
+                \_ ->
+                    bag [ group "h0" ]
+                        |> Persist.carryEntries "h0" "h1"
+                        |> List.map (Tuple.second >> Groups.decodeSet >> Result.map (List.map .name))
+                        |> Expect.equal [ Ok [ "auth" ] ]
+            , test "lineage round-trips" <|
+                \_ ->
+                    Persist.encodeLineage { hash = "h0", ownEdit = True }
+                        |> D.decodeValue Persist.lineageDecoder
+                        |> Expect.equal (Ok { hash = "h0", ownEdit = True })
+            , test "a candidate names its group count and tuning" <|
+                \_ ->
+                    Persist.candidate (bag [ group "h0", tuning "h0" ]) "h0"
+                        |> Expect.equal { identity = "h0", groups = 1, tuning = True }
+            ]
         ]
+
+
+bag : List ( String, D.Value ) -> Dict String D.Value
+bag =
+    Dict.fromList
+
+
+group : String -> ( String, D.Value )
+group identity =
+    ( Persist.groupsKey identity
+    , Groups.encodeSet [ Groups.newGroup "auth" "label:auth" "#3b82f6" ]
+    )
+
+
+tuning : String -> ( String, D.Value )
+tuning identity =
+    ( Persist.tuningKey identity, E.object [ ( "page_size", E.int 800 ) ] )
+
+
+editlog : String -> ( String, D.Value )
+editlog identity =
+    ( Persist.editlogKey identity, E.list E.string [] )
+
+
+lineage : String -> String -> Bool -> ( String, D.Value )
+lineage source hash ownEdit =
+    ( Persist.lineageKey source, Persist.encodeLineage { hash = hash, ownEdit = ownEdit } )
