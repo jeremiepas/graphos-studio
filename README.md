@@ -556,6 +556,24 @@ rest is named in a notice);
 mode a set must pass the server's rules: unique names, `#rgb`/`#rrggbb`
 colours, a query term longer than two characters.
 
+The **Tuning** panel changes the running canvas without a reload or a
+re-mount: live physics, central gravity, link distance and repulsion
+(forceAtlas2Based parameters through `setOptions`; a change while frozen
+re-stabilises, then freezes), node size by degree, a label threshold (minimum
+degree), edge opacity and arrows (nodes restyled in place with
+`DataSet.update`, so the selection stays). In remote mode it also sets the page
+size of the next request (50–2,000, the server's cap; the panel says when the
+server capped a page) and the resident budget (lowering it evicts at once). The
+drill-down render cap keeps the highest-degree members, and always the selected
+and pinned nodes. A slider applies to the canvas, the resident slices and
+storage once it rests (150 ms); a change that moves no physics parameter never
+freezes a layout that is still stabilising. The defaults
+(`Studio.Tuning.defaults`) are the constants the Studio used before, so an
+untouched panel changes nothing; **Reset to defaults** restores them. The
+tuning is stored in localStorage by graph hash and applied from the first
+render; like the group set, it is carried over only when the same server's
+graph is replaced, and another graph starts from its own stored tuning.
+
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
 cursor, drops the resident slices, keeps the position, reloads the overview and

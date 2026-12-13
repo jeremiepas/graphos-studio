@@ -35,11 +35,11 @@ Client half of Graphos `progressive-graph-interface` (its unchecked tasks 2.1–
 
 ## 6. Live tuning [5.1, 5.2]
 
-- [ ] 6.1 One tuning state: physics (gravity, link distance, repulsion, on/off) and visuals (degree scaling, label threshold, edge opacity, arrows) applied through `setOptions` and dataset updates, no re-mount
-- [ ] 6.2 Budgets: page size (≤ server cap, shown when capped), resident budget (lowering evicts), LOD cap; defaults equal today's constants; reset; localStorage by graph hash, loaded before the first render
-- [ ] 6.3 Check: next fetch uses the new page size; lowering the budget evicts; reload keeps tuning; reset restores the defaults
+- [x] 6.1 One tuning state: physics (gravity, link distance, repulsion, on/off) and visuals (degree scaling, label threshold, edge opacity, arrows) applied through `setOptions` and dataset updates, no re-mount — `Studio.Tuning`, the `tune` message of `public/ports.js`
+- [x] 6.2 Budgets: page size (≤ server cap, shown when capped), resident budget (lowering evicts), LOD cap; defaults equal today's constants; reset; localStorage by graph hash, loaded before the first render
+- [x] 6.3 Check: next fetch uses the new page size; lowering the budget evicts; reload keeps tuning; reset restores the defaults — `TuningTest`
 
 ## 7. Client walk [6.1, 6.2]
 
-- [ ] 7.1 Remote boot → drill-down paging → eviction → tuning against a served synthetic corpus, headless, with a network log; record the results in `verification.md` (or why a step could not run)
-- [ ] 7.2 Walk the client scenarios of the three specs and tick them in the last pull request
+- [x] 7.1 Remote boot → drill-down paging → eviction → tuning against a served synthetic corpus, headless, with a network log; record the results in `verification.md` (or why a step could not run) — 33/33 checks against `graphos serve` from Graphos `origin/main`; the latency targets were not measured (see "Not verified")
+- [x] 7.2 Walk the client scenarios of the three specs and tick them in the last pull request — the scenario table of `verification.md`

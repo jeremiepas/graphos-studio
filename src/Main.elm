@@ -38,6 +38,8 @@ import Studio.Groups as Groups
 import Studio.Navigation as Navi exposing (Position(..))
 import Studio.Persist as Persist
 import Studio.Scope as Scope
+import Studio.Tuning as Tuning
+import Process
 import Task
 import Url exposing (Url)
 
@@ -134,6 +136,9 @@ type alias Model =
     , probedOverview : Maybe Api.Overview
     , payload : Payload
     , pinned : Set.Set String
+    , liveTuning : Tuning.Tuning
+    , appliedTuning : Tuning.Tuning
+    , tuningSeq : Int
     , nav : Navi.ViewState
     , pendingHash : Maybe String
     , suppressUrlMsg : Bool
@@ -223,6 +228,9 @@ init flagsValue url key =
       , probedOverview = Nothing
       , payload = Embedded
       , pinned = Set.empty
+      , liveTuning = Tuning.defaults
+      , appliedTuning = Tuning.defaults
+      , tuningSeq = 0
       , nav = Navi.initialState
       , pendingHash = url.fragment
       , suppressUrlMsg = False
@@ -317,6 +325,10 @@ type Msg
     | LoadNextPage Int
     | RetrySlice Payload.Request
     | TogglePin String
+    | SetTuning Tuning.Param Int
+    | ToggleTuning Tuning.Flag
+    | ResetTuning
+    | TuningSettled Int
     | ReloadOverview
     | ConnectionLost
     | Retry
@@ -594,6 +606,26 @@ update msg model =
             else
                 ( model, Cmd.none )
 
+        SetTuning param v ->
+            -- the panel follows the slider at once; the canvas, eviction and
+            -- storage follow once the slider rests (trailing edge, 150 ms)
+            ( { model | liveTuning = Tuning.set param v model.liveTuning, tuningSeq = model.tuningSeq + 1 }
+            , Task.perform (\_ -> TuningSettled (model.tuningSeq + 1)) (Process.sleep 150)
+            )
+
+        TuningSettled seq ->
+            if seq == model.tuningSeq then
+                applyTuning model
+
+            else
+                ( model, Cmd.none )
+
+        ToggleTuning flag ->
+            applyTuning { model | liveTuning = Tuning.toggle flag model.liveTuning, tuningSeq = model.tuningSeq + 1 }
+
+        ResetTuning ->
+            applyTuning { model | liveTuning = Tuning.defaults, tuningSeq = model.tuningSeq + 1 }
+
         TogglePin nid ->
             let
                 pinned =
@@ -667,6 +699,8 @@ update msg model =
                         , overview = Nothing
                         , payload = Embedded
                         , pinned = Set.empty
+                        , liveTuning = Tuning.defaults
+                        , appliedTuning = Tuning.defaults
                         , connecting = False
                         , overviewFetch = Idle
                         , carryGroups = False
@@ -693,6 +727,8 @@ update msg model =
                         , overview = Nothing
                         , payload = Embedded
                         , pinned = Set.empty
+                        , liveTuning = Tuning.defaults
+                        , appliedTuning = Tuning.defaults
                         , connecting = False
                         , overviewFetch = Idle
                         , carryGroups = False
@@ -1249,6 +1285,16 @@ currentCommunity model =
     communityOf model.nav.pos
 
 
+selectedId : Model -> Maybe String
+selectedId model =
+    case model.nav.pos of
+        Node _ nid ->
+            Just nid
+
+        _ ->
+            Nothing
+
+
 selectedNode : Model -> Maybe Graph.Node
 selectedNode model =
     case model.nav.pos of
@@ -1342,6 +1388,8 @@ overviewLoaded origin ov model =
                 , suppressUrlMsg = True
                 , serverCounts = Dict.empty
                 , groups = groups
+                , liveTuning = tuningFor model.carryGroups ov.graphHash model
+                , appliedTuning = tuningFor model.carryGroups ov.graphHash model
                 , groupEval = Dict.empty
                 , groupCounts = Nothing
                 , groupMembers = Dict.empty
@@ -1474,16 +1522,107 @@ issueRequests requests model =
             ( model, Cmd.none )
 
 
-{-| The community page size the next request asks for. -}
+{-| The community page size the next request asks for (the tuning panel's;
+the server clamps it to its cap and says so).
+-}
 pageSize : Model -> Int
-pageSize _ =
-    Payload.defaultPageSize
+pageSize model =
+    model.liveTuning.pageSize
 
 
 {-| The resident-node budget eviction keeps to. -}
 residentBudget : Model -> Int
-residentBudget _ =
-    Payload.defaultResidentBudget
+residentBudget model =
+    model.liveTuning.residentBudget
+
+
+{-| Bring the canvas, the resident slices and storage to the panel's tuning
+(`Tuning.effects` of the last applied one):
+
+  - physics and visual parameters: options and an in-place restyle (`tune`),
+    re-stabilising when a physics parameter moved;
+  - page size: nothing now, the next request uses it;
+  - resident budget: eviction runs at once when it is lowered;
+  - render cap: a render, since it changes which nodes are drawn.
+
+-}
+applyTuning : Model -> ( Model, Cmd Msg )
+applyTuning model =
+    let
+        tuning =
+            model.liveTuning
+
+        fx =
+            Tuning.effects model.appliedTuning tuning
+
+        applied =
+            { model | appliedTuning = tuning }
+
+        m2 =
+            case ( fx.evictTo, applied.payload ) of
+                ( Just _, Remote store ) ->
+                    admit store applied
+
+                _ ->
+                    applied
+
+        redraw =
+            fx.redraw || Graph.nodeCount m2.graph /= Graph.nodeCount model.graph
+
+        persistCmd =
+            case model.identity of
+                Just identity ->
+                    persistValue (Persist.tuningKey identity) (Tuning.encode tuning)
+
+                Nothing ->
+                    Cmd.none
+    in
+    ( m2
+    , Cmd.batch
+        [ persistCmd
+        , if redraw then
+            renderCmd m2
+
+          else
+            tuneCmd fx m2
+        ]
+    )
+
+
+{-| The tuning of a graph, read before its first render (`Tuning.forLoadedGraph`):
+carried over only when the same server's graph was replaced, otherwise the
+one stored for that graph, or the defaults.
+-}
+tuningFor : Bool -> String -> Model -> Tuning.Tuning
+tuningFor carryOver identity model =
+    Tuning.forLoadedGraph
+        { carryOver = carryOver
+        , current = model.liveTuning
+        , stored =
+            Dict.get (Persist.tuningKey identity) model.stored
+                |> Maybe.andThen (D.decodeValue Tuning.decoder >> Result.toMaybe)
+        }
+
+
+{-| The live path: network options plus the current nodes restyled in place
+(same ids, `DataSet.update`), never a clear or a re-mount.
+-}
+tuneCmd : Tuning.Effects -> Model -> Cmd Msg
+tuneCmd fx model =
+    if Dict.isEmpty model.graph.nodes && List.isEmpty model.graph.aggregates then
+        Cmd.none
+
+    else
+        toRenderer
+            (E.object
+                [ ( "tag", E.string "tune" )
+                , ( "options", Tuning.networkOptions model.liveTuning )
+                , ( "livePhysics", E.bool model.liveTuning.livePhysics )
+                , ( "restabilize", E.bool fx.restabilize )
+                , ( "freeze", E.bool fx.freeze )
+                , ( "nodes", E.list identity (renderNodes model) )
+                ]
+            )
 
 
 {-| What eviction must keep: the current community and the selected node's
@@ -1791,6 +1930,8 @@ graphLoaded source identity content model =
                             , scope = Scope.empty
                             , overview = Nothing
                             , payload = Embedded
+                            , liveTuning = tuningFor False identity model
+                            , appliedTuning = tuningFor False identity model
                             , connecting = False
                             , overviewFetch = Idle
                             , carryGroups = False
@@ -2456,6 +2597,8 @@ renderCmd model =
                         ]
                   )
                 , ( "fit", E.bool True )
+                , ( "options", Tuning.networkOptions model.liveTuning )
+                , ( "livePhysics", E.bool model.liveTuning.livePhysics )
                 , ( "selected"
                   , case model.nav.pos of
                         Node _ nid ->
@@ -2642,14 +2785,17 @@ renderMembers model cid =
                     base
     in
     Groups.paint (groupMembership model) model.groups model.nav.tuning.facets members
+        |> Tuning.lodCut model.liveTuning
+            (\( node, _ ) -> Just node.id == selectedId model || Set.member node.id model.pinned)
+            (\( node, _ ) -> Maybe.withDefault 0 node.degree)
         |> List.map
             (\( node, group ) ->
                 E.object
                     [ ( "id", E.string node.id )
-                    , ( "label", E.string node.label )
+                    , ( "label", E.string (Tuning.nodeLabel model.liveTuning node.degree node.label) )
                     , ( "color", E.string (colorOf node group) )
                     , ( "shape", E.string "dot" )
-                    , ( "value", E.int (Maybe.withDefault 1 node.degree) )
+                    , ( "value", E.int (Tuning.nodeValue model.liveTuning node.degree) )
                     ]
             )
 
@@ -2905,6 +3051,7 @@ viewSidebar model =
         (viewSourcePanel model
             :: viewSlicePanel model
             ++ [ viewTuningPanel model
+               , viewLiveTuningPanel model
                , viewGroupsPanel model
                , viewScopePanel model
                ]
@@ -3129,6 +3276,89 @@ viewTuningPanel model =
                 )
             )
         ]
+
+
+{-| The live tuning panel (`live-render-tuning`): physics and visuals apply to
+the running canvas, budgets to the next fetch or eviction; one reset to the
+documented defaults (`Tuning.defaults`).
+-}
+viewLiveTuningPanel : Model -> Html Msg
+viewLiveTuningPanel model =
+    let
+        t =
+            model.liveTuning
+
+        slider param label shown =
+            let
+                b =
+                    Tuning.bounds param
+            in
+            UI.field (label ++ ": " ++ shown)
+                (UI.slider
+                    { min = b.min
+                    , max = b.max
+                    , value = Tuning.sliderValue param t
+                    , onChange = SetTuning param
+                    }
+                )
+
+        check flag label on =
+            Html.label [ A.class "list-item row" ]
+                [ input [ A.type_ "checkbox", A.checked on, Ev.onCheck (\_ -> ToggleTuning flag) ] []
+                , text label
+                ]
+
+        cappedNote =
+            case Maybe.andThen (Payload.communityState model.payload) (currentCommunity model) of
+                Just (Residency.Partial p) ->
+                    serverCap p
+
+                Just (Residency.Complete p) ->
+                    serverCap p
+
+                _ ->
+                    []
+
+        serverCap p =
+            if p.pageSize.capped then
+                [ div [ A.class "muted" ]
+                    [ text ("The server capped the last page to " ++ formatInt p.pageSize.effective ++ " members") ]
+                ]
+
+            else
+                []
+
+        budgets =
+            if Payload.isRemote model.payload then
+                slider Tuning.PageSize "Page size (next fetch)" (formatInt t.pageSize)
+                    :: cappedNote
+                    ++ [ slider Tuning.ResidentBudget "Resident budget (nodes)" (formatInt t.residentBudget) ]
+
+            else
+                []
+    in
+    UI.panel "Tuning"
+        ([ check Tuning.LivePhysics "Live physics (keep simulating)" t.livePhysics
+         , slider Tuning.CentralGravity "Central gravity" (String.fromFloat t.centralGravity)
+         , slider Tuning.LinkDistance "Link distance" (String.fromInt t.springLength)
+         , slider Tuning.Repulsion "Repulsion" (String.fromInt t.repulsion)
+         , check Tuning.DegreeScaling "Node size by degree" t.degreeScaling
+         , slider Tuning.LabelThreshold "Label threshold (min degree)" (String.fromInt t.labelThreshold)
+         , slider Tuning.EdgeOpacity "Edge opacity" (String.fromInt (round (t.edgeOpacity * 100)) ++ "%")
+         , check Tuning.Arrows "Arrows" t.arrows
+         ]
+            ++ budgets
+            ++ [ slider Tuning.LodCap
+                    "Drill-down render cap"
+                    (if t.lodCap == 0 then
+                        "none"
+
+                     else
+                        formatInt t.lodCap ++ " nodes"
+                    )
+               , UI.btn { label = "Reset to defaults", enabled = t /= Tuning.defaults, onPress = ResetTuning }
+               ]
+        )
 
 
 viewGroupsPanel : Model -> Html Msg
