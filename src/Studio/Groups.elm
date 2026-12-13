@@ -3,6 +3,8 @@ module Studio.Groups exposing
     , Evaluation
     , Group
     , Membership
+    , Pending
+    , Plan
     , Resolution
     , ResolvedGroup
     , decodeSet
@@ -10,13 +12,17 @@ module Studio.Groups exposing
     , encodeSet
     , encodeSetFor
     , evaluationDecoder
+    , forLoadedGraph
+    , keepValid
     , localMembership
     , matchLocal
     , memberKey
     , memberships
     , membershipsWith
     , newGroup
+    , noPending
     , paint
+    , plan
     , presence
     , resolutionDecoder
     , serverMembership
@@ -259,6 +265,59 @@ validate groups =
                     Ok groups
 
 
+{-| The valid part of a set read from storage or from the server, and why the
+rest was left out: a group the server would refuse (empty name, no term
+longer than two characters, a colour that is not hex), a repeated name, or
+groups past the 64th. One invalid stored group would otherwise make every
+resolve answer 400.
+-}
+keepValid : List Group -> ( List Group, List String )
+keepValid groups =
+    let
+        step g ( kept, names, dropped ) =
+            let
+                problem =
+                    if List.length kept >= 64 then
+                        Just (g.name ++ ": more than 64 groups")
+
+                    else if Set.member g.name names then
+                        Just (g.name ++ ": repeated name")
+
+                    else
+                        case validate [ g ] of
+                            Err reason ->
+                                Just reason
+
+                            Ok _ ->
+                                Nothing
+            in
+            case problem of
+                Just reason ->
+                    ( kept, names, reason :: dropped )
+
+                Nothing ->
+                    ( g :: kept, Set.insert g.name names, dropped )
+
+        ( keptRev, _, droppedRev ) =
+            List.foldl step ( [], Set.empty, [] ) groups
+    in
+    ( List.reverse keptRev, List.reverse droppedRev )
+
+
+{-| The group set a newly loaded graph starts with. When the same server's
+graph was replaced mid-session, the panel carries over (definitions persist,
+memberships re-evaluate); on a new connection or a new file it is the set
+stored for that graph, never the previous graph's panel.
+-}
+forLoadedGraph : { carryOver : Bool, current : List Group, stored : List Group } -> List Group
+forLoadedGraph r =
+    if r.carryOver then
+        r.current
+
+    else
+        r.stored
+
+
 validColor : String -> Bool
 validColor c =
     case String.uncons c of
@@ -267,6 +326,86 @@ validColor c =
 
         _ ->
             False
+
+
+
+-- WHAT TO ASK THE SERVER
+
+
+{-| Group requests on the wire: evaluations and member resolves by membership
+key (members count their outstanding chunks), and the key order of the counts
+resolve.
+-}
+type alias Pending =
+    { evaluations : Set String
+    , members : Dict String Int
+    , counts : Maybe (List String)
+    }
+
+
+noPending : Pending
+noPending =
+    { evaluations = Set.empty, members = Dict.empty, counts = Nothing }
+
+
+type alias Plan =
+    { evaluate : List Group
+    , members : List Group
+    , counts : Maybe (List Group)
+    }
+
+
+{-| The requests a panel needs that it neither holds nor waits for: an
+evaluation and a resident-member resolve per new membership key, and one
+counts resolve when the first 16 groups' order differs from what was resolved
+or asked. Hiding, isolating or recolouring needs nothing; a reorder needs the
+counts only.
+-}
+plan :
+    { groups : List Group
+    , evaluated : Set String
+    , membersKnown : Set String
+    , countsFor : Maybe (List String)
+    , pending : Pending
+    }
+    -> Plan
+plan r =
+    let
+        distinct =
+            List.foldl
+                (\g ( seen, acc ) ->
+                    if Set.member (memberKey g) seen then
+                        ( seen, acc )
+
+                    else
+                        ( Set.insert (memberKey g) seen, g :: acc )
+                )
+                ( Set.empty, [] )
+                r.groups
+                |> Tuple.second
+                |> List.reverse
+
+        counted =
+            List.take 16 r.groups
+
+        keys =
+            List.map memberKey counted
+    in
+    { evaluate =
+        List.filter
+            (\g -> not (Set.member (memberKey g) r.evaluated) && not (Set.member (memberKey g) r.pending.evaluations))
+            distinct
+    , members =
+        List.filter
+            (\g -> not (Set.member (memberKey g) r.membersKnown) && not (Dict.member (memberKey g) r.pending.members))
+            distinct
+    , counts =
+        if List.isEmpty counted || r.countsFor == Just keys || r.pending.counts == Just keys then
+            Nothing
+
+        else
+            Just counted
+    }
 
 
 

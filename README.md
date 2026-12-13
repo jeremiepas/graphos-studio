@@ -542,9 +542,14 @@ Groups in remote mode are evaluated by the server over the whole graph. Each
 group shows its total matches (`/api/groups/evaluate`), how many it colours
 under first-match-wins (`/api/groups/resolve` of the ordered set) and how many
 are resident. Colours come from one resolve per group over the resident ids, so
-reorder, hide and isolate re-colour at once. Overview dots of communities that
+reorder, hide and isolate re-colour at once; hide, isolate and recolour send no
+request, a reorder only the effective counts, and nothing is sent twice while it
+is in flight. Overview dots of communities that
 hold a group's members, loaded or not, get that group's colour as a ring. The
-set is kept in localStorage by graph hash and carried over a hash change;
+set is kept in localStorage by graph hash. It is carried over only when the same
+server's graph is replaced mid-session; a new connection or a new file reads its
+own stored set. Stored and served sets keep only groups the server accepts (the
+rest is named in a notice);
 **Export**/**Import** use the version-1 document of Graphos `query-groups`;
 **Load**/**Save** read and write the server's `query-groups.json`
 (`GET`/`PUT /api/groups`; saving needs the API token, `X-API-Key`). In remote
@@ -559,11 +564,15 @@ degree), edge opacity and arrows (nodes restyled in place with
 `DataSet.update`, so the selection stays). In remote mode it also sets the page
 size of the next request (50–2,000, the server's cap; the panel says when the
 server capped a page) and the resident budget (lowering it evicts at once). The
-drill-down render cap keeps the highest-degree members. The defaults
+drill-down render cap keeps the highest-degree members, and always the selected
+and pinned nodes. A slider applies to the canvas, the resident slices and
+storage once it rests (150 ms); a change that moves no physics parameter never
+freezes a layout that is still stabilising. The defaults
 (`Studio.Tuning.defaults`) are the constants the Studio used before, so an
 untouched panel changes nothing; **Reset to defaults** restores them. The
 tuning is stored in localStorage by graph hash and applied from the first
-render.
+render; like the group set, it is carried over only when the same server's
+graph is replaced, and another graph starts from its own stored tuning.
 
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a

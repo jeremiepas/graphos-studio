@@ -1,11 +1,14 @@
 module Studio.Tuning exposing
-    ( Flag(..)
+    ( Effects
+    , Flag(..)
     , Param(..)
     , Tuning
     , bounds
     , decoder
     , defaults
+    , effects
     , encode
+    , forLoadedGraph
     , lodCut
     , networkOptions
     , nodeLabel
@@ -258,21 +261,31 @@ nodeValue t degree =
         1
 
 
-{-| A node's label under the threshold: shown when its degree reaches it. -}
+{-| A node's label under the threshold: shown when its degree reaches it. A
+node without a degree (older graph.json files) keeps its label: the threshold
+cannot judge it.
+-}
 nodeLabel : Tuning -> Maybe Int -> String -> String
 nodeLabel t degree label =
-    if Maybe.withDefault 0 degree >= t.labelThreshold then
-        label
+    case degree of
+        Just d ->
+            if d >= t.labelThreshold then
+                label
 
-    else
-        ""
+            else
+                ""
+
+        Nothing ->
+            label
 
 
 {-| The drill-down render cap: keep the `lodCap` highest-degree members
-(all when the cap is 0 or not reached), in their original order.
+(all when the cap is 0 or not reached), in their original order. Members
+`always` names (the selection, pinned nodes) are drawn whatever the cap; they
+take their place in it first.
 -}
-lodCut : Tuning -> (a -> Int) -> List a -> List a
-lodCut t degreeOf members =
+lodCut : Tuning -> (a -> Bool) -> (a -> Int) -> List a -> List a
+lodCut t always degreeOf members =
     if t.lodCap <= 0 || List.length members <= t.lodCap then
         members
 
@@ -281,9 +294,20 @@ lodCut t degreeOf members =
             kept =
                 members
                     |> List.indexedMap Tuple.pair
-                    |> List.sortBy (\( i, m ) -> ( negate (degreeOf m), i ))
-                    |> List.take t.lodCap
-                    |> List.map Tuple.first
+                    |> List.sortBy
+                        (\( i, m ) ->
+                            ( if always m then
+                                0
+
+                              else
+                                1
+                            , negate (degreeOf m)
+                            , i
+                            )
+                        )
+                    |> List.indexedMap (\rank ( i, m ) -> ( rank, i, m ))
+                    |> List.filter (\( rank, _, m ) -> rank < t.lodCap || always m)
+                    |> List.map (\( _, i, _ ) -> i)
                     |> List.sort
         in
         List.indexedMap Tuple.pair members
@@ -303,6 +327,57 @@ keepIndexes wanted items =
 
         _ ->
             []
+
+
+
+-- CHANGES AND GRAPH CHANGES
+
+
+{-| What a tuning change asks of the canvas:
+
+  - `restabilize` — a physics parameter moved (the layout re-settles);
+  - `redraw` — the render cap changed (which nodes are drawn changes);
+  - `evictTo` — the resident budget was lowered (eviction runs now);
+  - `freeze` — live physics was turned off (positions freeze at once, even
+    while a stabilisation runs).
+
+Everything else is an in-place restyle.
+
+-}
+type alias Effects =
+    { restabilize : Bool
+    , redraw : Bool
+    , evictTo : Maybe Int
+    , freeze : Bool
+    }
+
+
+effects : Tuning -> Tuning -> Effects
+effects old new =
+    { restabilize =
+        ( old.centralGravity, old.springLength, old.repulsion ) /= ( new.centralGravity, new.springLength, new.repulsion )
+    , redraw = old.lodCap /= new.lodCap
+    , evictTo =
+        if new.residentBudget < old.residentBudget then
+            Just new.residentBudget
+
+        else
+            Nothing
+    , freeze = old.livePhysics && not new.livePhysics
+    }
+
+
+{-| The tuning a newly loaded graph starts with — the rule of the group set:
+the current tuning when the same server's graph was replaced mid-session,
+otherwise the tuning stored for that graph, or the defaults.
+-}
+forLoadedGraph : { carryOver : Bool, current : Tuning, stored : Maybe Tuning } -> Tuning
+forLoadedGraph r =
+    if r.carryOver then
+        r.current
+
+    else
+        Maybe.withDefault defaults r.stored
 
 
 

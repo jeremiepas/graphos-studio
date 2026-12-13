@@ -55,7 +55,7 @@ suite =
                 \_ ->
                     ( Tuning.defaults.livePhysics
                     , ( Tuning.nodeValue Tuning.defaults (Just 41), Tuning.nodeValue Tuning.defaults Nothing )
-                    , ( Tuning.nodeLabel Tuning.defaults Nothing "leaf", Tuning.lodCut Tuning.defaults identity [ 3, 1, 2 ] )
+                    , ( Tuning.nodeLabel Tuning.defaults Nothing "leaf", Tuning.lodCut Tuning.defaults (\_ -> False) identity [ 3, 1, 2 ] )
                     )
                         |> Expect.equal ( False, ( 41, 1 ), ( "leaf", [ 3, 1, 2 ] ) )
             , test "the server's default page and the default budget" <|
@@ -97,7 +97,7 @@ suite =
                         |> Expect.equal (Just ( 0.4, True ))
             , test "the render cap keeps the highest-degree members in their order" <|
                 \_ ->
-                    Tuning.lodCut (Tuning.set LodCap 2 Tuning.defaults) identity [ 3, 9, 1, 7 ]
+                    Tuning.lodCut (Tuning.set LodCap 2 Tuning.defaults) (\_ -> False) identity [ 3, 9, 1, 7 ]
                         |> Expect.equal [ 9, 7 ]
             ]
         , describe "budget parameters"

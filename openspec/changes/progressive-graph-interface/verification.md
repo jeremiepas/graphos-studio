@@ -121,3 +121,16 @@ answer was a 2,000-member page, 634 KB.
   stale, and cursors stay valid. Observed: `SET n.label` left the hash at `37585f06`; a
   `CREATE` changed it. This is a server-side gap, reported to Graphos; the walk uses a structural
   mutation.
+
+## Re-run after the review fixes
+
+Re-run on 2026-12-13 with the review fixes of #29–#32 merged into this branch (order-safe slice
+answers, eviction and retries; per-graph group sets and tuning; pending group requests; the
+debounced tuning panel; the protected render cap; no freeze of a stabilising layout). Same
+server, corpus and browser, fresh server start: `walk.js` **33/33**, `embedded.js` **passed**.
+Request totals unchanged (`/api/groups/resolve` 15, `/api/slice/community` 11).
+
+The first re-run caught one regression, fixed before this record: with the stabilisation guard,
+turning live physics off did not freeze while the renderer still counted a stabilisation as
+running. Turning live physics off now freezes at once (`Tuning.effects.freeze`), and the
+`stabilized` event also ends the guard.

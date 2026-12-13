@@ -53,8 +53,12 @@
   // Renderer mode from the last tuning: keep simulating instead of freezing
   // after stabilisation (live-render-tuning "physics on").
   var livePhysics = false;
+  // True between the start of a stabilisation and its end: a tweak that moves
+  // no physics parameter must not freeze a layout that is still settling.
+  var stabilizing = false;
 
   function freezeUnlessLive() {
+    stabilizing = false;
     if (!livePhysics && network) {
       network.setOptions({ physics: { enabled: false } });
     }
@@ -102,6 +106,11 @@
       }
     });
     network.once("stabilizationIterationsDone", freezeUnlessLive);
+    // a settled simulation is no longer stabilising (a data swap does not
+    // always end with stabilizationIterationsDone)
+    network.on("stabilized", function () {
+      stabilizing = false;
+    });
     return network;
   }
 
@@ -117,17 +126,26 @@
     if (msg.nodes && msg.nodes.length) {
       nodesDataset.update(msg.nodes);
     }
-    if (livePhysics) {
+    if (msg.freeze) {
+      // live physics turned off: positions freeze now, whatever is running
+      stabilizing = false;
+      network.setOptions({ physics: { enabled: false } });
+    } else if (livePhysics) {
       network.setOptions({ physics: { enabled: true } });
     } else if (msg.restabilize) {
-      // a physics parameter moved while frozen: let the layout adjust, then
-      // freeze again as after any stabilisation
+      // a physics parameter moved: let the layout adjust, then freeze again
+      // as after any stabilisation
       network.setOptions({ physics: { enabled: true } });
-      network.once("stabilizationIterationsDone", freezeUnlessLive);
-      network.stabilize(150);
-    } else {
+      if (!stabilizing) {
+        stabilizing = true;
+        network.once("stabilizationIterationsDone", freezeUnlessLive);
+        network.stabilize(150);
+      }
+    } else if (!stabilizing) {
+      // physics turned off, or a visual change on a settled layout
       network.setOptions({ physics: { enabled: false } });
     }
+    // otherwise the stabilisation under way ends with its own freeze
   }
 
   app.ports.toRenderer.subscribe(function (msg) {
@@ -150,6 +168,7 @@
       if (msg.options) {
         net.setOptions(msg.options);
       }
+      stabilizing = true;
       net.setOptions({
         physics: { enabled: true, stabilization: { iterations: 150 } },
         nodes: { font: { color: msg.canvas.label } },
