@@ -31,6 +31,7 @@
     node: document.getElementById("app"),
     flags: {
       stored: stored,
+      now: Date.now(),
       osDark:
         window.matchMedia &&
         window.matchMedia("(prefers-color-scheme: dark)").matches,
@@ -38,11 +39,39 @@
   });
 
   // ── Persistence port ─────────────────────────────────────────────────────
+  // A failed write (quota, private mode) reports what storage really holds
+  // for the key, so the Elm view of storage never claims an unsaved value.
+  function storedValue(key) {
+    try {
+      var raw = localStorage.getItem(key);
+      return raw === null ? null : JSON.parse(raw);
+    } catch (_e) {
+      return null;
+    }
+  }
+
   app.ports.persist.subscribe(function (msg) {
     try {
       localStorage.setItem(msg.key, JSON.stringify(msg.value));
     } catch (_e) {
-      /* quota/private mode: persistence is best-effort */
+      app.ports.storageChanged.send({
+        key: msg.key,
+        value: storedValue(msg.key),
+        failed: true,
+      });
+    }
+  });
+
+  // Another tab changed a Studio key: keep the Elm view of storage in step.
+  window.addEventListener("storage", function (e) {
+    if (e.key && e.key.indexOf(STORAGE_PREFIX) === 0) {
+      var value = null;
+      try {
+        value = e.newValue === null ? null : JSON.parse(e.newValue);
+      } catch (_e) {
+        return;
+      }
+      app.ports.storageChanged.send({ key: e.key, value: value });
     }
   });
 

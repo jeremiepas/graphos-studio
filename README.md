@@ -579,6 +579,31 @@ tuning is stored in localStorage by graph hash and applied from the first
 render; like the group set, it is carried over only when the same server's
 graph is replaced, and another graph starts from its own stored tuning.
 
+Graphos' `graph_hash` covers labels, kinds, communities and edge relations and
+weights (Graphos#379), so an edit made by the Studio, or the Graphos upgrade,
+gives the same graph a new hash. The Studio records, per source
+(`graphos-studio:lineage:origin:<url>` or `…:file:<name>`), the identity it last
+loaded, the ones before it, when, and whether its own successful edit against
+it moved it on (a late edit answer never marks a newer version; loading that
+version again, after an undo, clears the mark). When a graph
+loads with nothing stored under its identity:
+
+- after the Studio's own edit, the previous version's groups and tuning are
+  carried over (the tuning applied at once) and a notice says so;
+- otherwise a dialog offers to adopt the previous version's groups and tuning,
+  showing group names, tuning and last-loaded time. For an origin with no record
+  it lists the stored states no source claims; a source's superseded and adopted
+  hashes are claimed (`graphos-studio:claimed:<identity>`), so each origin can
+  adopt its own pre-upgrade keys and is asked once.
+
+The record is written once the decision is settled; an offer left unanswered is
+made again at the next load. Cancel or Escape declines, remembered for that
+identity (`graphos-studio:declined:<identity>`). Adopting never replaces state
+the new identity got meanwhile; the previous hash keeps its own keys; the edit
+log is never carried, its pending edits belong to the version they were made
+against. Another tab's writes (the `storage` event) and failed writes reach the
+Studio's view of storage through the `storageChanged` port.
+
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
 cursor, drops the resident slices, keeps the position, reloads the overview and
