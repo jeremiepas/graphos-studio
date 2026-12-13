@@ -29,9 +29,9 @@ Client half of Graphos `progressive-graph-interface` (its unchecked tasks 2.1–
 
 ## 5. Groups [4.2, 4.3]
 
-- [ ] 5.1 Panel CRUD (name, query, color, order, hide, isolate); server membership through `POST /api/groups/resolve` and counts through `GET /api/groups/evaluate` in remote mode; first-match-wins colouring over community colours; presence dots on the overview
-- [ ] 5.2 Persistence in localStorage by graph hash, kept across a hash change; JSON export/import; load and save the server's group set (`GET`/`PUT /api/groups`)
-- [ ] 5.3 Check: precedence reorder; isolate ∧ facet; counts shown for unloaded regions; reload and import round-trip
+- [x] 5.1 Panel CRUD (name, query, color, order, hide, isolate); server membership through `POST /api/groups/resolve` and counts through `GET /api/groups/evaluate` in remote mode; first-match-wins colouring over community colours; presence dots on the overview — one whole-set resolve for effective counts, one evaluate per group for totals and per-community presence, one resolve per group over resident ids (≤ 5,000 per request) for colouring, so reorder, hide and isolate re-colour without a request
+- [x] 5.2 Persistence in localStorage by graph hash, kept across a hash change; JSON export/import; load and save the server's group set (`GET`/`PUT /api/groups`)
+- [x] 5.3 Check: precedence reorder; isolate ∧ facet; counts shown for unloaded regions; reload and import round-trip — `GroupsServerTest`
 
 ## 6. Live tuning [5.1, 5.2]
 

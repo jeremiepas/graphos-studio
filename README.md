@@ -538,6 +538,24 @@ faded dashed dot and fetched again on return; resident communities have a solid
 ring. The top bar counts slices in flight, and a failed slice request shows a
 toast with **Retry**.
 
+Groups in remote mode are evaluated by the server over the whole graph. Each
+group shows its total matches (`/api/groups/evaluate`), how many it colours
+under first-match-wins (`/api/groups/resolve` of the ordered set) and how many
+are resident. Colours come from one resolve per group over the resident ids, so
+reorder, hide and isolate re-colour at once; hide, isolate and recolour send no
+request, a reorder only the effective counts, and nothing is sent twice while it
+is in flight. Overview dots of communities that
+hold a group's members, loaded or not, get that group's colour as a ring. The
+set is kept in localStorage by graph hash. It is carried over only when the same
+server's graph is replaced mid-session; a new connection or a new file reads its
+own stored set. Stored and served sets keep only groups the server accepts (the
+rest is named in a notice);
+**Export**/**Import** use the version-1 document of Graphos `query-groups`;
+**Load**/**Save** read and write the server's `query-groups.json`
+(`GET`/`PUT /api/groups`; saving needs the API token, `X-API-Key`). In remote
+mode a set must pass the server's rules: unique names, `#rgb`/`#rrggbb`
+colours, a query term longer than two characters.
+
 Every request carries the graph hash it was issued under. An answer from an
 older hash is ignored; an answer with a new `graph_hash`, or a `409` on a
 cursor, drops the resident slices, keeps the position, reloads the overview and

@@ -15,6 +15,7 @@ module Studio.DesignSystem.Components exposing
     , selectInput
     , slider
     , textInput
+    , secretInput
     , toast
     )
 
@@ -68,6 +69,20 @@ field labelText control =
         [ label [ A.class "field-label" ] [ text labelText ]
         , control
         ]
+
+
+{-| A text input whose value is not shown (an API token). -}
+secretInput : { value : String, placeholder : String, onInput : String -> msg } -> Html msg
+secretInput cfg =
+    input
+        [ A.class "input"
+        , A.type_ "password"
+        , A.attribute "autocomplete" "off"
+        , A.value cfg.value
+        , A.placeholder cfg.placeholder
+        , Ev.onInput cfg.onInput
+        ]
+        []
 
 
 textInput : { value : String, placeholder : String, onInput : String -> msg } -> Html msg

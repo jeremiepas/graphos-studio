@@ -107,6 +107,15 @@ type alias SliceTicket =
     }
 
 
+{-| A group request: the graph hash it was issued under and the group's
+membership key (`Groups.memberKey`).
+-}
+type alias GroupTicket =
+    { issuedFor : String
+    , key : String
+    }
+
+
 {-| A toast; `retry` re-issues the slice request that failed. -}
 type alias Toast =
     { id : Int, level : String, message : String, retry : Maybe Payload.Request }
@@ -130,6 +139,14 @@ type alias Model =
     , suppressUrlMsg : Bool
     , groups : List Groups.Group
     , serverCounts : Dict Int Int
+    , groupEval : Dict String Groups.Evaluation
+    , groupCounts : Maybe { keys : List String, resolution : Groups.Resolution }
+    , groupMembers : Dict String (Set.Set String)
+    , groupPending : Groups.Pending
+    , carryGroups : Bool
+    , serverGroups : Maybe (List Groups.Group)
+    , apiToken : String
+    , editingGroup : Maybe Int
     , stack : Edit.UndoStack
     , log : List Edit.EditIntent
     , scope : Scope.Scope
@@ -211,6 +228,14 @@ init flagsValue url key =
       , suppressUrlMsg = False
       , groups = []
       , serverCounts = Dict.empty
+      , groupEval = Dict.empty
+      , groupCounts = Nothing
+      , groupMembers = Dict.empty
+      , groupPending = Groups.noPending
+      , carryGroups = False
+      , serverGroups = Nothing
+      , apiToken = ""
+      , editingGroup = Nothing
       , stack = Edit.emptyStack
       , log = []
       , scope = Scope.empty
@@ -307,6 +332,16 @@ type Msg
     | ToggleGroupHidden Int
     | ToggleGroupIsolated Int
     | GotServerCount Int (Result String Int)
+    | GotGroupEval GroupTicket (Result Slice.Error Groups.Evaluation)
+    | GotGroupCounts GroupTicket (List String) (Result Slice.Error Groups.Resolution)
+    | GotGroupMembers GroupTicket (Result Slice.Error Groups.Resolution)
+    | EditGroup Int
+    | CancelEditGroup
+    | ApiTokenInput String
+    | LoadServerGroups
+    | GotServerGroups (Result Slice.Error (List Groups.Group))
+    | SaveServerGroups
+    | GotSaveGroups (Result Slice.Error Int)
     | ExportGroups
     | ImportGroups
     | GotGroupsFile File
@@ -487,6 +522,7 @@ update msg model =
                 , overview = Nothing
                 , probedOverview = Nothing
                 , overviewFetch = Idle
+                , carryGroups = False
                 , connectingOrigin = Just model.originInput
               }
             , Cmd.batch
@@ -594,7 +630,7 @@ update msg model =
             -- loss, so a Retry can resume from here (studio-data-sources 2.2).
             case model.source of
                 Connected k ->
-                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle }
+                    ( { model | source = Disconnected { origin = k.origin }, connecting = False, overviewFetch = Idle, carryGroups = False }
                     , Cmd.none
                     )
 
@@ -604,7 +640,7 @@ update msg model =
         Retry ->
             case model.source of
                 Disconnected k ->
-                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle }
+                    ( { model | connecting = True, probed = 0, connectingOrigin = Just k.origin, overviewFetch = Idle, carryGroups = False }
                     , Cmd.batch
                         [ Api.probeQuery k.origin ProbedQuery
                         , Api.probeSlices k.origin ProbedSlices
@@ -633,6 +669,7 @@ update msg model =
                         , pinned = Set.empty
                         , connecting = False
                         , overviewFetch = Idle
+                        , carryGroups = False
                       }
                     , Nav.replaceUrl model.key (Navi.encodeHash Navi.initialState)
                     )
@@ -658,6 +695,7 @@ update msg model =
                         , pinned = Set.empty
                         , connecting = False
                         , overviewFetch = Idle
+                        , carryGroups = False
                     }
             in
             ( m2, Nav.replaceUrl m2.key (Navi.encodeHash m2.nav) )
@@ -676,20 +714,168 @@ update msg model =
             let
                 f =
                     model.groupForm
+
+                candidate =
+                    case model.editingGroup of
+                        Just i ->
+                            mapAt i (\g -> { g | name = f.name, query = f.query, color = f.color }) model.groups
+
+                        Nothing ->
+                            model.groups ++ [ Groups.newGroup f.name f.query f.color ]
             in
             if String.trim f.name == "" || String.trim f.query == "" then
                 addToast "error" "Group needs a name and a query" model
 
             else
-                groupsChanged
-                    (model.groups ++ [ Groups.newGroup f.name f.query f.color ])
-                    { model | groupForm = { name = "", query = "", color = f.color } }
+                case checkGroups model candidate of
+                    Err reason ->
+                        addToast "error" reason model
+
+                    Ok groups ->
+                        groupsChanged groups
+                            { model
+                                | groupForm = { name = "", query = "", color = f.color }
+                                , editingGroup = Nothing
+                            }
+
+        EditGroup i ->
+            case List.head (List.drop i model.groups) of
+                Just g ->
+                    ( { model
+                        | editingGroup = Just i
+                        , groupForm = { name = g.name, query = g.query, color = g.color }
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        CancelEditGroup ->
+            ( { model | editingGroup = Nothing, groupForm = { name = "", query = "", color = model.groupForm.color } }
+            , Cmd.none
+            )
+
+        ApiTokenInput s ->
+            ( { model | apiToken = s }, Cmd.none )
+
+        GotGroupEval ticket result ->
+            let
+                settled =
+                    settleGroupRequest ticket (\p -> { p | evaluations = Set.remove ticket.key p.evaluations }) model
+            in
+            withGroupAnswer ticket result settled <|
+                \ev -> ( { settled | groupEval = Dict.insert ticket.key ev settled.groupEval }, Cmd.none )
+
+        GotGroupCounts ticket keys result ->
+            let
+                settled =
+                    settleGroupRequest ticket
+                        (\p ->
+                            if p.counts == Just keys then
+                                { p | counts = Nothing }
+
+                            else
+                                p
+                        )
+                        model
+            in
+            withGroupAnswer ticket result settled <|
+                \res -> ( { settled | groupCounts = Just { keys = keys, resolution = res } }, Cmd.none )
+
+        GotGroupMembers ticket result ->
+            let
+                settled =
+                    settleGroupRequest ticket
+                        (\p ->
+                            { p
+                                | members =
+                                    Dict.update ticket.key
+                                        (Maybe.andThen
+                                            (\n ->
+                                                if n <= 1 then
+                                                    Nothing
+
+                                                else
+                                                    Just (n - 1)
+                                            )
+                                        )
+                                        p.members
+                            }
+                        )
+                        model
+            in
+            withGroupAnswer ticket result settled <|
+                \res ->
+                    let
+                        members =
+                            Dict.foldl
+                                (\nid assigned acc ->
+                                    if assigned == Just 0 then
+                                        Set.insert nid acc
+
+                                    else
+                                        acc
+                                )
+                                (Dict.get ticket.key settled.groupMembers |> Maybe.withDefault Set.empty)
+                                res.assignments
+
+                        m2 =
+                            { settled | groupMembers = Dict.insert ticket.key members settled.groupMembers }
+                    in
+                    ( m2, renderCmd m2 )
+
+        LoadServerGroups ->
+            case model.serverGroups of
+                Just groups ->
+                    groupsChanged groups (stopEditing model)
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotServerGroups result ->
+            case result of
+                Ok served ->
+                    let
+                        ( groups, dropped ) =
+                            Groups.keepValid served
+
+                        m2 =
+                            droppedNotice dropped { model | serverGroups = Just groups }
+                    in
+                    if List.isEmpty model.groups && not (List.isEmpty groups) then
+                        groupsChanged groups (stopEditing m2)
+
+                    else
+                        ( m2, Cmd.none )
+
+                Err _ ->
+                    -- a server without a group store (501, or an older server)
+                    ( { model | serverGroups = Nothing }, Cmd.none )
+
+        SaveServerGroups ->
+            case model.source of
+                Connected c ->
+                    ( model, Api.saveGroupSet c.origin model.apiToken model.groups GotSaveGroups )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotSaveGroups result ->
+            case result of
+                Ok n ->
+                    addToast "success"
+                        ("Saved " ++ String.fromInt n ++ " groups to the server")
+                        { model | serverGroups = Just model.groups }
+
+                Err err ->
+                    addToast "error" ("Saving the groups: " ++ Slice.errorMessage err) model
 
         DeleteGroup i ->
-            groupsChanged (removeAt i model.groups) model
+            groupsChanged (removeAt i model.groups) (stopEditing model)
 
         MoveGroupUp i ->
-            groupsChanged (moveUp i model.groups) model
+            groupsChanged (moveUp i model.groups) (stopEditing model)
 
         ToggleGroupHidden i ->
             groupsChanged (mapAt i (\g -> { g | hidden = not g.hidden }) model.groups) model
@@ -707,7 +893,7 @@ update msg model =
 
         ExportGroups ->
             ( model
-            , File.Download.string "groups.json" "application/json" (E.encode 2 (Groups.encodeSet model.groups))
+            , File.Download.string "groups.json" "application/json" (E.encode 2 (Groups.encodeSetFor model.identity model.groups))
             )
 
         ImportGroups ->
@@ -723,7 +909,12 @@ update msg model =
                     |> Result.andThen (Groups.decodeSet >> Result.mapError D.errorToString)
             of
                 Ok groups ->
-                    groupsChanged groups model
+                    case checkGroups model groups of
+                        Ok valid ->
+                            groupsChanged valid (stopEditing model)
+
+                        Err reason ->
+                            addToast "error" ("Group set refused: " ++ reason) model
 
                 Err _ ->
                     addToast "error" "Not a group-set JSON document" model
@@ -1150,16 +1341,70 @@ overviewLoaded origin ov model =
                 , pendingHash = Nothing
                 , suppressUrlMsg = True
                 , serverCounts = Dict.empty
+                , groups = groups
+                , groupEval = Dict.empty
+                , groupCounts = Nothing
+                , groupMembers = Dict.empty
+                , groupPending = Groups.noPending
+                , carryGroups = False
+                , editingGroup =
+                    if model.carryGroups then
+                        model.editingGroup
+
+                    else
+                        Nothing
                 , connecting = False
             }
+
+        -- Group definitions survive a replacement of the same server's graph
+        -- (memberships are re-evaluated); a new connection or a new graph
+        -- reads its own stored set, never the previous graph's panel. Either
+        -- way only groups the server accepts are kept.
+        ( groups, dropped ) =
+            Groups.keepValid
+                (Groups.forLoadedGraph
+                    { carryOver = model.carryGroups
+                    , current = model.groups
+                    , stored = storedGroupsFor ov.graphHash model
+                    }
+                )
+
+        ( m3, groupCmd ) =
+            groupData (droppedNotice dropped m2)
     in
     withNeededSlices
-        ( m2
+        ( m3
         , Cmd.batch
-            [ Nav.replaceUrl m2.key (Navi.encodeHash navState)
-            , renderCmd m2
+            [ Nav.replaceUrl m3.key (Navi.encodeHash navState)
+            , renderCmd m3
+            , if model.carryGroups then
+                persistValue (Persist.groupsKey ov.graphHash) (Groups.encodeSet groups)
+
+              else
+                Cmd.none
+            , groupCmd
+            , Api.fetchGroupSet origin GotServerGroups
             ]
         )
+
+
+{-| Say which stored or served groups were left out because the server would
+refuse them.
+-}
+droppedNotice : List String -> Model -> Model
+droppedNotice dropped model =
+    case dropped of
+        [] ->
+            model
+
+        _ ->
+            pushToast
+                { id = model.toastSeq
+                , level = "error"
+                , message = "Groups left out: " ++ String.join "; " dropped
+                , retry = Nothing
+                }
+                model
 
 
 {-| After any position change: mark the slices of the position as just viewed
@@ -1284,10 +1529,13 @@ gotCommunityPage ticket result model =
                     case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = page.graphHash } of
                         Payload.Merge ->
                             let
-                                m2 =
+                                merged =
                                     admit (Residency.addCommunityPage page store) model
+
+                                ( m2, memberCmd ) =
+                                    groupMemberRequests (List.map .id page.nodes) model.groups merged
                             in
-                            withNeededSlices ( m2, renderCmd m2 )
+                            withNeededSlices ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1308,11 +1556,14 @@ gotNeighborhood ticket result model =
                     case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = slice.graphHash } of
                         Payload.Merge ->
                             let
-                                m2 =
+                                merged =
                                     admit (Residency.addNeighborhood slice store) model
                                         |> syncEditForms
+
+                                ( m2, memberCmd ) =
+                                    groupMemberRequests (List.map .id slice.nodes) model.groups merged
                             in
-                            ( m2, renderCmd m2 )
+                            ( m2, Cmd.batch [ renderCmd m2, memberCmd ] )
 
                         Payload.Replaced ->
                             graphChanged ticket.origin model
@@ -1413,8 +1664,13 @@ graphChanged origin model =
             { model
                 | payload = Remote (Residency.empty "")
                 , graph = { graph | nodes = Dict.empty, edges = Dict.empty }
+                , groupEval = Dict.empty
+                , groupCounts = Nothing
+                , groupMembers = Dict.empty
                 , pendingHash = Just (Navi.encodeHash model.nav)
                 , overviewFetch = Fetching origin
+                , carryGroups = True
+                , groupPending = Groups.noPending
                 , toasts = List.filter (\t -> t.retry == Nothing) model.toasts
             }
     in
@@ -1537,6 +1793,7 @@ graphLoaded source identity content model =
                             , payload = Embedded
                             , connecting = False
                             , overviewFetch = Idle
+                            , carryGroups = False
                             , dialog = Nothing
                         }
 
@@ -1735,18 +1992,252 @@ groupsChanged groups model =
 
                 Nothing ->
                     Cmd.none
+
+        ( m3, groupCmd ) =
+            groupData m2
     in
-    ( m2, Cmd.batch [ persistCmd, renderCmd m2, serverCountCmds m2 ] )
+    ( m3, Cmd.batch [ persistCmd, renderCmd m3, serverCountCmds m3, groupCmd ] )
 
 
-{-| Server-assisted counts via /api/query when connected (until the group
-evaluation endpoint of progressive-graph-interface ships).
+{-| Leave the edit form: the group it edits is addressed by its index, which a
+delete, a move, an import or a load changes.
+-}
+stopEditing : Model -> Model
+stopEditing model =
+    case model.editingGroup of
+        Just _ ->
+            { model | editingGroup = Nothing, groupForm = { name = "", query = "", color = model.groupForm.color } }
+
+        Nothing ->
+            model
+
+
+{-| In remote mode a group set must be one the server accepts (it validates
+resolve and save requests the same way); other modes keep the local rules.
+-}
+checkGroups : Model -> List Groups.Group -> Result String (List Groups.Group)
+checkGroups model groups =
+    if Payload.isRemote model.payload then
+        Groups.validate groups
+
+    else if Set.size (Set.fromList (List.map .name groups)) /= List.length groups then
+        Err "group names must be unique"
+
+    else
+        Ok groups
+
+
+storedGroupsFor : String -> Model -> List Groups.Group
+storedGroupsFor identity model =
+    Dict.get (Persist.groupsKey identity) model.stored
+        |> Maybe.andThen (Groups.decodeSet >> Result.toMaybe)
+        |> Maybe.withDefault []
+
+
+{-| The server-side group data a remote panel needs and neither holds nor
+waits for (`Groups.plan`): each new group's whole-graph total and
+per-community counts (evaluate, cached by membership key), its resident
+members, and the effective counts of the ordered set (resolve, at most 16
+groups). Hiding, isolating or recolouring sends nothing; a reorder sends the
+counts only.
+-}
+groupData : Model -> ( Model, Cmd Msg )
+groupData model =
+    case ( model.source, model.payload ) of
+        ( Connected c, Remote store ) ->
+            if store.hash == "" then
+                ( model, Cmd.none )
+
+            else
+                let
+                    p =
+                        Groups.plan
+                            { groups = model.groups
+                            , evaluated = Set.fromList (Dict.keys model.groupEval)
+                            , membersKnown = Set.fromList (Dict.keys model.groupMembers)
+                            , countsFor = Maybe.map .keys model.groupCounts
+                            , pending = model.groupPending
+                            }
+
+                    ticket g =
+                        { issuedFor = store.hash, key = Groups.memberKey g }
+
+                    evals =
+                        List.map (\g -> Api.evaluateGroup c.origin g (GotGroupEval (ticket g))) p.evaluate
+
+                    pending =
+                        model.groupPending
+
+                    ( counts, countsPending ) =
+                        case p.counts of
+                            Just counted ->
+                                let
+                                    keys =
+                                        List.map Groups.memberKey counted
+                                in
+                                ( Api.resolveGroups c.origin counted [] (GotGroupCounts { issuedFor = store.hash, key = "" } keys)
+                                , Just keys
+                                )
+
+                            Nothing ->
+                                ( Cmd.none, pending.counts )
+
+                    ( m2, memberCmd ) =
+                        groupMemberRequests (Dict.keys (Residency.residentNodes store))
+                            p.members
+                            { model
+                                | groupPending =
+                                    { pending
+                                        | evaluations = List.foldl (Groups.memberKey >> Set.insert) pending.evaluations p.evaluate
+                                        , counts = countsPending
+                                    }
+                            }
+                in
+                ( m2, Cmd.batch (counts :: memberCmd :: evals) )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| Ask the server which of `nodeIds` belong to each of `groups`, one group per
+request (so every group's membership is known, not only its winning share)
+and at most 5,000 ids per request (the server's cap). Each chunk is counted
+as pending until it answers.
+-}
+groupMemberRequests : List String -> List Groups.Group -> Model -> ( Model, Cmd Msg )
+groupMemberRequests nodeIds groups model =
+    case ( model.source, model.payload ) of
+        ( Connected c, Remote store ) ->
+            if List.isEmpty nodeIds || List.isEmpty groups || store.hash == "" then
+                ( model, Cmd.none )
+
+            else
+                let
+                    chunks =
+                        chunksOf 5000 nodeIds
+
+                    distinct =
+                        dedupeBy Groups.memberKey groups
+
+                    pending =
+                        model.groupPending
+
+                    members =
+                        List.foldl
+                            (\g acc ->
+                                Dict.update (Groups.memberKey g)
+                                    (\n -> Just (Maybe.withDefault 0 n + List.length chunks))
+                                    acc
+                            )
+                            pending.members
+                            distinct
+                in
+                ( { model | groupPending = { pending | members = members } }
+                , Cmd.batch
+                    (List.concatMap
+                        (\g ->
+                            List.map
+                                (\chunk ->
+                                    Api.resolveGroups c.origin
+                                        [ g ]
+                                        chunk
+                                        (GotGroupMembers { issuedFor = store.hash, key = Groups.memberKey g })
+                                )
+                                chunks
+                        )
+                        distinct
+                    )
+                )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| An answer to a group request issued under the current hash is no longer
+pending, whatever it says.
+-}
+settleGroupRequest : GroupTicket -> (Groups.Pending -> Groups.Pending) -> Model -> Model
+settleGroupRequest ticket settle model =
+    case model.payload of
+        Remote store ->
+            if ticket.issuedFor == store.hash then
+                { model | groupPending = settle model.groupPending }
+
+            else
+                model
+
+        Embedded ->
+            model
+
+
+{-| Merge a group answer only when it belongs to the current graph; a new hash
+in a group answer is a graph replacement like any slice answer.
+-}
+withGroupAnswer : GroupTicket -> Result Slice.Error { a | graphHash : String } -> Model -> ({ a | graphHash : String } -> ( Model, Cmd Msg )) -> ( Model, Cmd Msg )
+withGroupAnswer ticket result model fn =
+    case ( model.payload, model.source ) of
+        ( Remote store, Connected c ) ->
+            case result of
+                Ok answer ->
+                    case Payload.answerFate store { issuedFor = ticket.issuedFor, answerHash = answer.graphHash } of
+                        Payload.Merge ->
+                            fn answer
+
+                        Payload.Replaced ->
+                            graphChanged c.origin model
+
+                        Payload.Ignore ->
+                            ( model, Cmd.none )
+
+                Err err ->
+                    let
+                        message =
+                            "Groups: " ++ Slice.errorMessage err
+                    in
+                    -- one toast per failure, not one per chunk
+                    if ticket.issuedFor == store.hash && not (List.any (\t -> t.message == message) model.toasts) then
+                        addToast "error" message model
+
+                    else
+                        ( model, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+dedupeBy : (a -> comparable) -> List a -> List a
+dedupeBy key xs =
+    List.foldl
+        (\x ( seen, acc ) ->
+            if Set.member (key x) seen then
+                ( seen, acc )
+
+            else
+                ( Set.insert (key x) seen, x :: acc )
+        )
+        ( Set.empty, [] )
+        xs
+        |> Tuple.second
+        |> List.reverse
+
+
+chunksOf : Int -> List a -> List (List a)
+chunksOf n xs =
+    if List.isEmpty xs then
+        []
+
+    else
+        List.take n xs :: chunksOf n (List.drop n xs)
+
+
+{-| Approximate server counts via /api/query for a connected server without the
+slice and group API (legacy mode); remote mode asks the group endpoints.
 -}
 serverCountCmds : Model -> Cmd Msg
 serverCountCmds model =
     case model.source of
         Connected c ->
-            if c.caps.query then
+            if c.caps.query && not (Payload.isRemote model.payload) then
                 Cmd.batch
                     (List.indexedMap
                         (\i g -> Api.groupCount c.origin g.query (GotServerCount i))
@@ -2028,29 +2519,63 @@ renderAggregateDot model agg =
                         [ ( "label", E.string label ), ( "color", E.string color ) ]
 
                     Just state ->
-                        residencyStyle (Tokens.tokens model.theme) color label state
+                        residencyStyle (Tokens.tokens model.theme)
+                            { color = color
+                            , label = label
+                            , group = Dict.get agg.id (Groups.presence model.groups model.groupEval)
+                            , isolating = List.any .isolated model.groups
+                            }
+                            state
                )
         )
 
 
 {-| Remote overview dots say what is resident: a solid ring for a resident
 community, a faded dashed dot for an aggregate-only one, a label suffix while
-its first page loads.
+its first page loads. A community holding a group's members (counted by the
+server over the whole graph, loaded or not) takes that group's colour as a
+thick ring; while a group is isolated, communities without members fade out.
 -}
-residencyStyle : Tokens.Tokens -> String -> String -> Residency.CommunityState -> List ( String, E.Value )
-residencyStyle t color label state =
+residencyStyle :
+    Tokens.Tokens
+    -> { color : String, label : String, group : Maybe String, isolating : Bool }
+    -> Residency.CommunityState
+    -> List ( String, E.Value )
+residencyStyle t dot state =
     let
+        color =
+            dot.color
+
+        label =
+            dot.label
+
+        ( ring, ringWidth ) =
+            case dot.group of
+                Just groupColor ->
+                    ( Just groupColor, 5 )
+
+                Nothing ->
+                    ( Nothing, 0 )
+
+        faded opacity =
+            if dot.isolating && dot.group == Nothing then
+                0.15
+
+            else
+                opacity
+
         resident =
             [ ( "label", E.string label )
-            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string t.canvasLabel ) ] )
-            , ( "borderWidth", E.int 3 )
+            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string (Maybe.withDefault t.canvasLabel ring) ) ] )
+            , ( "borderWidth", E.int (max 3 ringWidth) )
+            , ( "opacity", E.float (faded 1) )
             ]
 
         aggregateOnly suffix =
             [ ( "label", E.string (label ++ suffix) )
-            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string color ) ] )
-            , ( "borderWidth", E.int 1 )
-            , ( "opacity", E.float 0.55 )
+            , ( "color", E.object [ ( "background", E.string color ), ( "border", E.string (Maybe.withDefault color ring) ) ] )
+            , ( "borderWidth", E.int (max 1 ringWidth) )
+            , ( "opacity", E.float (faded 0.55) )
             , ( "shapeProperties", E.object [ ( "borderDashes", E.list E.int [ 4, 4 ] ) ] )
             ]
     in
@@ -2076,39 +2601,7 @@ renderMembers model cid =
 
         members =
             Graph.communityMembers model.graph cid
-
-        facets =
-            model.nav.tuning.facets
-
-        facetKeep node =
-            List.isEmpty facets
-                || List.member (Graph.fileTypeToString node.fileType) facets
-
-        groupIdx =
-            Groups.memberships model.groups model.graph
-
-        isolationMap =
-            Groups.visibleUnderIsolation model.groups model.graph
-
-        groupOf node =
-            Dict.get node.id groupIdx
-                |> Maybe.andThen (\i -> List.head (List.drop i model.groups))
-
-        visible node =
-            (case isolationMap of
-                Just vis ->
-                    Dict.get node.id vis == Just True
-
-                Nothing ->
-                    True
-            )
-                && (case groupOf node of
-                        Just g ->
-                            not g.hidden
-
-                        Nothing ->
-                            True
-                   )
+                |> List.map (\node -> ( node, Graph.fileTypeToString node.fileType ))
 
         communityColor =
             model.graph.aggregates
@@ -2127,10 +2620,10 @@ renderMembers model cid =
             else
                 Nothing
 
-        colorOf node =
+        colorOf node group =
             let
                 base =
-                    case groupOf node of
+                    case group of
                         Just g ->
                             g.color
 
@@ -2148,19 +2641,29 @@ renderMembers model cid =
                 Nothing ->
                     base
     in
-    members
-        |> List.filter facetKeep
-        |> List.filter visible
+    Groups.paint (groupMembership model) model.groups model.nav.tuning.facets members
         |> List.map
-            (\node ->
+            (\( node, group ) ->
                 E.object
                     [ ( "id", E.string node.id )
                     , ( "label", E.string node.label )
-                    , ( "color", E.string (colorOf node) )
+                    , ( "color", E.string (colorOf node group) )
                     , ( "shape", E.string "dot" )
                     , ( "value", E.int (Maybe.withDefault 1 node.degree) )
                     ]
             )
+
+
+{-| Who belongs to a group: the server's answer for resident nodes in remote
+mode, the local subset otherwise.
+-}
+groupMembership : Model -> Groups.Membership
+groupMembership model =
+    if Payload.isRemote model.payload then
+        Groups.serverMembership model.groupMembers
+
+    else
+        Groups.localMembership
 
 
 renderEdges : Model -> List E.Value
@@ -2631,8 +3134,11 @@ viewTuningPanel model =
 viewGroupsPanel : Model -> Html Msg
 viewGroupsPanel model =
     let
+        remote =
+            Payload.isRemote model.payload
+
         localCounts =
-            Groups.memberships model.groups model.graph
+            Groups.membershipsWith (groupMembership model) model.groups model.graph
                 |> Dict.foldl
                     (\_ i acc -> Dict.update i (\c -> Just (Maybe.withDefault 0 c + 1)) acc)
                     Dict.empty
@@ -2640,7 +3146,10 @@ viewGroupsPanel model =
         evalBadge =
             case model.source of
                 Connected c ->
-                    if c.caps.query then
+                    if remote then
+                        UI.badge "accent" "server eval · whole graph"
+
+                    else if c.caps.query then
                         UI.badge "accent" "local + server counts"
 
                     else
@@ -2649,6 +3158,79 @@ viewGroupsPanel model =
                 _ ->
                     UI.badge "" "local eval"
 
+        -- effective (first-match-wins) counts, when they were resolved for
+        -- the panel's current order
+        effective i =
+            case model.groupCounts of
+                Just gc ->
+                    if gc.keys == List.map Groups.memberKey (List.take 16 model.groups) then
+                        List.head (List.drop i gc.resolution.groups)
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+
+        countText i g =
+            if remote then
+                let
+                    resident =
+                        Maybe.withDefault 0 (Dict.get i localCounts)
+                in
+                case Dict.get (Groups.memberKey g) model.groupEval of
+                    Just ev ->
+                        formatInt ev.total
+                            ++ " matches"
+                            ++ (case effective i of
+                                    Just rg ->
+                                        if rg.evaluated then
+                                            " · " ++ formatInt rg.effective ++ " coloured"
+
+                                        else
+                                            " · not evaluated (match budget)"
+
+                                    Nothing ->
+                                        ""
+                               )
+                            ++ " · "
+                            ++ formatInt resident
+                            ++ " resident"
+
+                    Nothing ->
+                        "counting…"
+
+            else
+                String.fromInt (Maybe.withDefault 0 (Dict.get i localCounts))
+                    ++ (case Dict.get i model.serverCounts of
+                            Just n ->
+                                " · srv " ++ String.fromInt n
+
+                            Nothing ->
+                                ""
+                       )
+
+        serverStore =
+            case ( remote, model.serverGroups ) of
+                ( True, Just stored ) ->
+                    [ div [ A.class "spread", A.style "margin-top" "4px" ]
+                        [ span [ A.class "muted" ] [ text ("Server set: " ++ String.fromInt (List.length stored) ++ " groups") ]
+                        , div [ A.class "row" ]
+                            [ UI.btn
+                                { label = "Load"
+                                , enabled = not (List.isEmpty stored) && stored /= model.groups
+                                , onPress = LoadServerGroups
+                                }
+                            , UI.btn { label = "Save", enabled = True, onPress = SaveServerGroups }
+                            ]
+                        ]
+                    , UI.field "API token (for Save)"
+                        (UI.secretInput { value = model.apiToken, placeholder = "X-API-Key", onInput = ApiTokenInput })
+                    ]
+
+                _ ->
+                    []
+
         viewGroup i g =
             div [ A.class "panel", A.style "margin-bottom" "8px" ]
                 [ div [ A.class "spread" ]
@@ -2656,18 +3238,7 @@ viewGroupsPanel model =
                         [ span [ A.class "group-color-dot", A.style "background" g.color ] []
                         , span [] [ text g.name ]
                         ]
-                    , span [ A.class "muted" ]
-                        [ text
-                            (String.fromInt (Maybe.withDefault 0 (Dict.get i localCounts))
-                                ++ (case Dict.get i model.serverCounts of
-                                        Just n ->
-                                            " · srv " ++ String.fromInt n
-
-                                        Nothing ->
-                                            ""
-                                   )
-                            )
-                        ]
+                    , span [ A.class "muted" ] [ text (countText i g) ]
                     ]
                 , div [ A.class "muted" ] [ text g.query ]
                 , div [ A.class "row", A.style "margin-top" "4px" ]
@@ -2692,6 +3263,7 @@ viewGroupsPanel model =
                         , onPress = ToggleGroupIsolated i
                         }
                     , UI.btn { label = "↑", enabled = i > 0, onPress = MoveGroupUp i }
+                    , UI.btn { label = "Edit", enabled = True, onPress = EditGroup i }
                     , UI.btn { label = "+scope", enabled = True, onPress = ScopeAddGroup i }
                     , UI.btnDanger { label = "✕", enabled = True, onPress = DeleteGroup i }
                     ]
@@ -2705,7 +3277,8 @@ viewGroupsPanel model =
                 , UI.btn { label = "Export", enabled = not (List.isEmpty model.groups), onPress = ExportGroups }
                 ]
             ]
-            :: List.indexedMap viewGroup model.groups
+            :: serverStore
+            ++ List.indexedMap viewGroup model.groups
             ++ [ UI.field "Name" (UI.textInput { value = model.groupForm.name, placeholder = "auth", onInput = GroupFormName })
                , UI.field "Query" (UI.textInput { value = model.groupForm.query, placeholder = "auth token", onInput = GroupFormQuery })
                , UI.field "Color"
@@ -2716,7 +3289,15 @@ viewGroupsPanel model =
                         ]
                         []
                     )
-               , UI.btnPrimary { label = "Add group", enabled = True, onPress = AddGroup }
+               , case model.editingGroup of
+                    Just _ ->
+                        div [ A.class "row" ]
+                            [ UI.btnPrimary { label = "Save group", enabled = True, onPress = AddGroup }
+                            , UI.btn { label = "Cancel", enabled = True, onPress = CancelEditGroup }
+                            ]
+
+                    Nothing ->
+                        UI.btnPrimary { label = "Add group", enabled = True, onPress = AddGroup }
                ]
         )
 
