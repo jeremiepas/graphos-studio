@@ -449,8 +449,10 @@ a gate, resumes a run, or reads the delivery canvas. The pinned console
 (`deliveries.json`, `delivery.json`, `delivery-approve.json`,
 `delivery-approve-given.json`, `delivery-approve-unknown.json` in
 `tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits
-in `poc-graphos` `mnemo/test/fixtures/console-api/`, listed as merged by
-`.scripts/mnemo-fixture-check.sh`. The emitted samples hold no human step and no
+in `poc-graphos` `mnemo/test/fixtures/console-api/`. `deliveries.json`,
+`delivery.json` and `delivery-approve.json` are copied from
+`console-delivery-links-spaces` (poc-graphos #70) and listed as provisional by
+`.scripts/mnemo-fixture-check.sh` until it merges. The emitted samples hold no human step and no
 synced or done delivery, so the tests of the waiting rule, the row order, the
 filter counts and the human-step board also read hand-written scenario data in
 `tests/Mnemo/DeliveryScenarios.elm`, which is not a contract fixture.

@@ -630,6 +630,8 @@ viewDeliveryRow model delivery =
                         ""
                    )
             )
+        , A.attribute "role" "group"
+        , A.attribute "aria-label" ("Delivery " ++ delivery.workflow)
         ]
         [ button
             [ A.class "mnemo-delivery-row-select"

@@ -13,6 +13,7 @@ import Json.Decode as D
 import Mnemo.App as App
 import Mnemo.Decode as Decode exposing (Board, Deliveries, Session)
 import Mnemo.Deliveries as Deliveries
+import Mnemo.DeliveryScenarios as Scenarios
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Spaces as Spaces
 import Mnemo.Summary as Summary
@@ -35,7 +36,7 @@ session =
 
 linkedList : Deliveries
 linkedList =
-    D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesLinksJson
+    D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
         |> Result.withDefault { digest = Nothing, deliveries = [] }
 
 
@@ -145,15 +146,30 @@ suite =
                 \_ ->
                     Expect.all
                         [ \_ ->
-                            D.decodeString Decode.deliveriesDecoder Fixtures.deliveriesJson
-                                |> Result.map (.deliveries >> List.map .pullRequests)
-                                |> Expect.equal (Ok [ [], [] ])
+                            D.decodeString Decode.deliveriesDecoder Scenarios.deliveriesScenarioJson
+                                |> Result.map (.deliveries >> List.all (.pullRequests >> List.isEmpty))
+                                |> Expect.equal (Ok True)
                         , \_ ->
-                            D.decodeString Decode.boardDecoder Fixtures.deliveryJson
+                            D.decodeString Decode.boardDecoder Scenarios.deliveryHumanStepJson
                                 |> Result.map (\b -> ( b.done, b.pullRequests, b.changes ))
                                 |> Expect.equal (Ok ( Nothing, [], [] ))
                         ]
                         ()
+            , test "the row is a labelled group" <|
+                \_ ->
+                    App.view (model listed)
+                        |> Query.fromHtml
+                        |> Query.has
+                            [ Selector.class "mnemo-delivery-row"
+                            , Selector.attribute (A.attribute "role" "group")
+                            , Selector.attribute (A.attribute "aria-label" "Delivery SOL-2")
+                            ]
+            , test "the counts error of the list is said once in the panel" <|
+                \_ ->
+                    App.view (spacesModel (Spaces.receive { spaces = [], error = Just "the instance is down", digest = Nothing } Spaces.initial))
+                        |> Query.fromHtml
+                        |> Query.findAll [ Selector.text "The counts are not available: the instance is down" ]
+                        |> Query.count (Expect.equal 1)
             , test "the row links the pull request in a new tab, outside the select button" <|
                 \_ ->
                     let

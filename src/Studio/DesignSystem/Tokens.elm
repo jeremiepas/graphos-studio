@@ -464,10 +464,9 @@ stylesheet theme =
         , rule ".mnemo-deliveries-not-served" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
         , rule ".mnemo-delivery-row"
             ("display:block;width:100%;text-align:left;background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
-        , rule ".mnemo-delivery-row:hover" ("border-color:" ++ t.accent)
-        , rule ".mnemo-delivery-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-delivery-row-select"
             ("display:block;width:100%;text-align:left;cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit")
+        , rule ".mnemo-delivery-row-select:hover .mnemo-run-title" ("color:" ++ t.accent ++ ";text-decoration:underline")
         , rule ".mnemo-delivery-row-select:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-pr-link" ("color:" ++ t.accent ++ ";text-decoration:underline")
         , rule ".mnemo-pr-link:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")

@@ -664,7 +664,7 @@ suite =
                             case answer.deliveries of
                                 [ first, second ] ->
                                     Expect.all
-                                        [ \_ -> Expect.equal (Just "a7c3486d312d3d5a59e530d8081bec25") answer.digest
+                                        [ \_ -> Expect.equal (Just "0be9a3eb200d8d9fe873e2b46ce237c4") answer.digest
                                         , \_ -> Expect.equal "SOL-1" first.workflow
                                         , \_ -> Expect.equal Nothing first.linear
                                         , \_ -> Expect.equal (Just "lc") first.current
@@ -740,7 +740,7 @@ suite =
                                 [ \_ -> Expect.equal "SOL-1" board.workflow
                                 , \_ -> Expect.equal (Just "lc") board.current
                                 , \_ -> Expect.equal [] board.blockers
-                                , \_ -> Expect.equal (Just "664dbc1a6dd9701acd82d474b8f4a93d") board.digest
+                                , \_ -> Expect.equal (Just "e95e00375f0b8dff1e08b688c79dc080") board.digest
                                 , \_ -> Expect.equal [ "s0", "wt", "lc", "s6", "g_x" ] (List.map .id board.steps)
                                 , \_ -> Expect.equal [ "done", "done", "current", "todo", "confirm" ] (List.map .state board.steps)
                                 , \_ -> Expect.equal (Just "lc") (Maybe.map .id currentStep)
@@ -755,7 +755,7 @@ suite =
                                 , \_ ->
                                     Expect.equal
                                         [ { step = "wt", kind = "record", summary = "recorded wt", by = Just "walker", at = "2026-12-01T10:00:03Z", evidence = [], pr = Nothing }
-                                        , { step = "wt", kind = "approve", summary = "w3", by = Just "ana", at = "2026-12-01T10:00:02Z", evidence = [], pr = Nothing }
+                                        , { step = "wt", kind = "approve", summary = "w3", by = Just "ana", at = "2026-12-01T10:00:02Z", evidence = [ "W.3. Approbation" ], pr = Nothing }
                                         , { step = "s0", kind = "record", summary = "recorded s0", by = Just "walker", at = "2026-12-01T10:00:01Z", evidence = [], pr = Nothing }
                                         ]
                                         board.events
@@ -802,7 +802,7 @@ suite =
                                         (board.approvals |> List.head |> Maybe.andThen .given)
                                 , \_ -> Expect.equal (Just True) (board.approvals |> List.head |> Maybe.map .reached)
                                 , \_ -> Expect.equal [ "approve", "record" ] (List.map .kind board.events)
-                                , \_ -> Expect.equal (Just "46ffe4b8341324a51b6c2c4b763e2caa") board.digest
+                                , \_ -> Expect.equal (Just "ec3b86d263aa17f3619b7af3061dd378") board.digest
                                 ]
                                 ()
             , test "a 409 names who gave it first and when" <|

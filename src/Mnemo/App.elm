@@ -207,6 +207,16 @@ viewSpaces model =
                                             [ text ("The list of every space is not available: " ++ failed.message) ]
                                         ]
 
+                                    Spaces.Loaded list ->
+                                        case list.error of
+                                            Just reason ->
+                                                [ div [ A.class "mnemo-run-meta" ]
+                                                    [ text ("The counts are not available: " ++ reason) ]
+                                                ]
+
+                                            Nothing ->
+                                                []
+
                                     _ ->
                                         []
                                )
@@ -238,7 +248,6 @@ viewOtherSpace : Spaces.Entry -> Html Msg
 viewOtherSpace entry =
     div
         [ A.class "mnemo-space-entry mnemo-space-unserved"
-        , A.attribute "aria-disabled" "true"
         ]
         [ div [ A.class "mnemo-run-head" ]
             [ span [ A.class "mnemo-run-title" ] [ text entry.space ]

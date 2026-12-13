@@ -112,7 +112,6 @@ mnemo = [
     ("delivery-approve-unknown", "deliveryApproveUnknownJson"),
     # `mnemo-delivery-links-spaces`: provisional until poc-graphos
     # `console-delivery-links-spaces` is merged.
-    ("provisional/delivery-links/deliveries", "deliveriesLinksJson"),
     ("provisional/delivery-links/delivery-pending", "deliveryPendingJson"),
     ("provisional/spaces/spaces", "spacesJson"),
 ]

@@ -332,7 +332,12 @@ viewDecisionForm model decision state =
                      else
                         Nothing
                     )
-                    (Proposal.proposal model.runProposal)
+                    (if model.selectedRun == Just decision.run then
+                        Proposal.proposal model.runProposal
+
+                     else
+                        Nothing
+                    )
                 )
             , div [ A.class "mnemo-thread-action" ]
                 [ UI.btnPrimary
