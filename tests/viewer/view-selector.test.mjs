@@ -1,15 +1,19 @@
-// Unit tests of the view selector and of the viewer's flat degradation
-// (json-graph-web-view). Run with: node --test tests/viewer/*.test.js
-'use strict';
+// View selector (json-graph-web-view) and the viewer's payload replacement,
+// on the viewer-navigation harness. Run with .scripts/viewer-check.sh
+// (node --test tests/viewer/*.test.mjs).
 
-const test = require('node:test');
-const assert = require('node:assert/strict');
-const fs = require('node:fs');
-const path = require('node:path');
-const vm = require('node:vm');
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import { loadViewer, plain } from './harness.mjs';
 
+const require = createRequire(import.meta.url);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const sel = require('../../assets/viewer/view-selector.js');
-const VIEWER = path.join(__dirname, '../../assets/viewer/viewer.js');
 
 const view = {
   id: 'auth',
@@ -25,6 +29,18 @@ const view = {
   ]
 };
 
+const pipeline = {
+  strings: ['a', 'b'], files: ['f'], kinds: ['k'], relations: ['calls'],
+  nodes: [
+    { label: 'a', file_idx: 0, line: 1, community_id: 0, degree: 1, is_bridge: false, kind_idx: 0, file_type: 0 },
+    { label: 'b', file_idx: 0, line: 2, community_id: 0, degree: 1, is_bridge: false, kind_idx: 0, file_type: 0 }
+  ],
+  edges: [[0, 1, 0]],
+  aggregates: [{ id: 0, label: 'C0', color: '#ffffff', member_count: 2, cohesion: 1 }]
+};
+
+const ids = (g) => plain(g.allNodes.map((n) => n.id));
+
 test('viewToPayload interns ids, files, kinds and relations', () => {
   const p = sel.viewToPayload(view);
   assert.deepEqual(p.strings, ['Login', 'Session', 'Store']);
@@ -38,13 +54,6 @@ test('viewToPayload interns ids, files, kinds and relations', () => {
   assert.equal(p.kinds[p.nodes[0].kind_idx], 'ui');
   assert.equal(p.kinds[p.nodes[2].kind_idx], 'Module');
   assert.deepEqual(p.nodes.map(n => n.degree), [1, 2, 1]);
-});
-
-test('viewToPayload expands back to the view through the viewer expansion', () => {
-  const ctx = viewerContext(sel.viewToPayload(view));
-  assert.deepEqual(ctx.allNodes.map(n => n.id), ['Login', 'Session', 'Store']);
-  assert.deepEqual(ctx.allEdges.map(e => [e.from, e.to, e.relation]),
-    [['Login', 'Session', 'creates'], ['Session', 'Store', 'related']]);
 });
 
 test('catalog entries: pipeline first, invalid entries disabled, text kept literal', () => {
@@ -67,28 +76,6 @@ test('catalog entries without counts carry no counts', () => {
   assert.equal(entries[1].text, 'Alpha');
 });
 
-test('viewToPayload keeps node titles and edge labels', () => {
-  const p = sel.viewToPayload({ id: 'v', nodes: [{ id: 'a', title: 'tip' }, { id: 'b' }],
-                                edges: [{ from: 'a', to: 'b', relation: 'r', label: 'lbl' }] });
-  assert.equal(p.nodes[0].title, 'tip');
-  assert.deepEqual(p.edge_labels, ['lbl']);
-  const ctx = viewerContext(p);
-  assert.equal(ctx.allEdges[0].label, 'lbl');
-});
-
-test('ids named like Object.prototype members are plain keys', () => {
-  const v = { id: 'p', nodes: [{ id: 'constructor' }, { id: '__proto__' }, { id: 'toString' }],
-              edges: [{ from: 'constructor', to: '__proto__' }, { from: '__proto__', to: 'toString' }] };
-  const p = sel.viewToPayload(v);
-  assert.deepEqual(p.strings, ['constructor', '__proto__', 'toString']);
-  assert.deepEqual(p.edges.map(e => [e[0], e[1]]), [[0, 1], [1, 2]]);
-  assert.deepEqual(p.nodes.map(n => n.degree), [1, 2, 1]);
-  const ctx = viewerContext(p);
-  vm.runInContext('this.adj = adjMap;', ctx);
-  assert.deepEqual(Array.from(ctx.adj['__proto__']), ['constructor', 'toString']);
-  assert.deepEqual(Array.from(ctx.adj['constructor']), ['__proto__']);
-});
-
 test('selector is inert on file:// and on a non-catalog body', () => {
   assert.equal(sel.canQueryCatalog({ protocol: 'file:' }), false);
   assert.equal(sel.canQueryCatalog({ protocol: 'http:' }), true);
@@ -98,88 +85,91 @@ test('selector is inert on file:// and on a non-catalog body', () => {
   assert.equal(sel.isCatalog({ views: [] }), true);
 });
 
-// Load viewer.js in a sandbox with a given embedded payload.
-function viewerContext(payload, saved) {
-  const store = saved ? { graphos_viewer_state: JSON.stringify(saved) } : {};
-  const ctx = {
-    _payloadData: payload,
-    sessionStorage: { getItem: k => store[k] || null, setItem: (k, v) => { store[k] = v; } },
-    document: { addEventListener() {}, getElementById() { return null; }, querySelector() { return null; } },
-    window: {},
-    console
-  };
-  vm.createContext(ctx);
-  vm.runInContext(fs.readFileSync(VIEWER, 'utf8'), ctx, { filename: 'viewer.js' });
-  // const/let/function declarations are script-scoped; expose what we test
-  vm.runInContext('this.allNodes = allNodes; this.allEdges = allEdges; this.state = viewerState;', ctx);
-  return ctx;
-}
-
-const pipeline = {
-  strings: ['a', 'b'], files: ['f'], kinds: ['k'], relations: ['calls'],
-  nodes: [
-    { label: 'a', file_idx: 0, line: 1, community_id: 0, degree: 1, is_bridge: false, kind_idx: 0, file_type: 0 },
-    { label: 'b', file_idx: 0, line: 2, community_id: 0, degree: 1, is_bridge: false, kind_idx: 0, file_type: 0 }
-  ],
-  edges: [[0, 1, 0]],
-  aggregates: [{ id: 0, label: 'C0', color: '#fff', member_count: 2, cohesion: 1 }]
-};
-
-test('a payload without aggregates starts at Full depth', () => {
-  const ctx = viewerContext(sel.viewToPayload(view));
-  assert.equal(ctx.state.depth, 'Full');
-  assert.equal(ctx.window.graphosViewer.hasAggregates(), false);
-  assert.equal(ctx.window.graphosViewer.supportedDepth('Overview'), 'Full');
-  assert.equal(ctx.window.graphosViewer.supportedDepth('Custom'), 'Custom');
+test('viewToPayload expands back to the view through the viewer expansion', () => {
+  const { g } = loadViewer({ payload: sel.viewToPayload(view) });
+  assert.deepEqual(ids(g), ['Login', 'Session', 'Store']);
+  assert.deepEqual(plain(g.allEdges.map((e) => [e.from, e.to, e.relation])),
+    [['Login', 'Session', 'creates'], ['Session', 'Store', 'related']]);
 });
 
-test('a saved Overview state is downgraded when the payload has no aggregates', () => {
-  const ctx = viewerContext(sel.viewToPayload(view), { depth: 'Overview', selection: null, hops: 2, facets: {} });
-  assert.equal(ctx.state.depth, 'Full');
+test('viewToPayload keeps node titles and edge labels', () => {
+  const p = sel.viewToPayload({ id: 'v', nodes: [{ id: 'a', title: 'tip' }, { id: 'b' }],
+                                edges: [{ from: 'a', to: 'b', relation: 'r', label: 'lbl' }] });
+  assert.equal(p.nodes[0].title, 'tip');
+  assert.deepEqual(p.edge_labels, ['lbl']);
+  const { g } = loadViewer({ payload: p });
+  assert.equal(g.allEdges[0].label, 'lbl');
+  assert.equal(g.allNodes[0].view_title, 'tip');
+});
+
+test('ids named like Object.prototype members are plain keys', () => {
+  const v = { id: 'p', nodes: [{ id: 'constructor' }, { id: '__proto__' }, { id: 'toString' }],
+              edges: [{ from: 'constructor', to: '__proto__' }, { from: '__proto__', to: 'toString' }] };
+  const p = sel.viewToPayload(v);
+  assert.deepEqual(p.strings, ['constructor', '__proto__', 'toString']);
+  assert.deepEqual(p.edges.map((e) => [e[0], e[1]]), [[0, 1], [1, 2]]);
+  assert.deepEqual(p.nodes.map((n) => n.degree), [1, 2, 1]);
+  const { g } = loadViewer({ payload: p });
+  assert.deepEqual(plain(g.adjMap['__proto__']), ['constructor', 'toString']);
+  assert.deepEqual(plain(g.adjMap['constructor']), ['__proto__']);
+  assert.ok(g.nodeById['__proto__']);
+});
+
+test('a payload without aggregates starts at Full depth, Overview/Community disabled', () => {
+  const v = loadViewer({ payload: sel.viewToPayload(view) });
+  assert.equal(v.g.viewerState.depth, 'Full');
+  assert.equal(v.g.window.graphosViewer.hasAggregates(), false);
+  assert.equal(v.g.window.graphosViewer.supportedDepth('Overview'), 'Full');
+  assert.equal(v.g.window.graphosViewer.supportedDepth('Custom'), 'Custom');
+});
+
+test('a saved or linked Overview/Community position is downgraded on a flat payload', () => {
+  const saved = loadViewer({ payload: sel.viewToPayload(view),
+                             session: { depth: 'Overview', selection: null, hops: 2, facets: {} } });
+  assert.equal(saved.g.viewerState.depth, 'Full');
+  const linked = loadViewer({ payload: sel.viewToPayload(view), hash: '#d=community&n=Login' });
+  assert.equal(linked.g.viewerState.depth, 'Full');
+  assert.equal(linked.g.viewerState.selection, null);
 });
 
 test('the pipeline payload keeps the Overview default', () => {
-  const ctx = viewerContext(pipeline);
-  assert.equal(ctx.state.depth, 'Overview');
-  assert.equal(ctx.window.graphosViewer.hasAggregates(), true);
-  assert.equal(ctx.window.graphosViewer.embeddedPayload(), pipeline);
+  const { g } = loadViewer({ payload: pipeline });
+  assert.equal(g.viewerState.depth, 'Overview');
+  assert.equal(g.window.graphosViewer.hasAggregates(), true);
+  assert.equal(g.window.graphosViewer.embeddedPayload(), pipeline);
 });
 
-// loadPayload with rendering stubbed out: state and indexes only.
-function viewerWithStubRender(payload, store) {
-  const ctx = viewerContext(payload);
-  if (store) ctx.sessionStorage = store;
-  vm.runInContext('var __renders = 0; render = function () { __renders++; };', ctx);
-  vm.runInContext('this.peek = function () { return { depth: viewerState.depth, nodes: allNodes.map(function (n) { return n.id; }), agg: hasAggregates(), ext: externalPayloadActive, renders: __renders }; };', ctx);
-  return ctx;
-}
+test('pipeline -> view -> pipeline switching: graph, depth, session state and history', () => {
+  const v = loadViewer({ payload: pipeline });
+  const api = v.g.window.graphosViewer;
+  v.g.dispatch('SET_DEPTH', 'Full');
+  const savedPipeline = v.store.get('graphos_viewer_state');
+  assert.ok(v.g.navIndex > 0, 'a navigation step exists before the switch');
 
-test('pipeline -> view -> pipeline switching restores the pipeline graph', () => {
-  const ctx = viewerWithStubRender(pipeline);
-  vm.runInContext('sessionStorage = { getItem: function () { return null; }, setItem: function (k, v) { this.w.push(v); }, w: [] };', ctx);
-  const api = ctx.window.graphosViewer;
   api.loadPayload(sel.viewToPayload(view), { external: true, title: 'Auth' });
-  let st = ctx.peek();
-  assert.deepEqual(st.nodes, ['Login', 'Session', 'Store']);
-  assert.equal(st.depth, 'Full');
-  assert.equal(st.ext, true);
-  assert.equal(vm.runInContext('sessionStorage.w.length', ctx), 0, 'view state is not saved');
+  assert.deepEqual(ids(v.g), ['Login', 'Session', 'Store']);
+  assert.equal(v.g.viewerState.depth, 'Full');
+  assert.equal(v.g.externalPayloadActive, true);
+  assert.equal(v.g.navIndex, 0, 'a new payload starts a new timeline');
+  assert.equal(v.window.history.state.gvNav, 0);
+  assert.equal(v.window.location.hash, '#' + v.g.encodeHash(v.g.viewerState));
+  assert.equal(v.el('headerTitle').textContent, 'Auth');
+  v.g.dispatch('SET_HOPS', 4);
+  assert.equal(v.store.get('graphos_viewer_state'), savedPipeline, 'a view never overwrites the pipeline session state');
+
   api.loadPayload(api.embeddedPayload(), { external: false });
-  st = ctx.peek();
-  assert.deepEqual(st.nodes, ['a', 'b']);
-  assert.equal(st.depth, 'Overview');
-  assert.equal(st.agg, true);
-  assert.equal(st.ext, false);
-  assert.equal(st.renders, 2);
+  assert.deepEqual(ids(v.g), ['a', 'b']);
+  assert.equal(v.g.viewerState.depth, 'Overview');
+  assert.equal(v.g.externalPayloadActive, false);
+  assert.equal(api.hasAggregates(), true);
 });
 
 test('a payload that fails to expand keeps the previous graph', () => {
-  const ctx = viewerWithStubRender(pipeline);
-  assert.throws(() => ctx.window.graphosViewer.loadPayload({ strings: [], nodes: 'not an array' }, { external: true }));
-  const st = ctx.peek();
-  assert.deepEqual(st.nodes, ['a', 'b']);
-  assert.equal(st.agg, true);
-  assert.equal(st.ext, false);
+  const v = loadViewer({ payload: pipeline });
+  assert.throws(() => v.g.window.graphosViewer.loadPayload({ strings: [], nodes: 'not an array' }, { external: true }));
+  assert.deepEqual(ids(v.g), ['a', 'b']);
+  assert.equal(v.g.window.graphosViewer.hasAggregates(), true);
+  assert.equal(v.g.externalPayloadActive, false);
 });
 
 // Minimal DOM for the selector's browser wiring.

@@ -88,15 +88,6 @@ jobs:
       - name: Lint (elm-review)
         run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-review -c elm-review
 
-      # HTML viewer (assets/viewer): view selector and the viewer's payload
-      # replacement / flat rendering (json-graph-web-view). Node is on the
-      # runner image; to fold into .scripts/viewer-check.sh once #41 lands.
-      - name: Viewer unit tests (node --test)
-        run: |
-          node --check assets/viewer/viewer.js
-          node --check assets/viewer/view-selector.js
-          node --test tests/viewer/*.test.js
-
       - name: Fixture drift check (graph.json vs Fixtures.fixtureJson)
         run: .scripts/fixture-drift-check.sh
 
@@ -104,6 +95,12 @@ jobs:
       # and its agent wrapper, in a scratch repository, without GitHub or Elm.
       - name: Tweak lane checks
         run: .scripts/studio-tweak-check.sh
+
+      # The static HTML viewer (assets/viewer/viewer.js): syntax check and the
+      # node test suite (viewer-navigation: hash codec, history, breadcrumb,
+      # keyboard map, shortest path, CSS class coverage).
+      - name: Viewer checks (node --test)
+        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#nodejs -c .scripts/viewer-check.sh
 
       - name: Token lint (no literal colors outside Tokens.elm)
         run: |
