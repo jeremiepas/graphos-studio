@@ -1,19 +1,30 @@
 # Cross-repository graph-json-contract check (Graphos AVI-1071, openspec
-# change `split-graphos-studio` decision D4).
+# change `split-graphos-studio`, decision D4 and task 5.2/5.3).
 #
-# The Haskell Graphos repository runs its binary over its test corpus in the
-# `fixture` job of `.github/workflows/haskell.yml` and dispatches the real
-# `graph.json` files here as a `graph-json-contract` repository event. This
-# workflow embeds those files through `tests/generate-contract-fixtures.sh`
-# (elm-test cannot read files at runtime) and decodes them with
-# `tests/ContractTest.elm` — the same decoders `src/` uses — so a backend
-# output change that breaks the studio fails this repository's CI.
+# The Haskell Graphos repository (public: jeremiepas/Graphos) runs its binary
+# over its test corpus in the `fixture` job of `.github/workflows/haskell.yml`
+# and uploads the real `graph.json` files as the `graphos-fixture` artifact.
+# This workflow embeds those files through `tests/generate-contract-fixtures.sh`
+# (elm-test cannot read files) and decodes them with `tests/ContractTest.elm`
+# — the same decoders `src/` uses — so a backend output change that breaks the
+# studio fails this repository's CI.
 #
-# Non-dispatch runs (push, pull request, weekly schedule) pull the latest
-# `graphos-fixture` artifact from jeremiepas/Graphos when the optional
-# `GRAPHOS_CONTRACT_TOKEN` secret is configured. Without the secret they run
-# the checked-in placeholder, which keeps the workflow green on forks and in
-# fresh clones while still exercising the Elm suite.
+# Fixture source, in order:
+#   1. a `graph-json-contract` repository_dispatch carries the files in its
+#      payload (needs a sender holding a token for this repository; optional,
+#      nothing in Graphos sends it today);
+#   2. otherwise the newest unexpired `graphos-fixture` artifact built on
+#      Graphos `main`. Graphos is public, so the run's own GITHUB_TOKEN reads
+#      it; the optional `GRAPHOS_CONTRACT_TOKEN` secret takes precedence when
+#      it is configured.
+# There is no placeholder fallback: a run that cannot obtain a real fixture
+# fails, so the contract is never reported green without having been checked.
+#
+# The other direction lives in Graphos: its `fixture` job checks out this
+# repository and runs `tests/ContractTest.elm` over the fixtures it has just
+# produced, so a Graphos change that breaks these decoders fails Graphos CI.
+# The daily schedule below catches a Graphos change that merged while this
+# repository was quiet.
 
 name: Graphos contract
 
@@ -24,20 +35,21 @@ on:
   push:
     branches: ["main"]
     paths:
-      - "src/Studio/Data/Graph.elm"
+      - "src/Studio/Data/**"
       - "tests/**"
       - "elm.json"
       - ".github/workflows/contract.yml"
   pull_request:
     branches: ["main"]
     paths:
-      - "src/Studio/Data/Graph.elm"
+      - "src/Studio/Data/**"
       - "tests/**"
       - "elm.json"
       - ".github/workflows/contract.yml"
   schedule:
-    # Weekly drift check even when neither repository changed.
-    - cron: "23 5 * * 1"
+    # Daily drift check against the newest Graphos `main` fixture, even
+    # when this repository did not change.
+    - cron: "23 5 * * *"
 
 concurrency:
   group: graphos-contract-${{ github.ref }}
@@ -66,35 +78,33 @@ jobs:
           jq -r '.client_payload | "source: \(.source_repo)@\(.sha) (\(.run_url))"' "$GITHUB_EVENT_PATH"
           echo "HAVE_FIXTURES=1" >> "$GITHUB_ENV"
 
-      - name: Download the latest graphos-fixture artifact
+      - name: Download the newest graphos-fixture artifact from Graphos main
         if: github.event_name != 'repository_dispatch'
         env:
-          GH_TOKEN: ${{ secrets.GRAPHOS_CONTRACT_TOKEN }}
+          GH_TOKEN: ${{ secrets.GRAPHOS_CONTRACT_TOKEN || github.token }}
+          GRAPHOS_REPO: jeremiepas/Graphos
         run: |
           set -euo pipefail
-          if [ -z "${GH_TOKEN:-}" ]; then
-            echo "::notice::GRAPHOS_CONTRACT_TOKEN is not configured; running against the checked-in contract placeholder"
-            echo "HAVE_FIXTURES=0" >> "$GITHUB_ENV"
-            exit 0
-          fi
-          run_id=$(gh api \
+          # Artifacts are listed newest first; pick the first unexpired one
+          # whose run was a push or merge on main.
+          artifact=$(gh api \
             -H "Accept: application/vnd.github+json" \
-            "repos/jeremiepas/Graphos/actions/workflows/haskell.yml/runs?branch=main&status=success&per_page=1" \
-            --jq '.workflow_runs[0].id')
-          if [ -z "$run_id" ] || [ "$run_id" = "null" ]; then
-            echo "::error::no successful Graphos haskell.yml run found to source the fixture from"
+            "repos/${GRAPHOS_REPO}/actions/artifacts?name=graphos-fixture&per_page=100" \
+            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0] | "\(.id) \(.workflow_run.head_sha) \(.workflow_run.id)"')
+          if [ -z "$artifact" ] || [ "$artifact" = "null" ]; then
+            echo "::error::no unexpired graphos-fixture artifact from ${GRAPHOS_REPO} main"
             exit 1
           fi
-          gh run download "$run_id" \
-            --repo jeremiepas/Graphos \
-            --name graphos-fixture \
-            --dir graphos-fixture
+          read -r artifact_id sha run_id <<<"$artifact"
+          gh api "repos/${GRAPHOS_REPO}/actions/artifacts/${artifact_id}/zip" > graphos-fixture.zip
+          mkdir -p graphos-fixture
+          unzip -q -o graphos-fixture.zip -d graphos-fixture
           test -n "$(find graphos-fixture -name '*.graph.json' -print -quit)"
           ls -l graphos-fixture
+          echo "source: ${GRAPHOS_REPO}@${sha} (https://github.com/${GRAPHOS_REPO}/actions/runs/${run_id})"
           echo "HAVE_FIXTURES=1" >> "$GITHUB_ENV"
 
       - name: Generate contract fixtures (codegen pre-step)
-        if: env.HAVE_FIXTURES == '1'
         run: tests/generate-contract-fixtures.sh graphos-fixture
 
       # Same pinned-nixpkgs nix shell approach as studio.yml: the runner has no
@@ -110,7 +120,7 @@ jobs:
       # Same pinned-nixpkgs nix shell approach as studio.yml. This pin must
       # provide Elm 0.19.2 — elm.json requires it.
       - name: Contract test (elm-test)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-test -c elm-test
+        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-test -c elm-test tests/ContractTest.elm
 
       - name: Report the fixture source
         if: always()
