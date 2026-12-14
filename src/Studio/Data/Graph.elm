@@ -264,7 +264,7 @@ nodeDecoder =
         (D.field "id" D.string)
         (D.field "label" D.string)
         (D.field "file_type" fileTypeField)
-        (D.field "source_file" D.string)
+        (optField "source_file" D.string |> D.map (Maybe.withDefault ""))
         (optField "line_start" D.int)
         (optField "line_end" D.int)
         (optField "signature" D.string)
@@ -274,8 +274,9 @@ nodeDecoder =
 
 {-| JGF envelope node (`graphos.code-knowledge-graph`): `id` and `label`
 top-level, every other field under `metadata` (see
-`Graphos.Domain.Types.JGF`). `file_type` and `source_file` are always
-written by the binary; the rest are optional.
+`Graphos.Domain.Types.JGF`). `file_type` is required; the rest are optional.
+An absent or `null` `source_file` decodes as `""` (an empty location), as the
+graph-json-contract allows.
 -}
 jgfNodeDecoder : D.Decoder Node
 jgfNodeDecoder =
@@ -298,7 +299,7 @@ jgfNodeDecoder =
         (D.field "id" D.string)
         (D.field "label" D.string)
         (D.at [ "metadata", "file_type" ] fileTypeField)
-        (D.at [ "metadata", "source_file" ] D.string)
+        (optAt [ "metadata", "source_file" ] D.string |> D.map (Maybe.withDefault ""))
         (optAt [ "metadata", "line_start" ] D.int)
         (optAt [ "metadata", "line_end" ] D.int)
         (optAt [ "metadata", "signature" ] D.string)

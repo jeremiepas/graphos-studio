@@ -1,0 +1,1 @@
+{"title":"Prototype names","nodes":[{"id":"constructor","group":"constructor"},{"id":"__proto__"},{"id":"toString"}],"edges":[{"from":"constructor","to":"__proto__","relation":"toString"},{"from":"__proto__","to":"toString","relation":"hasOwnProperty"}]}

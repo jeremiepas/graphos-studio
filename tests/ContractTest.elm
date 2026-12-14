@@ -4,10 +4,12 @@ module ContractTest exposing (suite)
 produced by the graphos binary, not a hand-written fixture.
 
 The `fixture` job in the Graphos repository's `.github/workflows/haskell.yml`
-runs the built binary over the test corpus and dispatches the resulting
-graph.json files as a `graph-json-contract` event; this repository's
-`.github/workflows/contract.yml` regenerates ContractFixtures (codegen
-pre-step, since elm-test cannot read files) and runs this suite. Each fixture
+runs the built binary over the test corpus and uploads the resulting
+graph.json files as the `graphos-fixture` artifact. This repository's
+`.github/workflows/contract.yml` downloads the newest one from Graphos `main`,
+regenerates ContractFixtures (codegen pre-step, since elm-test cannot read
+files) and runs this suite; the Graphos `fixture` job runs it too, over the
+files it has just produced. Each fixture
 must decode through the same decoder `src` uses for graph.json
 (Studio.Data.Graph.decoder) and carry usable data, so a binary output change
 that breaks the studio fails CI.
@@ -62,8 +64,12 @@ fixtureTests ( name, json ) =
                         , \_ -> List.length g.aggregates |> Expect.greaterThan 0
                         ]
                         ()
-    , test (name ++ ": every decoded node carries a usable source file") <|
+    , test (name ++ ": every decoded code node carries a usable source file") <|
         \_ ->
+            -- graph-json-contract makes `source_file` optional: a synthetic
+            -- `External` package node (an import of `Control.Monad`, say)
+            -- carries an empty one. Every other node comes from a parsed
+            -- file and must name it.
             case decoded of
                 Err err ->
                     Expect.fail (D.errorToString err)
@@ -71,6 +77,7 @@ fixtureTests ( name, json ) =
                 Ok g ->
                     g.nodes
                         |> Dict.values
+                        |> List.filter (\n -> n.kind /= Just "External")
                         |> List.all (\n -> not (String.isEmpty n.sourceFile))
                         |> Expect.equal True
     , test (name ++ ": every decoded edge references decoded nodes") <|

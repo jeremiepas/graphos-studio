@@ -176,6 +176,38 @@ suite =
                                 ]
                                 ()
             ]
+        , describe "optional source_file (graph-json-contract)"
+            [ test "flat node: absent source_file decodes as an empty location" <|
+                \_ ->
+                    D.decodeString Graph.nodeDecoder (flatNodeJson "")
+                        |> Result.map .sourceFile
+                        |> Expect.equal (Ok "")
+            , test "flat node: null source_file decodes as an empty location" <|
+                \_ ->
+                    D.decodeString Graph.nodeDecoder (flatNodeJson ", \"source_file\": null")
+                        |> Result.map .sourceFile
+                        |> Expect.equal (Ok "")
+            , test "flat node: string source_file decodes unchanged" <|
+                \_ ->
+                    D.decodeString Graph.nodeDecoder (flatNodeJson ", \"source_file\": \"src/Auth.hs\"")
+                        |> Result.map .sourceFile
+                        |> Expect.equal (Ok "src/Auth.hs")
+            , test "JGF node: absent source_file decodes as an empty location" <|
+                \_ ->
+                    D.decodeString Graph.decoder (jgfSourceFileJson "")
+                        |> Result.map (\g -> Dict.get "pkg_ext" g.nodes |> Maybe.map .sourceFile)
+                        |> Expect.equal (Ok (Just ""))
+            , test "JGF node: null source_file decodes as an empty location" <|
+                \_ ->
+                    D.decodeString Graph.decoder (jgfSourceFileJson ", \"source_file\": null")
+                        |> Result.map (\g -> Dict.get "pkg_ext" g.nodes |> Maybe.map .sourceFile)
+                        |> Expect.equal (Ok (Just ""))
+            , test "JGF node: string source_file decodes unchanged" <|
+                \_ ->
+                    D.decodeString Graph.decoder (jgfSourceFileJson ", \"source_file\": \"src/Math.js\"")
+                        |> Result.map (\g -> Dict.get "pkg_ext" g.nodes |> Maybe.map .sourceFile)
+                        |> Expect.equal (Ok (Just "src/Math.js"))
+            ]
         , describe "file-mode size guard"
             [ test "refuses above the documented threshold" <|
                 \_ ->
@@ -283,3 +315,23 @@ jgfMinimalJson =
   }
 }
 """
+
+
+{-| A flat contract node; `sourceField` is spliced after `file_type` (empty for
+an absent `source_file`).
+-}
+flatNodeJson : String -> String
+flatNodeJson sourceField =
+    "{ \"id\": \"pkg_ext\", \"label\": \"base\", \"file_type\": \"code\"" ++ sourceField ++ " }"
+
+
+{-| A one-node JGF envelope; `sourceField` is spliced into the node's
+`metadata` after `file_type` (empty for an absent `source_file`).
+-}
+jgfSourceFileJson : String -> String
+jgfSourceFileJson sourceField =
+    "{ \"graph\": { \"directed\": true, \"type\": \"graphos.code-knowledge-graph\""
+        ++ ", \"nodes\": { \"pkg_ext\": { \"id\": \"pkg_ext\", \"label\": \"base\""
+        ++ ", \"metadata\": { \"file_type\": \"code\""
+        ++ sourceField
+        ++ " } } }, \"edges\": [], \"metadata\": { \"graphos\": { \"schemaVersion\": \"1.0\" } } } }"

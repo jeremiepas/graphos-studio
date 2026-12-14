@@ -13,6 +13,9 @@ Frontend of Graphos, split out of the Haskell monorepo (openspec change
 - **HTML viewer assets** — `viewer.js`, `viewer.css` and the vendored
   vis-network renderer, served at runtime by `graphos serve` from the bundle
   built here (no longer embedded into the Haskell binary at compile time).
+  The viewer reads the payload inlined in `graph.html`; a remote-mode
+  document (above Graphos' embed threshold) is booted from `graphos serve`'s
+  `GET /api/payload` instead.
 - **`openspec-view` package** — the `graphos view` backend (OpenSpec change
   list, artifact view, spec diff, state dashboard) as a standalone `base`-only
   Haskell package, `openspec-view/openspec-view.cabal`. It reads an
@@ -532,20 +535,44 @@ until it can reach them.**
 | `src/Mnemo/` | the Mnemo page: entry, decoders, grouping, layout and SVG graph |
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
-| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
+| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, `view-selector.js`, vendored vis-network) served by `graphos serve`; `view-selector.js` lists the `graphos-out/views/` catalog (`/api/views`) and renders a chosen view through `window.graphosViewer.loadPayload` |
 | `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/viewer/` | node tests of the static viewer (`viewer.js`): hash codec, history, breadcrumb, keyboard map, shortest path, CSS coverage, view selector and payload replacement (json-graph-web-view) — `.scripts/viewer-check.sh` |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |
 | `devenv.nix` / `devenv.yaml` | Elm toolchain on the nixpkgs pin that ships Elm 0.19.2, plus GHC/cabal for `openspec-view` |
 | `.github/workflows/studio.yml` | build, test, `elm-review`, fixture drift and token lint |
-| `.github/workflows/contract.yml` | cross-repo `graph-json-contract` check: decodes real `graph.json` output dispatched by the Graphos `fixture` job |
+| `.github/workflows/contract.yml` | cross-repo `graph-json-contract` check: decodes the real `graph.json` output of the Graphos `fixture` job |
 
-The contract job is wired to the Haskell repo by a `repository_dispatch`
-event (`graph-json-contract`) carrying the `graphos-fixture` files inline.
-Set the optional `GRAPHOS_CONTRACT_TOKEN` secret (fine-grained PAT: Actions
-read on `jeremiepas/Graphos`) to let push/PR/schedule runs pull the latest
-fixture artifact; without it those runs exercise the checked-in placeholder.
+The contract is checked from both sides, with no secret:
+
+- here, `contract.yml` downloads the newest unexpired `graphos-fixture`
+  artifact built on Graphos `main` (Graphos is public, so the run's own
+  `GITHUB_TOKEN` reads it), embeds it with `tests/generate-contract-fixtures.sh`
+  and runs `elm-test tests/ContractTest.elm`. It runs on a pull request or push
+  that touches the decoders or the tests, and daily, so a Graphos change that
+  merged while this repository was quiet still surfaces. A run that cannot get
+  a real fixture fails; it never falls back to the empty placeholder. Only a
+  successful `push` run of `haskell.yml` on `jeremiepas/Graphos` itself
+  qualifies, never a fork's run. Graphos keeps the artifact for 14 days, so the
+  job walks back to the newest run that still has one and fails if Graphos
+  `main` has had no successful run for that long.
+- in Graphos, the `fixture` job of `haskell.yml` checks out this repository's
+  `main` and runs the same `ContractTest.elm` over the fixtures it has just
+  produced, so a Graphos change that breaks these decoders fails Graphos CI.
+
+A `graph-json-contract` `repository_dispatch` carrying the fixture files inline
+is still accepted, and an optional `GRAPHOS_CONTRACT_TOKEN` secret replaces
+`GITHUB_TOKEN` for the download; neither is needed.
+
+To run the contract locally against a directory of `*.graph.json` files:
+
+```sh
+tests/generate-contract-fixtures.sh <dir>
+elm-test tests/ContractTest.elm
+git checkout tests/ContractFixtures.elm   # keep the committed placeholder
+```
 
 ## Data sources (2.1–2.3)
 
