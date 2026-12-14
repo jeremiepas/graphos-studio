@@ -1,0 +1,1 @@
+{"title":"Smoke view","nodes":[{"id":"Login form","group":"ui"},{"id":"Session","kind":"Module"},{"id":"Token","title":"a token"}],"edges":[{"from":"Login form","to":"Session","relation":"creates"},{"from":"Session","to":"Token","label":"issues"}]}

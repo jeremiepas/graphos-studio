@@ -165,7 +165,9 @@ const ELEMENTS = [
   // viewer-navigation mount points (HTML.hs viewerNavBar / viewerPathPanel / viewerHelpOverlay)
   ['navHistoryBack', 'BUTTON', { disabled: true }], ['navHistoryForward', 'BUTTON', { disabled: true }],
   ['navBar', 'NAV', { hidden: true }], ['breadcrumb', 'DIV'], ['navHelp', 'BUTTON'],
-  ['pathPanel', 'DIV', { hidden: true }], ['helpOverlay', 'DIV', { hidden: true }]
+  ['pathPanel', 'DIV', { hidden: true }], ['helpOverlay', 'DIV', { hidden: true }],
+  // json-graph-web-view: header title and the view-selector mount
+  ['headerTitle', 'H1'], ['viewSelector', 'DIV', { hidden: true }], ['viewSelect', 'SELECT'], ['viewSelectError', 'SPAN']
 ];
 
 function makeDocument(metas = {}) {

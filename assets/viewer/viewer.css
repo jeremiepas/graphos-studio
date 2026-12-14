@@ -14,6 +14,13 @@ header .stats { font-size: 11px; color: #888; margin-top: 2px; }
 .depth-selector { display: flex; align-items: center; gap: 8px; }
 .depth-selector select { background: #252540; border: 1px solid #3a3a5e; border-radius: 6px; padding: 7px 10px; color: #e0e0e0; font-size: 13px; outline: none; }
 .depth-selector select:focus { border-color: #7dd3fc; }
+/* View selector (json-graph-web-view): hidden until view-selector.js finds views */
+.view-selector { display: flex; align-items: center; gap: 8px; }
+.view-selector[hidden] { display: none; }
+.view-selector label { color: #a0a0c0; font-size: 12px; }
+.view-selector select { background: #252540; border: 1px solid #3a3a5e; border-radius: 6px; padding: 7px 10px; color: #e0e0e0; font-size: 13px; outline: none; max-width: 280px; }
+.view-selector select:focus { border-color: #7dd3fc; }
+.view-selector-error { color: #f87171; font-size: 12px; max-width: 320px; }
 .depth-selector .neighborhood-input { width: 52px; background: #252540; border: 1px solid #3a3a5e; border-radius: 6px; padding: 7px 8px; color: #e0e0e0; font-size: 13px; text-align: center; outline: none; display: none; }
 .depth-selector .neighborhood-input.active { display: inline-block; }
 .depth-selector .neighborhood-input:focus { border-color: #7dd3fc; }
