@@ -110,6 +110,10 @@ class FakeElement {
   querySelectorAll(selector) { return this.parsedChildren().filter((el) => matchesSelector(el, selector)); }
   querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   insertAdjacentHTML(_pos, html) { this.innerHTML += html; }
+  // Element children appended by script (the view selector's <option>s).
+  appendChild(el) { (this.childList ||= []).push(el); return el; }
+  removeChild(el) { const i = (this.childList || []).indexOf(el); if (i >= 0) this.childList.splice(i, 1); return el; }
+  get firstChild() { return (this.childList && this.childList[0]) || null; }
   getAttribute(name) { return this.attrs && name in this.attrs ? this.attrs[name] : null; }
   focus() { this.ownerDocument.activeElement = this; }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
@@ -182,6 +186,7 @@ function makeDocument(metas = {}) {
   doc.activeElement = doc.body;
   for (const [id, tag, props] of ELEMENTS) doc.elements[id] = new FakeElement(doc, id, tag, props);
   doc.getElementById = (id) => doc.elements[id] || null;
+  doc.createElement = (tag) => new FakeElement(doc, '', String(tag).toUpperCase());
   doc.addEventListener = (type, fn) => { (doc.listeners[type] ||= []).push(fn); };
   doc.fire = (type, event) => { (doc.listeners[type] || []).forEach((fn) => fn(event)); };
   return doc;
@@ -314,10 +319,17 @@ function makeVis() {
  * `location`), metas (head <meta> name -> content) and fetch (the fetch
  * implementation; default: every request fails). A remote-mode document is
  * `payload: null`; await `v.g.bootPromise` before looking at it.
+ * viewer-boot-retry: setTimeout (the timer the viewer waits with; default
+ * node's), scriptsBefore (files of assets/viewer/ run in the same page before
+ * viewer.js, e.g. view-selector.js), readyState (document.readyState while the
+ * scripts run; default 'loading') and domContentLoaded (false: the event is
+ * not fired; call v.fireDomContentLoaded()).
  */
 export function loadViewer({ hash = '', session = null, protocol = 'file:', payload = fixturePayload(), historyApi = true,
-                             metas = {}, fetch: fetchImpl = null } = {}) {
+                             metas = {}, fetch: fetchImpl = null, setTimeout: timer = setTimeout,
+                             scriptsBefore = [], readyState = 'loading', domContentLoaded = true } = {}) {
   const document = makeDocument(metas);
+  document.readyState = readyState;
   const window = makeWindow(hash, protocol, historyApi);
   const store = new Map();
   if (session) store.set('graphos_viewer_state', JSON.stringify(session));
@@ -327,6 +339,13 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
     removeItem: (k) => { store.delete(k); }
   };
   const fetchCalls = [];
+  const fetchFn = (url, init) => {
+    fetchCalls.push(url);
+    return fetchImpl ? fetchImpl(url, init) : Promise.reject(new Error('offline'));
+  };
+  // The view selector reaches the page through `window`.
+  window.document = document;
+  window.fetch = fetchFn;
   const vis = makeVis();
   const context = vm.createContext({
     _payloadData: payload,
@@ -334,18 +353,19 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
     window,
     sessionStorage,
     vis,
-    fetch: (url, init) => {
-      fetchCalls.push(url);
-      return fetchImpl ? fetchImpl(url, init) : Promise.reject(new Error('offline'));
-    },
+    fetch: fetchFn,
     confirm: () => true,
-    setTimeout, clearTimeout, console, URL
+    setTimeout: timer, clearTimeout, console, URL
   });
+  for (const file of scriptsBefore) {
+    vm.runInContext(fs.readFileSync(path.join(viewerDir, file), 'utf8'), context, { filename: file });
+  }
   vm.runInContext(viewerSource, context, { filename: 'viewer.js' });
-  document.fire('DOMContentLoaded', {});
+  const fireDomContentLoaded = () => { document.readyState = 'interactive'; document.fire('DOMContentLoaded', {}); };
+  if (domContentLoaded) fireDomContentLoaded();
   const g = context;
   return {
-    g, document, window, vis, fetchCalls, store,
+    g, document, window, vis, fetchCalls, store, fireDomContentLoaded,
     el: (id) => document.getElementById(id),
     /** Canonical, realm-free view of the navigable state. */
     nav: () => JSON.parse(JSON.stringify(g.navSubset(g.viewerState))),

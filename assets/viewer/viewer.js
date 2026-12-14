@@ -2211,7 +2211,7 @@ if (typeof window !== 'undefined') {
     embeddedPayload: function() { return pipelinePayload; },
     /** Settles once the pipeline graph has booted (true) or the page shows
         why it cannot (false); the view selector waits for it. */
-    ready: function() { return bootPromise || Promise.resolve(false); },
+    ready: function() { return bootPromise; },
     hasAggregates: hasAggregates,
     supportedDepth: supportedDepth,
     currentView: function() { return currentView; },
@@ -2242,8 +2242,39 @@ var FILE_PROTOCOL_MESSAGE =
 
 var NO_API_HINT = 'Check that graphos serve is running with its API enabled (not --no-api), then reload.';
 
-/** Settles once the viewer has booted (true) or shown why it cannot (false). */
-var bootPromise = null;
+/** Settles once the viewer has booted (true) or shown why it cannot (false).
+    Created when this script loads, so a caller of graphosViewer.ready() gets
+    the real outcome whatever the order of scripts and DOMContentLoaded
+    listeners (viewer-boot-retry); bootViewer settles it, once. */
+var settleBoot = null;
+var bootPromise = new Promise(function(resolve) { settleBoot = resolve; });
+var bootStarted = false;
+
+/** 503 from /api/payload: graphos serve builds one payload at a time and asks
+    the others to come back after Retry-After. A remote boot retries that many
+    times before it shows the server's message. */
+var PAYLOAD_BUSY_RETRIES = 3;
+var PAYLOAD_BUSY_DEFAULT_SECONDS = 5;   // graphos serve's own Retry-After
+var PAYLOAD_BUSY_MAX_SECONDS = 30;
+
+/** Seconds to wait before retrying a busy answer: its Retry-After (delay in
+    seconds or an HTTP date), capped; the default when absent or unreadable. */
+function retryAfterSeconds(response) {
+  var raw = response && response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('Retry-After') : null;
+  if (raw === null || raw === undefined) return PAYLOAD_BUSY_DEFAULT_SECONDS;
+  raw = String(raw).trim();
+  var seconds;
+  if (/^\d+$/.test(raw)) {
+    seconds = parseInt(raw, 10);
+  } else {
+    // An HTTP date names its day and month; Date.parse alone also reads "-3".
+    var when = /[a-z]/i.test(raw) ? Date.parse(raw) : NaN;
+    if (isNaN(when)) return PAYLOAD_BUSY_DEFAULT_SECONDS;
+    seconds = Math.max(0, Math.ceil((when - Date.now()) / 1000));
+  }
+  return Math.min(seconds, PAYLOAD_BUSY_MAX_SECONDS);
+}
 
 function embeddedPayload() {
   return (typeof _payloadData !== 'undefined' && _payloadData !== null) ? _payloadData : null;
@@ -2283,14 +2314,27 @@ function payloadUrl() {
   }
 }
 
+var LOADING_REMOTE_MESSAGE = 'Loading the graph from graphos serve\u2026';
+
 /** Fetch the payload a remote-mode document names. Rejects with an Error
-    whose message is meant for the reader. */
+    whose message is meant for the reader. A 503 (another payload is being
+    built) is retried after its Retry-After, up to PAYLOAD_BUSY_RETRIES times,
+    with a message while waiting; after that the server's own reason shows. */
 function loadRemotePayload() {
   var protocol = (window.location && window.location.protocol) || '';
   if (protocol === 'file:') return Promise.reject(new Error(FILE_PROTOCOL_MESSAGE));
   var url = payloadUrl();
   if (!url) return Promise.reject(new Error('This page names a graph payload on another origin; it is only loaded from the server that served the page.'));
-  showBootMessage('Loading the graph from graphos serve\u2026', false);
+  showBootMessage(LOADING_REMOTE_MESSAGE, false);
+  return requestPayload(url, 0)
+    .then(function(payload) {
+      if (!isPayloadShape(payload)) throw new Error('graphos serve answered something that is not a graph payload.');
+      return payload;
+    });
+}
+
+/** One request for the payload; `retries` busy answers have been retried. */
+function requestPayload(url, retries) {
   return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
     .then(function(r) {
       if (r.ok) {
@@ -2301,7 +2345,18 @@ function loadRemotePayload() {
       if (r.status === 404) {
         throw new Error('graphos serve has no graph payload endpoint here (HTTP 404). ' + NO_API_HINT);
       }
-      // Other refusals explain themselves (413: too large for this viewer).
+      if (r.status === 503 && retries < PAYLOAD_BUSY_RETRIES) {
+        var wait = retryAfterSeconds(r);
+        showBootMessage('graphos serve is building another graph payload; retrying in ' + wait + ' s (retry '
+          + (retries + 1) + ' of ' + PAYLOAD_BUSY_RETRIES + ')\u2026', false);
+        return new Promise(function(resolve) { setTimeout(resolve, wait * 1000); })
+          .then(function() {
+            showBootMessage(LOADING_REMOTE_MESSAGE, false);
+            return requestPayload(url, retries + 1);
+          });
+      }
+      // Other refusals explain themselves (413: too large for this viewer;
+      // 503 once the retries are spent: another payload is being built).
       return r.json().catch(function() { return null; }).then(function(body) {
         var reason = body && body.error ? body.error : ('HTTP ' + r.status);
         var hint = body && body.hint ? ' \u2014 ' + body.hint : '';
@@ -2309,10 +2364,6 @@ function loadRemotePayload() {
       });
     }, function() {
       throw new Error('Could not reach graphos serve to load the graph. ' + NO_API_HINT);
-    })
-    .then(function(payload) {
-      if (!isPayloadShape(payload)) throw new Error('graphos serve answered something that is not a graph payload.');
-      return payload;
     });
 }
 
@@ -2343,6 +2394,33 @@ function bootViewer() {
     .catch(bootFailed);
 }
 
-document.addEventListener('DOMContentLoaded', function() {
-  bootPromise = bootViewer();
-});
+/** Boot once and settle bootPromise with the outcome. */
+function startBoot() {
+  if (bootStarted) return;
+  bootStarted = true;
+  var outcome;
+  try {
+    outcome = bootViewer();
+  } catch (e) {
+    outcome = Promise.resolve(bootFailed(e));
+  }
+  Promise.resolve(outcome).then(settleBoot, function(e) { settleBoot(bootFailed(e)); });
+}
+
+// Injected after DOMContentLoaded, the event will not come again: boot now.
+if (document.readyState && document.readyState !== 'loading') {
+  startBoot();
+} else {
+  document.addEventListener('DOMContentLoaded', startBoot);
+}
+
+// A script that found no graphosViewer (view-selector.js run before this file,
+// or injected while it was pending) queued its start: run it now that the API
+// and bootPromise exist.
+if (typeof window !== 'undefined' && Array.isArray(window.graphosViewerQueue)) {
+  var queuedStarts = window.graphosViewerQueue;
+  window.graphosViewerQueue = [];
+  queuedStarts.forEach(function(fn) {
+    try { fn(window.graphosViewer); } catch (e) { /* one caller's failure is its own */ }
+  });
+}
