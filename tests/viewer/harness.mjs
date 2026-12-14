@@ -87,7 +87,8 @@ class FakeElement {
     this.type = props.type || '';
     this.value = '';
     this.textContent = '';
-    this.innerHTML = '';
+    this._html = '';
+    this._kids = null;
     this.style = {};
     this.hidden = false;
     this.disabled = false;
@@ -96,14 +97,59 @@ class FakeElement {
     this.listeners = {};
     Object.assign(this, props);
   }
+  // Assigning innerHTML replaces the children, as in a browser (even with the same markup).
+  get innerHTML() { return this._html; }
+  set innerHTML(v) { this._html = String(v); this._kids = null; }
   addEventListener(type, fn) { (this.listeners[type] ||= []).push(fn); }
-  querySelectorAll() { return []; }
+  /** Elements parsed out of innerHTML, stable until the next assignment (so
+      the listeners the viewer attaches are the ones a test clicks). */
+  parsedChildren() {
+    if (!this._kids) this._kids = parseElements(this.ownerDocument, this._html);
+    return this._kids;
+  }
+  querySelectorAll(selector) { return this.parsedChildren().filter((el) => matchesSelector(el, selector)); }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
   insertAdjacentHTML(_pos, html) { this.innerHTML += html; }
-  getAttribute() { return null; }
+  getAttribute(name) { return this.attrs && name in this.attrs ? this.attrs[name] : null; }
   focus() { this.ownerDocument.activeElement = this; }
   blur() { if (this.ownerDocument.activeElement === this) this.ownerDocument.activeElement = this.ownerDocument.body; }
   select() {}
-  click() { (this.listeners.click || []).forEach((fn) => fn.call(this, { target: this })); }
+  fire(type) { (this.listeners[type] || []).forEach((fn) => fn.call(this, { target: this })); }
+  click() { this.fire('click'); }
+}
+
+const decodeEntities = (v) => v.replace(/&quot;/g, '"').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+
+/** Opening tags of an HTML fragment as fake elements (attributes in double
+    quotes or bare, as viewer.js writes them). */
+function parseElements(doc, html) {
+  const out = [];
+  const tagRe = /<([a-zA-Z][a-zA-Z0-9]*)((?:\s+[^\s=>\/]+(?:="[^"]*")?)*)\s*\/?>/g;
+  const attrRe = /([^\s=>\/]+)(?:="([^"]*)")?/g;
+  for (const m of html.matchAll(tagRe)) {
+    const attrs = {};
+    for (const a of (m[2] || '').matchAll(attrRe)) attrs[a[1]] = a[2] === undefined ? '' : decodeEntities(a[2]);
+    const el = new FakeElement(doc, attrs.id || '', m[1].toUpperCase(), { type: attrs.type || '' });
+    el.attrs = attrs;
+    (attrs.class || '').split(/\s+/).filter(Boolean).forEach((c) => el.classList.add(c));
+    if ('checked' in attrs) el.checked = true;
+    out.push(el);
+  }
+  return out;
+}
+
+/** The last compound of a selector: `.cls`, `[attr]`, `[attr="v"]`, combined. */
+function matchesSelector(el, selector) {
+  const compound = selector.trim().split(/\s+/).pop();
+  for (const m of compound.matchAll(/\.([a-zA-Z0-9_-]+)|\[([^\]=]+)(?:="([^"]*)")?\]/g)) {
+    if (m[1] && !el.classList.contains(m[1])) return false;
+    if (m[2]) {
+      const v = el.getAttribute(m[2]);
+      if (v === null) return false;
+      if (m[3] !== undefined && v !== m[3]) return false;
+    }
+  }
+  return true;
 }
 
 const ELEMENTS = [
@@ -118,7 +164,8 @@ const ELEMENTS = [
   ['phaseHint', 'P'], ['legendList', 'DIV'],
   // viewer-navigation mount points (HTML.hs viewerNavBar / viewerPathPanel / viewerHelpOverlay)
   ['navHistoryBack', 'BUTTON', { disabled: true }], ['navHistoryForward', 'BUTTON', { disabled: true }],
-  ['breadcrumb', 'DIV'], ['navHelp', 'BUTTON'], ['pathPanel', 'DIV'], ['helpOverlay', 'DIV', { hidden: true }]
+  ['navBar', 'NAV', { hidden: true }], ['breadcrumb', 'DIV'], ['navHelp', 'BUTTON'],
+  ['pathPanel', 'DIV', { hidden: true }], ['helpOverlay', 'DIV', { hidden: true }]
 ];
 
 function makeDocument() {
@@ -141,7 +188,7 @@ function normHash(h) {
   return h.charAt(0) === '#' ? h : '#' + h;
 }
 
-function makeWindow(initialHash, protocol) {
+function makeWindow(initialHash, protocol, historyApi) {
   const win = { listeners: {}, leftPage: false, reloads: 0 };
   const entries = [{ state: null, hash: normHash(initialHash) }];
   let index = 0;
@@ -169,17 +216,25 @@ function makeWindow(initialHash, protocol) {
       fire('popstate', { state: null });
       fire('hashchange', {});
     },
-    replace(url) { entries[index] = { state: entries[index].state, hash: normHash(url) }; }
+    replace(url) {
+      // Same-document fragment replace: no new entry, but hashchange fires.
+      const hash = normHash(url);
+      const old = entries[index].hash;
+      entries[index] = { state: entries[index].state, hash };
+      if (hash !== old) fire('hashchange', {});
+    }
   };
   const history = {
     get state() { return entries[index].state; },
     get length() { return entries.length; },
     pushState(state, _t, url) {
+      if (!historyApi) throw new Error('SecurityError: pushState refused');
       entries.splice(index + 1);
       entries.push({ state: clone(state), hash: normHash(url) });
       index += 1;
     },
     replaceState(state, _t, url) {
+      if (!historyApi) throw new Error('SecurityError: replaceState refused');
       entries[index] = { state: clone(state), hash: url === undefined ? entries[index].hash : normHash(url) };
     },
     back() { traverse(-1); },
@@ -243,11 +298,13 @@ function makeVis() {
  * Load the viewer as a browser would: payload, then viewer.js, then
  * DOMContentLoaded. Options: hash (initial URL fragment), session (an object
  * stored under graphos_viewer_state), protocol ('file:' by default, so the
- * search and signature code paths make no request).
+ * search and signature code paths make no request), historyApi (false: the
+ * History API throws, as some file:// setups do, and the viewer falls back to
+ * `location`).
  */
-export function loadViewer({ hash = '', session = null, protocol = 'file:', payload = fixturePayload() } = {}) {
+export function loadViewer({ hash = '', session = null, protocol = 'file:', payload = fixturePayload(), historyApi = true } = {}) {
   const document = makeDocument();
-  const window = makeWindow(hash, protocol);
+  const window = makeWindow(hash, protocol, historyApi);
   const store = new Map();
   if (session) store.set('graphos_viewer_state', JSON.stringify(session));
   const sessionStorage = {
@@ -282,7 +339,9 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
       document.fire('keydown', ev);
       return ev;
     },
-    network: () => g.network
+    network: () => g.network,
+    /** Elements the viewer rendered into a mount point, by selector. */
+    find: (id, selector) => document.getElementById(id).querySelectorAll(selector)
   };
 }
 

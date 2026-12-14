@@ -530,3 +530,169 @@ test('every class used by viewer.js is covered by viewer.css', () => {
     assert.match(viewerCss, new RegExp('\\.' + c + '(?![a-z0-9-])'), 'mount-point class ' + c);
   }
 });
+
+// ---------------------------------------------------------------------------
+// Review follow-ups (graphos-studio#41)
+// ---------------------------------------------------------------------------
+
+test('no path after a drawn path: the earlier path stays drawn and the panel names it', () => {
+  const v = loadViewer({ hash: '#d=community&c=483&n=mod_Auth&h=2' });
+  v.g.setPathEndpoint('from', 'mod_Auth');
+  v.g.setPathEndpoint('to', 'doc_readme');
+  const edges = v.network().data.edges.getIds().filter((id) => String(id).startsWith('gv_path_edge_'));
+  const highlighted = plain(v.g.currentHighlightedNodes.ids);
+  v.g.setPathEndpoint('to', 'zz_isolated');
+  const html = v.el('pathPanel').innerHTML;
+  assert.match(html, /No path between/);
+  assert.match(html, /Still shown: the path from mod_Auth to README, 3 hops/);
+  assert.match(html, /To: isolated/);
+  // the canvas shows exactly what the panel says
+  assert.deepEqual(v.network().data.edges.getIds().filter((id) => String(id).startsWith('gv_path_edge_')), edges);
+  assert.deepEqual(plain(v.g.currentHighlightedNodes.ids), highlighted);
+  // and a found path replaces it, without the "still shown" label
+  v.g.setPathEndpoint('to', 'mod_Config');
+  assert.doesNotMatch(v.el('pathPanel').innerHTML, /No path|Still shown/);
+  assert.match(v.el('pathPanel').innerHTML, /2 hops: mod_Auth/);
+});
+
+test('click wiring: breadcrumb links', () => {
+  const v = loadViewer({ hash: '#d=community&c=12&n=resolveLoggingConfig&h=2' });
+  const links = v.find('breadcrumb', '.breadcrumb-link[data-crumb]');
+  assert.equal(links.length, 2);
+  links[1].click();
+  assert.deepEqual(v.nav(), { depth: 'Community', selection: 12, node: null, hops: 2, facets: [] });
+  v.find('breadcrumb', '.breadcrumb-link[data-crumb]')[0].click();
+  assert.equal(v.nav().depth, 'Overview');
+  v.window.history.back();
+  assert.equal(v.nav().selection, 12);
+});
+
+test('click wiring: path buttons and clear', () => {
+  const v = loadViewer({ hash: '#d=community&c=483&n=mod_Auth&h=2' });
+  v.find('pathPanel', '.path-btn[data-path="from"]')[0].click();
+  v.g.focusNode('doc_readme');
+  v.find('pathPanel', '.path-btn[data-path="to"]')[0].click();
+  assert.match(v.el('pathPanel').innerHTML, /3 hops/);
+  v.find('pathPanel', '.path-btn[data-path="clear"]')[0].click();
+  assert.doesNotMatch(v.el('pathPanel').innerHTML, /hops?:|Clear path/);
+});
+
+test('click wiring: facet checkboxes, legend and neighbour chips', () => {
+  const v = loadViewer({ hash: '#d=community&c=483&h=2' });
+  const n = v.window.entries.length;
+  const kind = v.find('facetKind', '.facet-check[data-facet="kind:Module"]');
+  assert.equal(kind.length, 1);
+  kind[0].fire('change');
+  assert.deepEqual(v.nav().facets, ['kind:Module']);
+  assert.equal(v.window.entries.length, n, 'a facet toggle replaces the entry');
+  v.find('legendList', '.legend-item[data-comm="7"]')[0].click();
+  assert.deepEqual(v.nav().facets, ['comm:7', 'kind:Module']);
+  v.g.dispatch('SET_FACETS', {});
+  v.g.dispatch('SET_NODE', 'fn_verify');
+  const chips = v.find('selectedNeighbors', '.neighbor-chip[data-nodeid="mod_Config"]');
+  assert.equal(chips.length, 1);
+  chips[0].click();
+  assert.deepEqual([v.nav().selection, v.nav().node], [7, 'mod_Config'], 'the neighbour moves the drill-down');
+});
+
+test('history fallback: History API refused, location writes are not counted twice', () => {
+  const v = loadViewer({ historyApi: false });
+  assert.equal(v.g.navIndex, 0);
+  v.g.navigateTo({ depth: 'Community', selection: 483, node: null });
+  assert.equal(v.g.navIndex, 1, 'one push, one count');
+  assert.equal(v.window.entries.length, 2);
+  assert.equal(v.el('navHistoryBack').disabled, false);
+  // a tuning change goes through location.replace, whose hashchange is ours
+  v.g.dispatch('TOGGLE_FACET', 'ft:0');
+  assert.equal(v.g.navIndex, 1);
+  assert.equal(v.window.entries.length, 2);
+  assert.match(v.window.location.hash, /f=ft:0/);
+  assert.deepEqual(v.nav().facets, ['ft:0']);
+  v.g.dispatch('SET_NODE', 'mod_Auth');
+  assert.equal(v.g.navIndex, 2);
+  v.window.history.back();
+  assert.deepEqual([v.nav().selection, v.nav().node], [483, null]);
+  // a stale hash typed by hand is rewritten through location.replace
+  v.window.typeHash('#d=community&c=999&h=2');
+  assert.equal(v.nav().depth, 'Overview');
+  assert.equal(v.window.location.hash, '#d=overview&h=2');
+});
+
+test('history fallback: a stale deep link is rewritten at load without a count', () => {
+  const v = loadViewer({ historyApi: false, hash: '#d=community&c=999&h=2' });
+  assert.equal(v.window.location.hash, '#d=overview&h=2');
+  assert.equal(v.g.navIndex, 0);
+  assert.equal(v.el('navHistoryBack').disabled, true);
+});
+
+test('breadcrumb titles are the full labels', () => {
+  const { g } = loadViewer();
+  const segs = plain(g.breadcrumbSegments({ depth: 'Community', selection: 7, node: 'doc_readme', hops: 2, facets: {} }));
+  assert.deepEqual(segs.map((s) => s.title), segs.map((s) => s.label));
+  assert.equal(segs[2].title, 'README');
+});
+
+test('Community depth with nothing selected opens the largest community', () => {
+  const v = loadViewer();
+  v.g.dispatch('SET_DEPTH', 'Community');
+  assert.deepEqual(v.nav(), { depth: 'Community', selection: 483, node: null, hops: 2, facets: [] });
+  // with a node selected (Full depth), its own community
+  v.g.dispatch('SET_DEPTH', 'Full');
+  v.g.dispatch('SET_NODE', 'doc_readme');
+  v.g.dispatch('SET_DEPTH', 'Community');
+  assert.deepEqual([v.nav().selection, v.nav().node], [7, 'doc_readme']);
+});
+
+test('restore: facets naming values the graph does not have are dropped', () => {
+  const { g } = loadViewer();
+  assert.deepEqual(navOf(g, g.restoreState('#d=overview&h=2&f=kind:Nope,ft:1,comm:999,rel:calls', null)).facets,
+                   ['ft:1', 'rel:calls']);
+  assert.deepEqual(navOf(g, g.restoreState('', { depth: 'Overview', hops: 2, facets: { 'kind:Gone': true } })).facets, []);
+});
+
+test('a declined confirm() leaves the graph key unset, so the next render asks again', () => {
+  const v = loadViewer();
+  const g = v.g;
+  for (let i = 0; i < 2001; i++) {
+    g.allNodes.push({ id: 'bulk' + i, label: 'b', community_id: 483, file_type: 0, kind: 'Function', is_bridge: false });
+  }
+  let asked = 0;
+  g.confirm = () => { asked += 1; return false; };
+  const before = g.lastGraphKey;
+  g.dispatch('SET_DEPTH', 'Full');
+  assert.equal(asked, 1);
+  assert.equal(g.lastGraphKey, before);
+  assert.equal(v.network(), null);
+  g.confirm = () => { asked += 1; return true; };
+  g.render();
+  assert.equal(asked, 2);
+  assert.notEqual(g.lastGraphKey, before);
+  assert.ok(v.network());
+});
+
+test('composition badge numbers are numbers', () => {
+  const { g } = loadViewer();
+  g.commComposition[7] = { code: '<b>1</b>', doc: '3', code_doc_edges: null };
+  const html = g.compositionBadgeHtml(7);
+  assert.ok(!html.includes('<b>'));
+  assert.match(html, / 0 \/ .* 3 \/ .* 0</);
+});
+
+test('help overlay takes focus and gives it back', () => {
+  const v = loadViewer();
+  const input = v.el('searchInput');
+  input.focus();
+  v.el('navHelp').click();
+  assert.ok(v.document.activeElement.classList.contains('help-dialog'));
+  v.key('Escape', { target: v.document.activeElement });
+  assert.equal(v.g.isHelpOpen(), false);
+  assert.equal(v.document.activeElement, input);
+});
+
+test('the shell mount points start hidden and the viewer reveals them', () => {
+  const v = loadViewer();
+  assert.equal(v.el('navBar').hidden, false);
+  assert.equal(v.el('pathPanel').hidden, true, 'empty path panel stays hidden');
+  v.g.navigateTo({ depth: 'Community', selection: 483, node: 'mod_Auth' });
+  assert.equal(v.el('pathPanel').hidden, false);
+});

@@ -102,6 +102,7 @@ header .stats { font-size: 11px; color: #888; margin-top: 2px; }
 .nav-history-btn:hover:not(:disabled), .nav-help-btn:hover { background: #2a2a50; }
 .nav-history-btn:disabled { color: #4a4a6a; cursor: default; }
 .nav-help-btn { margin-left: auto; }
+.nav-bar[hidden], .path-panel[hidden] { display: none; }
 .breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow: hidden; font-size: 12px; margin-left: 6px; }
 .breadcrumb-link, .breadcrumb-current { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; min-width: 0; }
 .breadcrumb-link { background: none; border: none; color: #7dd3fc; cursor: pointer; font-size: 12px; padding: 2px 0; font-family: inherit; }

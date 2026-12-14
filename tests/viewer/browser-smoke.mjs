@@ -65,6 +65,17 @@ const key = async (k, code, vk, text) => {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
   await sleep(150);
 };
+/** Wait until the viewer has booted (navigation wired) after a page load. */
+const booted = async () => {
+  for (let i = 0; i < 100; i++) {
+    const ok = await send('Runtime.evaluate', {
+      expression: "typeof viewerState !== 'undefined' && typeof navIndex !== 'undefined' && document.readyState === 'complete'",
+      returnByValue: true }).catch(() => null);
+    if (ok && ok.result && ok.result.value === true) { await sleep(500); return; }
+    await sleep(200);
+  }
+  throw new Error('viewer did not boot');
+};
 const ESC = ['Escape', 'Escape', 27, undefined];
 const snapshot = () => evaluate(`JSON.stringify({
   nav: navSubset(viewerState),
@@ -92,7 +103,7 @@ try {
 
   // Pick a cross-community edge from the loaded page itself.
   await send('Page.navigate', { url });
-  await sleep(2500);
+  await booted();
   const pick = JSON.parse(await evaluate(`JSON.stringify((function(){
     for (const e of allEdges) {
       const a = nodeCommMap[e.from], b = nodeCommMap[e.to];
@@ -107,7 +118,7 @@ try {
   await sleep(300);
   requests.length = 0;
   await send('Page.navigate', { url: url + deep });
-  await sleep(2500);
+  await booted();
   let s = await snapshot();
   check('deep link restores community + node + open panel',
         s.nav.depth === 'Community' && s.nav.selection === pick.ca && s.nav.node === pick.a && s.panel === 'block', s);
@@ -199,7 +210,8 @@ try {
 
   // 7. Reload keeps the position (hash wins).
   await send('Page.reload');
-  await sleep(2500);
+  await sleep(300);
+  await booted();
   s = await snapshot();
   check('reload restores the position', JSON.stringify(s.nav) === navBefore, s);
 

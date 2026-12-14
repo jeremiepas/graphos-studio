@@ -205,8 +205,16 @@ function reduceState(state, action, payload) {
       if (payload === 'Overview') {
         s.selection = null; s.node = null;
       } else if (payload === 'Community') {
-        if ((s.selection === null || s.selection === undefined) && s.node && communityExists(nodeCommMap[s.node])) {
-          s.selection = nodeCommMap[s.node];
+        if (s.selection === null || s.selection === undefined) {
+          // The selected node's community, else the largest one: the
+          // Community depth always shows a community, never an empty canvas.
+          if (s.node && communityExists(nodeCommMap[s.node])) {
+            s.selection = nodeCommMap[s.node];
+          } else {
+            s.selection = largestCommunityId();
+            s.node = null;
+            if (s.selection === null) s.depth = 'Overview';
+          }
         }
       } else {
         s.selection = null;
@@ -580,7 +588,7 @@ function renderGraph() {
 
   if (depth === 'Full') {
     if (allNodes.length > 2000) {
-      if (!confirm('Rendering all ' + allNodes.length + ' nodes may be slow. Continue?')) return;
+      if (!confirm('Rendering all ' + allNodes.length + ' nodes may be slow. Continue?')) return false;
     }
     var fullFiltered = applyFacets(allNodes, allEdges);
     var fNodes = new vis.DataSet(styledNodes(fullFiltered.nodes));
@@ -601,7 +609,7 @@ function renderGraph() {
     var hops = viewerState.hops;
     var nbData = neighborhoodNodeIds(startNodeId, hops);
     if (nbData.nodes.length > 2000) {
-      if (!confirm('This expansion covers ' + nbData.nodes.length + ' nodes. Continue?')) return;
+      if (!confirm('This expansion covers ' + nbData.nodes.length + ' nodes. Continue?')) return false;
     }
     var nbFiltered = applyFacets(nbData.nodes, nbData.edges);
     var nbNodes = new vis.DataSet(styledNodes(nbFiltered.nodes));
@@ -628,8 +636,14 @@ function compositionBadgeHtml(cid) {
   var c = commComposition[cid];
   if (!c) return '';
   return ' <span class="composition-badge" title="code nodes / doc nodes / code-doc edges">'
-    + '\uD83D\uDD27 ' + (c.code || 0) + ' / \uD83D\uDCC4 ' + (c.doc || 0)
-    + ' / \uD83C\uDF09 ' + (c.code_doc_edges || 0) + '</span>';
+    + '\uD83D\uDD27 ' + badgeCount(c.code) + ' / \uD83D\uDCC4 ' + badgeCount(c.doc)
+    + ' / \uD83C\uDF09 ' + badgeCount(c.code_doc_edges) + '</span>';
+}
+
+/** A payload count as a plain number (never markup). */
+function badgeCount(v) {
+  var n = Number(v);
+  return isFinite(n) ? n : 0;
 }
 
 function onNetworkClick(params) {
@@ -701,8 +715,8 @@ function render() {
 
     // Render graph (a replaced dataset drops any path overlay drawn on the old one)
     var pathIds = detachPathOverlay();
-    renderGraph();
-    lastGraphKey = key;
+    // A declined confirm() leaves the key unset, so the next render asks again.
+    if (renderGraph() !== false) lastGraphKey = key;
     if (pathIds && viewerState.depth !== 'Overview') showPathOverlay(pathIds);
   }
 
@@ -1241,6 +1255,34 @@ function communityExists(cid) {
       || Object.prototype.hasOwnProperty.call(commLabel, cid);
 }
 
+/** The largest community (most members), or null when there is none. */
+function largestCommunityId() {
+  var best = null;
+  communityAggregates.forEach(function(c) {
+    if (best === null || c.member_count > best.member_count) best = c;
+  });
+  return best ? best.id : null;
+}
+
+/** Facet values present in the loaded graph: a facet naming anything else
+    (a link from another graph) is dropped, like a stale node. Built on first
+    use: the first loadState() runs before this part of the file. */
+var knownFacetKeys = null;
+function isKnownFacet(key) {
+  if (!knownFacetKeys) {
+    knownFacetKeys = Object.create(null);
+    knownFacetKeys['bridge:yes'] = true;
+    knownFacetKeys['bridge:no'] = true;
+    allNodes.forEach(function(n) {
+      knownFacetKeys['ft:' + n.file_type] = true;
+      if (n.kind) knownFacetKeys['kind:' + n.kind] = true;
+      if (n.community_id !== undefined && n.community_id !== null) knownFacetKeys['comm:' + n.community_id] = true;
+    });
+    allEdges.forEach(function(e) { if (e.relation) knownFacetKeys['rel:' + e.relation] = true; });
+  }
+  return knownFacetKeys[key] === true;
+}
+
 /**
  * Normalise a state from any source (hash, sessionStorage, NAVIGATE payload):
  * the stale-reference check (unknown community or node -> Overview, tuning
@@ -1252,7 +1294,7 @@ function sanitizeState(s) {
   out.depth = DEPTHS.indexOf(s.depth) !== -1 ? s.depth : 'Overview';
   out.hops = clampHops(s.hops);
   activeFacetKeys(s.facets).forEach(function(k) {
-    if (FACET_KEY_PATTERN.test(k)) out.facets[k] = true;
+    if (FACET_KEY_PATTERN.test(k) && isKnownFacet(k)) out.facets[k] = true;
   });
   var sel = (s.selection === undefined) ? null : s.selection;
   var node = s.node || null;
@@ -1301,6 +1343,10 @@ function historyModeFor(action) {
   return NAV_ACTION_MODES[action] || 'replace';
 }
 
+/** The hash this viewer just wrote through `location` (History API refused):
+    the hashchange it fires is our own write, not an external navigation. */
+var ownLocationWrite = null;
+
 var navIndex = 0;   // index of the current entry among this viewer's entries
 var navMax = 0;     // index of the newest entry (forward exists while navIndex < navMax)
 
@@ -1320,14 +1366,10 @@ function writeHash(state, mode) {
     // History API refused (some file:// setups): a fragment-only change is
     // still a same-document navigation, never a reload.
     try {
-      if (mode === 'push') {
-        // The hashchange this fires counts the new entry (onExternalNavigation).
-        navIndex -= 1;
-        window.location.hash = target;
-      } else {
-        window.location.replace(target);
-      }
-    } catch (e2) { /* address bar stays as it was */ }
+      ownLocationWrite = target;
+      if (mode === 'push') window.location.hash = target;
+      else window.location.replace(target);
+    } catch (e2) { ownLocationWrite = null; /* address bar stays as it was */ }
   }
   renderNavControls();
 }
@@ -1337,6 +1379,13 @@ function writeHash(state, mode) {
 function onExternalNavigation() {
   var st = window.history.state;
   var hash = window.location.hash || '';
+  if (ownLocationWrite !== null) {
+    // Our own fallback write (a fragment change fires popstate and then
+    // hashchange): already counted in writeHash, nothing to apply. The mark
+    // stays until another address shows up.
+    if (ownLocationWrite === hash) { renderNavControls(); return; }
+    ownLocationWrite = null;
+  }
   if (st && typeof st.gvNav === 'number') {
     navIndex = st.gvNav;
   } else {
@@ -1370,7 +1419,12 @@ function initHistory() {
   // Stamp the landing entry with its index and the canonical hash.
   var target = '#' + encodeHash(viewerState);
   try { window.history.replaceState({ gvNav: navIndex }, '', target); }
-  catch (e) { try { window.location.replace(target); } catch (e2) { /* ignore */ } }
+  catch (e) {
+    if (window.location.hash !== target) {
+      ownLocationWrite = target;
+      try { window.location.replace(target); } catch (e2) { ownLocationWrite = null; }
+    }
+  }
   window.addEventListener('popstate', onExternalNavigation);
   window.addEventListener('hashchange', onExternalNavigation);
 }
@@ -1418,7 +1472,7 @@ function breadcrumbSegments(state) {
     nodeLabel = null;  // the neighbourhood segment already names its centre
   }
   if (nodeLabel && state.depth !== 'Overview') {
-    segs.push({ label: nodeLabel, title: state.node, target: null });
+    segs.push({ label: nodeLabel, title: nodeLabel, target: null });
   }
   segs[segs.length - 1].target = null;
   return segs;
@@ -1591,7 +1645,7 @@ function renderHelpOverlay() {
     return '<dt><kbd class="help-key">' + escHtml(sc.label) + '</kbd></dt>'
       + '<dd class="help-desc">' + escHtml(sc.description) + '</dd>';
   }).join('');
-  el.innerHTML = '<div class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="helpTitle">'
+  el.innerHTML = '<div class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="helpTitle" tabindex="-1">'
     + '<h2 class="help-title" id="helpTitle">Keyboard shortcuts</h2>'
     + '<dl class="help-list">' + rows + '</dl>'
     + '<p class="help-note">Shortcuts other than Esc do nothing while you type in a text field. '
@@ -1599,16 +1653,26 @@ function renderHelpOverlay() {
     + '</div>';
 }
 
+var helpReturnFocus = null;
+
 function openHelp() {
   var el = helpOverlayEl();
   if (!el) return;
   renderHelpOverlay();
   el.hidden = false;
+  // Focus moves into the dialog and comes back where it was on close.
+  helpReturnFocus = document.activeElement || null;
+  var dialog = el.querySelector ? el.querySelector('.help-dialog') : null;
+  if (dialog && dialog.focus) dialog.focus();
 }
 
 function closeHelp() {
   var el = helpOverlayEl();
-  if (el) el.hidden = true;
+  if (!el || el.hidden) return;
+  el.hidden = true;
+  var back = helpReturnFocus;
+  helpReturnFocus = null;
+  if (back && back.focus) back.focus();
 }
 
 // ---------------------------------------------------------------------------
@@ -1765,16 +1829,25 @@ function renderPathPanel() {
   }
   if (pathState.message) {
     html += '<div class="path-message">' + escHtml(pathState.message) + '</div>';
-  } else if (pathState.ids) {
+  }
+  if (pathState.ids) {
+    // After a no-path answer the earlier path stays drawn: say which one it is.
     var hops = pathState.ids.length - 1;
-    html += '<div class="path-summary">' + hops + (hops === 1 ? ' hop: ' : ' hops: ')
-      + pathState.ids.map(function(id) { return escHtml(nodeLabelOf(id)); }).join(' → ')
+    var drawn = pathState.ids;
+    html += '<div class="path-summary">'
+      + (pathState.message
+          ? 'Still shown: the path from ' + escHtml(nodeLabelOf(drawn[0])) + ' to '
+            + escHtml(nodeLabelOf(drawn[drawn.length - 1])) + ', '
+          : '')
+      + hops + (hops === 1 ? ' hop: ' : ' hops: ')
+      + drawn.map(function(id) { return escHtml(nodeLabelOf(id)); }).join(' → ')
       + '</div>';
   }
   if (pathState.from || pathState.to) {
     html += '<button type="button" class="path-btn path-clear" data-path="clear">Clear path</button>';
   }
   el.innerHTML = html;
+  el.hidden = !html;
   el.style.display = html ? 'block' : 'none';
   el.querySelectorAll('.path-btn[data-path]').forEach(function(btn) {
     btn.addEventListener('click', function() {
@@ -1790,6 +1863,9 @@ function renderPathPanel() {
 // ---------------------------------------------------------------------------
 
 function initNavigation() {
+  // The shell emits the bar hidden so a viewer without navigation shows nothing.
+  var bar = document.getElementById('navBar');
+  if (bar) bar.hidden = false;
   initHistory();
   var back = document.getElementById('navHistoryBack');
   if (back) back.addEventListener('click', function() { if (canGoBack()) window.history.back(); });
