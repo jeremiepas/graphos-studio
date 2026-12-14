@@ -1,4 +1,5 @@
-/* Graphos HTML viewer. Self-contained; all data inline via _payloadData.
+/* Graphos HTML viewer. Data inline via _payloadData (embedded mode), or fetched
+   once from graphos serve when the document carries none (remote mode, see Boot).
    Depth: Overview | Community | Full | Custom (N-hop BFS).
    Facets: file_type, kind, community_id, is_bridge, edge relation, free-text.
    State persisted in sessionStorage under 4096 bytes; stale refs fall back to Overview.
@@ -15,87 +16,100 @@
     (its detail panel is open). Custom depth centres its N-hop expansion on `node`. */
 
 // ---------------------------------------------------------------------------
-// Expand interned payload
+// Graph data, expanded from the interned payload by indexPayload(). The
+// payload is either inlined in the document (_payloadData, embedded mode) or
+// fetched from graphos serve (remote mode, see "Boot" at the end of the file).
 // ---------------------------------------------------------------------------
-const nodeIdStrings = _payloadData.strings;
-const fileStrings   = _payloadData.files;
-const kindStrings   = _payloadData.kinds;
-const relationStrings = _payloadData.relations;
-const rawNodes      = _payloadData.nodes;
-const rawEdges      = _payloadData.edges;
 
 /** All nodes expanded from the interned payload. */
-var allNodes = rawNodes.map(function(n, i) {
-  return {
-    id:           nodeIdStrings[i],
-    label:        n.label,
-    source_file:  fileStrings[n.file_idx],
-    source:       n.source,
-    line:         n.line,
-    community_id: n.community_id,
-    degree:       n.degree,
-    is_bridge:    n.is_bridge,
-    kind:         kindStrings[n.kind_idx],
-    file_type:    n.file_type
-  };
-});
-
+var allNodes = [];
 /** All edges expanded from the interned payload. */
-var allEdges = rawEdges.map(function(e) {
-  var rel = relationStrings[e[2]];
-  return {
-    from:     nodeIdStrings[e[0]],
-    to:       nodeIdStrings[e[1]],
-    relation: rel
-  };
-});
-
+var allEdges = [];
 /** Community aggregates (immutable source; never sort in place). */
-var communityAggregates = _payloadData.aggregates;
-
-// ---------------------------------------------------------------------------
-// Indexes built once at load
-// ---------------------------------------------------------------------------
+var communityAggregates = [];
 /** nodeId -> communityId */
 var nodeCommMap = {};
-allNodes.forEach(function(n) {
-  if (n.community_id !== undefined && n.community_id !== null) {
-    nodeCommMap[n.id] = n.community_id;
-  }
-});
-
 /** communityId -> [node, ...] */
 var commToNodes = {};
-allNodes.forEach(function(n) {
-  var cid = (n.community_id !== undefined && n.community_id !== null) ? n.community_id : -1;
-  if (!commToNodes[cid]) commToNodes[cid] = [];
-  commToNodes[cid].push(n);
-});
-
-/** nodeId -> Set<nodeId> (adjacency for BFS) */
+/** nodeId -> [nodeId, ...] (undirected adjacency for BFS) */
 var adjMap = {};
-allEdges.forEach(function(e) {
-  if (!adjMap[e.from]) adjMap[e.from] = [];
-  if (!adjMap[e.to])   adjMap[e.to]   = [];
-  adjMap[e.from].push(e.to);
-  adjMap[e.to].push(e.from);
-});
-
 /** communityId -> label (from aggregates) */
 var commLabel = {};
-communityAggregates.forEach(function(c) { commLabel[c.id] = c.label; });
-
 /** communityId -> color */
 var commColor = {};
-communityAggregates.forEach(function(c) { commColor[c.id] = c.color; });
-
 /** communityId -> composition record (null on legacy graphs) */
 var commComposition = {};
-communityAggregates.forEach(function(c) { commComposition[c.id] = c.composition || null; });
-
 /** nodeId -> node (O(1) existence checks for restore and path search) */
 var nodeById = Object.create(null);
-allNodes.forEach(function(n) { nodeById[n.id] = n; });
+
+/**
+ * Expand the interned payload and build the indexes, once. Nothing keeps a
+ * reference to the payload's node and edge arrays afterwards (only the
+ * strings they share and the small aggregates list), so a fetched payload is
+ * released after boot instead of living beside its expansion.
+ */
+function indexPayload(payload) {
+  var nodeIdStrings = payload.strings;
+  var fileStrings = payload.files;
+  var kindStrings = payload.kinds;
+  var relationStrings = payload.relations;
+
+  allNodes = payload.nodes.map(function(n, i) {
+    return {
+      id:           nodeIdStrings[i],
+      label:        n.label,
+      source_file:  fileStrings[n.file_idx],
+      source:       n.source,
+      line:         n.line,
+      community_id: n.community_id,
+      degree:       n.degree,
+      is_bridge:    n.is_bridge,
+      kind:         kindStrings[n.kind_idx],
+      file_type:    n.file_type
+    };
+  });
+
+  allEdges = payload.edges.map(function(e) {
+    return {
+      from:     nodeIdStrings[e[0]],
+      to:       nodeIdStrings[e[1]],
+      relation: relationStrings[e[2]]
+    };
+  });
+
+  communityAggregates = payload.aggregates || [];
+
+  nodeCommMap = {};
+  commToNodes = {};
+  nodeById = Object.create(null);
+  allNodes.forEach(function(n) {
+    var hasComm = n.community_id !== undefined && n.community_id !== null;
+    if (hasComm) nodeCommMap[n.id] = n.community_id;
+    var cid = hasComm ? n.community_id : -1;
+    if (!commToNodes[cid]) commToNodes[cid] = [];
+    commToNodes[cid].push(n);
+    nodeById[n.id] = n;
+  });
+
+  adjMap = {};
+  allEdges.forEach(function(e) {
+    if (!adjMap[e.from]) adjMap[e.from] = [];
+    if (!adjMap[e.to])   adjMap[e.to]   = [];
+    adjMap[e.from].push(e.to);
+    adjMap[e.to].push(e.from);
+  });
+
+  commLabel = {};
+  commColor = {};
+  commComposition = {};
+  communityAggregates.forEach(function(c) {
+    commLabel[c.id] = c.label;
+    commColor[c.id] = c.color;
+    commComposition[c.id] = c.composition || null;
+  });
+
+  knownFacetKeys = null;  // rebuilt from this graph on first use
+}
 
 // ---------------------------------------------------------------------------
 // Relation-keyed edge styling (defined once, applied per renderer call)
@@ -170,7 +184,8 @@ function loadState() {
   return restoreState(hash, loadSessionState());
 }
 
-viewerState = loadState();
+// Loaded from the URL / sessionStorage once the graph data is indexed (startViewer).
+viewerState = initialState();
 
 // ---------------------------------------------------------------------------
 // One-dispatcher pattern
@@ -1880,7 +1895,11 @@ function initNavigation() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+/** Index the payload, restore the position and wire the page. */
+function startViewer(payload) {
+  indexPayload(payload);
+  viewerState = loadState();
+
   // Depth selector (select element)
   var depthSelect = depthSelectEl();
   if (depthSelect) {
@@ -1923,4 +1942,96 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Initial render
   render();
+  var loading = document.getElementById('loading');
+  if (loading) loading.style.display = 'none';
+}
+
+// ---------------------------------------------------------------------------
+// Boot (openspec change `viewer-remote-boot`)
+//   Embedded mode: the document inlines the payload (_payloadData).
+//   Remote mode: the payload marker is null and the document names the
+//   endpoint (<meta name="graphos-payload-api">, default api/payload);
+//   graphos serve answers the same interned payload there. The payload is
+//   fetched once, parsed once by response.json(), indexed, then released.
+//   On file:// nothing is fetched and the page says how to open the graph.
+// ---------------------------------------------------------------------------
+
+var DEFAULT_PAYLOAD_API = 'api/payload';
+
+var FILE_PROTOCOL_MESSAGE =
+  'This graph is too large to be embedded in graph.html, so it cannot be opened as a file. '
+  + 'Serve it with graphos serve (graphos serve --dir <output-dir>) and open the served graph.html, '
+  + 'or open it in graphos-studio.';
+
+/** Settles once the viewer has booted (true) or shown why it cannot (false). */
+var bootPromise = null;
+
+function embeddedPayload() {
+  return (typeof _payloadData !== 'undefined' && _payloadData !== null) ? _payloadData : null;
+}
+
+function metaContent(name) {
+  var el = document.querySelector ? document.querySelector('meta[name="' + name + '"]') : null;
+  return el && el.getAttribute ? el.getAttribute('content') : null;
+}
+
+function showBootMessage(text, isError) {
+  var el = document.getElementById('loading');
+  if (!el) return;
+  el.textContent = text;
+  el.style.display = 'block';
+  if (el.classList) {
+    if (isError) el.classList.add('boot-error'); else el.classList.remove('boot-error');
+  }
+}
+
+function isPayloadShape(p) {
+  return !!p && Array.isArray(p.strings) && Array.isArray(p.nodes) && Array.isArray(p.edges)
+    && Array.isArray(p.files) && Array.isArray(p.kinds) && Array.isArray(p.relations)
+    && p.nodes.length === p.strings.length;
+}
+
+/** Fetch the payload a remote-mode document names. Rejects with an Error
+    whose message is meant for the reader. */
+function loadRemotePayload() {
+  var protocol = (window.location && window.location.protocol) || '';
+  if (protocol === 'file:') return Promise.reject(new Error(FILE_PROTOCOL_MESSAGE));
+  var url = metaContent('graphos-payload-api') || DEFAULT_PAYLOAD_API;
+  showBootMessage('Loading the graph from graphos serve\u2026', false);
+  return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then(function(r) {
+      if (r.ok) return r.json();
+      // The server explains a refusal (413: too large for this viewer).
+      return r.json().catch(function() { return null; }).then(function(body) {
+        var reason = body && body.error ? body.error : ('HTTP ' + r.status);
+        var hint = body && body.hint ? ' \u2014 ' + body.hint : '';
+        throw new Error('Could not load the graph from graphos serve: ' + reason + hint + '.');
+      });
+    }, function() {
+      throw new Error('Could not reach graphos serve to load the graph. '
+        + 'Check that it is running with its API enabled (not --no-api), then reload.');
+    })
+    .then(function(payload) {
+      if (!isPayloadShape(payload)) throw new Error('graphos serve answered something that is not a graph payload.');
+      return payload;
+    });
+}
+
+function bootViewer() {
+  var embedded = embeddedPayload();
+  if (embedded) {
+    startViewer(embedded);
+    return Promise.resolve(true);
+  }
+  return loadRemotePayload().then(function(payload) {
+    startViewer(payload);
+    return true;
+  }, function(err) {
+    showBootMessage(err && err.message ? err.message : String(err), true);
+    return false;
+  });
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  bootPromise = bootViewer();
 });

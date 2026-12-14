@@ -13,6 +13,9 @@ Frontend of Graphos, split out of the Haskell monorepo (openspec change
 - **HTML viewer assets** — `viewer.js`, `viewer.css` and the vendored
   vis-network renderer, served at runtime by `graphos serve` from the bundle
   built here (no longer embedded into the Haskell binary at compile time).
+  The viewer reads the payload inlined in `graph.html`; a remote-mode
+  document (above Graphos' embed threshold) is booted from `graphos serve`'s
+  `GET /api/payload` instead.
 - **`openspec-view` package** — the `graphos view` backend (OpenSpec change
   list, artifact view, spec diff, state dashboard) as a standalone `base`-only
   Haskell package, `openspec-view/openspec-view.cabal`. It reads an

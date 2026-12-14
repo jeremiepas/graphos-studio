@@ -65,13 +65,22 @@ const key = async (k, code, vk, text) => {
   await send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
   await sleep(150);
 };
-/** Wait until the viewer has booted (navigation wired) after a page load. */
+/** Wait until the viewer has booted after a page load: bootPromise exists
+    from DOMContentLoaded on and settles once the graph is indexed (remote mode
+    fetches it first). A boot that ends in a message fails the step. */
 const booted = async () => {
-  for (let i = 0; i < 100; i++) {
-    const ok = await send('Runtime.evaluate', {
-      expression: "typeof viewerState !== 'undefined' && typeof navIndex !== 'undefined' && document.readyState === 'complete'",
+  for (let i = 0; i < 150; i++) {
+    const ready = await send('Runtime.evaluate', {
+      expression: "document.readyState === 'complete' && typeof bootPromise !== 'undefined' && bootPromise !== null",
       returnByValue: true }).catch(() => null);
-    if (ok && ok.result && ok.result.value === true) { await sleep(500); return; }
+    if (ready && ready.result && ready.result.value === true) {
+      const ok = await send('Runtime.evaluate', { expression: 'bootPromise', awaitPromise: true, returnByValue: true });
+      if (!ok.result || ok.result.value !== true) {
+        throw new Error('viewer did not boot: ' + (await evaluate("document.getElementById('loading').textContent")));
+      }
+      await sleep(500);
+      return;
+    }
     await sleep(200);
   }
   throw new Error('viewer did not boot');
@@ -117,8 +126,13 @@ try {
   await send('Page.navigate', { url: 'about:blank' });
   await sleep(300);
   requests.length = 0;
+  const t0 = Date.now();
   await send('Page.navigate', { url: url + deep });
   await booted();
+  await send('HeapProfiler.collectGarbage').catch(() => null);
+  const heap = await evaluate('performance.memory ? performance.memory.usedJSHeapSize : null');
+  const nodes = await evaluate('allNodes.length');
+  console.log(`info boot ${Date.now() - t0} ms (incl. 500 ms settle), ${nodes} nodes, JS heap ${heap === null ? '?' : Math.round(heap / 1048576) + ' MiB'} after GC`);
   let s = await snapshot();
   check('deep link restores community + node + open panel',
         s.nav.depth === 'Community' && s.nav.selection === pick.ca && s.nav.node === pick.a && s.panel === 'block', s);
