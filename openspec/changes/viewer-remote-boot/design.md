@@ -25,7 +25,7 @@ The view selector (json-graph-web-view, #43) expands payloads through `expandPay
 **Trade-off.** The first version of this change dropped the fetched payload after indexing, to save memory. Keeping it costs one parsed payload beside its expansion. The alternative was refetching (and reparsing) the whole payload each time a view is left, which is slower than holding it, and it is what embedded mode already pays.
 - `response.json()` still parses the body once.
 - Nothing else holds the payload. A test checks that `pipelinePayload` is its only holder.
-- On the 300,000-node / 637,869-edge synthetic graph (59.5 MB payload) the JS heap after GC was 102 MiB once booted in the first version; the figure with the payload kept is in the PR.
+- Measured on the 300,000-node / 637,869-edge synthetic graph (59.5 MB payload), JS heap after GC once booted: 102 MiB when the payload was dropped, 145 MiB with it kept. A return from a view costs no request.
 
 ### D3 — State restore after expansion, views after the boot
 
