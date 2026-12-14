@@ -7,7 +7,8 @@ When Graphos writes `graph.html` in remote mode (an estimated payload above the 
 - The viewer boots in two modes. In embedded mode it uses the inline payload, as today. In remote mode it fetches the payload once from the endpoint the document names (`<meta name="graphos-payload-api">`, default `api/payload`, served by `graphos serve`), then boots the same way.
 - Opened from `file://`, a remote-mode document shows a message saying how to open it (graphos serve, or graphos-studio). It sends no request and throws no error.
 - A failed load (server unreachable, an HTTP error such as the server's 413 above its cap, an answer that is not a payload) shows the reason in place of the graph.
-- The fetched payload is parsed once and released after indexing. Only the viewer's own expanded structures stay in memory.
+- The fetched payload is parsed once and kept as the pipeline payload, exactly like an inline one, so the view selector and Back return to the pipeline graph without refetching (design.md D2 records the trade-off).
+- A view address (`v=`) is handled after the asynchronous boot: the view selector waits for it.
 - Node tests cover remote boot with a fake fetch, the `file://` message and each failure. `browser-smoke.mjs` waits for the boot to settle in either mode.
 
 ## Capabilities

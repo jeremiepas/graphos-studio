@@ -211,8 +211,11 @@ function makeWindow(initialHash, protocol, historyApi) {
     fire('popstate', { state: entries[index].state });
     if (entries[index].hash !== oldHash) fire('hashchange', {});
   };
+  const origin = protocol === 'file:' ? 'null' : protocol + '//127.0.0.1:8080';
   const location = {
     protocol,
+    origin,
+    get href() { return (protocol === 'file:' ? 'file:///tmp/out' : origin) + '/graph.html' + entries[index].hash; },
     get hash() { return entries[index].hash; },
     set hash(h) {
       // A typed or assigned fragment: a new entry with no state.
@@ -336,7 +339,7 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
       return fetchImpl ? fetchImpl(url, init) : Promise.reject(new Error('offline'));
     },
     confirm: () => true,
-    setTimeout, clearTimeout, console
+    setTimeout, clearTimeout, console, URL
   });
   vm.runInContext(viewerSource, context, { filename: 'viewer.js' });
   document.fire('DOMContentLoaded', {});
