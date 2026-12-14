@@ -35,14 +35,21 @@ var commColor = {};
 /** True while the rendered payload is not the embedded pipeline payload. */
 var externalPayloadActive = false;
 
+/**
+ * Expand an interned payload and build every index from it. All work is done
+ * in locals and swapped in at the end, so a payload that fails to expand
+ * leaves the current graph untouched. Indexes keyed by node or community id
+ * have no prototype, so ids such as "constructor" or "__proto__" are plain keys.
+ */
 function expandPayload(payload) {
   var p = payload || {};
   var nodeIdStrings = p.strings || [];
   var fileStrings = p.files || [];
   var kindStrings = p.kinds || [];
   var relationStrings = p.relations || [];
+  var edgeLabels = p.edge_labels || [];
 
-  allNodes = (p.nodes || []).map(function(n, i) {
+  var nodes = (p.nodes || []).map(function(n, i) {
     return {
       id:           nodeIdStrings[i],
       label:        n.label,
@@ -53,44 +60,57 @@ function expandPayload(payload) {
       degree:       n.degree,
       is_bridge:    n.is_bridge,
       kind:         kindStrings[n.kind_idx],
-      file_type:    n.file_type
+      file_type:    n.file_type,
+      view_title:   typeof n.title === 'string' ? n.title : undefined
     };
   });
 
-  allEdges = (p.edges || []).map(function(e) {
-    return {
+  var edges = (p.edges || []).map(function(e, i) {
+    var edge = {
       from:     nodeIdStrings[e[0]],
       to:       nodeIdStrings[e[1]],
       relation: relationStrings[e[2]]
     };
+    if (typeof edgeLabels[i] === 'string') edge.label = edgeLabels[i];
+    return edge;
   });
 
-  communityAggregates = p.aggregates || [];
+  var aggregates = p.aggregates || [];
+  if (!Array.isArray(aggregates)) throw new TypeError('payload aggregates must be an array');
 
-  nodeCommMap = {};
-  commToNodes = {};
-  allNodes.forEach(function(n) {
+  var commMap = Object.create(null);
+  var byComm = Object.create(null);
+  nodes.forEach(function(n) {
     var known = n.community_id !== undefined && n.community_id !== null;
-    if (known) nodeCommMap[n.id] = n.community_id;
+    if (known) commMap[n.id] = n.community_id;
     var cid = known ? n.community_id : -1;
-    if (!commToNodes[cid]) commToNodes[cid] = [];
-    commToNodes[cid].push(n);
+    if (!byComm[cid]) byComm[cid] = [];
+    byComm[cid].push(n);
   });
 
-  adjMap = {};
-  allEdges.forEach(function(e) {
-    if (!adjMap[e.from]) adjMap[e.from] = [];
-    if (!adjMap[e.to])   adjMap[e.to]   = [];
-    adjMap[e.from].push(e.to);
-    adjMap[e.to].push(e.from);
+  var adj = Object.create(null);
+  edges.forEach(function(e) {
+    if (!adj[e.from]) adj[e.from] = [];
+    if (!adj[e.to])   adj[e.to]   = [];
+    adj[e.from].push(e.to);
+    adj[e.to].push(e.from);
   });
 
-  commLabel = {};
-  commColor = {};
-  communityAggregates.forEach(function(c) {
-    commLabel[c.id] = c.label;
-    commColor[c.id] = c.color;
+  var labels = Object.create(null);
+  var colors = Object.create(null);
+  aggregates.forEach(function(c) {
+    labels[c.id] = c.label;
+    colors[c.id] = c.color;
   });
+
+  allNodes = nodes;
+  allEdges = edges;
+  communityAggregates = aggregates;
+  nodeCommMap = commMap;
+  commToNodes = byComm;
+  adjMap = adj;
+  commLabel = labels;
+  commColor = colors;
 }
 
 /** Whether the current payload has communities to aggregate. */
@@ -145,6 +165,9 @@ function initialState() {
 }
 
 function saveState(state) {
+  // A view loaded through the view selector is transient: its position must
+  // not overwrite the pipeline graph's saved position (json-graph-web-view).
+  if (externalPayloadActive) return;
   try {
     var s = JSON.stringify(state);
     if (s.length < 4096) {
@@ -463,7 +486,7 @@ function styledEdges(edges) {
   return edges.map(function(e) {
     var st = edgeStyle(e.relation);
     return Object.assign({}, e, {
-      title: e.relation,
+      title: e.label ? e.relation + ': ' + e.label : e.relation,
       color: st.color,
       dashes: st.dashes,
       width: st.width
@@ -481,7 +504,9 @@ function styledNodes(nodes) {
     var bg = commColor[n.community_id] || '#888';
     return Object.assign({}, n, {
       color: { background: bg, border: '#1a1a2e', highlight: bg, hover: bg },
-      title: (n.source_file || '') + (n.line ? ':' + n.line : '') + ' — ' + (commLabel[n.community_id] || ('Community ' + n.community_id))
+      title: n.view_title !== undefined
+        ? n.view_title
+        : (n.source_file || '') + (n.line ? ':' + n.line : '') + ' — ' + (commLabel[n.community_id] || ('Community ' + n.community_id))
     });
   });
 }

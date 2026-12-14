@@ -31,8 +31,10 @@
         entries.push({ value: v.id, text: title + ' (invalid)', disabled: true,
                        title: typeof v.error === 'string' ? v.error : 'invalid view' });
       } else {
-        entries.push({ value: v.id, text: title + ' (' + v.nodes + ' nodes, ' + v.edges + ' edges)',
-                       disabled: false, title: v.source || '' });
+        var counts = typeof v.nodes === 'number' && typeof v.edges === 'number'
+          ? ' (' + v.nodes + ' nodes, ' + v.edges + ' edges)' : '';
+        entries.push({ value: v.id, text: title + counts,
+                       disabled: false, title: typeof v.source === 'string' ? v.source : '' });
       }
     });
     return entries;
@@ -40,7 +42,7 @@
 
   /** Index of a string in an interning table, adding it when new. */
   function intern(table, index, s) {
-    if (!Object.prototype.hasOwnProperty.call(index, s)) {
+    if (!(s in index)) {
       index[s] = table.length;
       table.push(s);
     }
@@ -57,11 +59,15 @@
     var nodes = (view && view.nodes) || [];
     var edges = (view && view.edges) || [];
     var strings = [];
-    var files = [''], fileIdx = { '': 0 };
-    var kinds = [''], kindIdx = { '': 0 };
-    var relations = [], relIdx = {};
-    var idIdx = {};
-    var degree = {};
+    // Prototype-free indexes: ids such as "constructor" or "__proto__" are plain keys.
+    var files = [''], fileIdx = Object.create(null);
+    var kinds = [''], kindIdx = Object.create(null);
+    var relations = [], relIdx = Object.create(null);
+    var idIdx = Object.create(null);
+    var degree = Object.create(null);
+    var edgeLabels = [];
+    fileIdx[''] = 0;
+    kindIdx[''] = 0;
 
     nodes.forEach(function (n, i) { idIdx[n.id] = i; strings.push(n.id); degree[n.id] = 0; });
     var outEdges = [];
@@ -70,6 +76,7 @@
       degree[e.from] += 1;
       degree[e.to] += 1;
       outEdges.push([idIdx[e.from], idIdx[e.to], intern(relations, relIdx, e.relation || 'related')]);
+      edgeLabels.push(typeof e.label === 'string' ? e.label : null);
     });
     var outNodes = nodes.map(function (n) {
       var kind = n.group != null ? String(n.group) : (n.kind != null ? String(n.kind) : '');
@@ -82,11 +89,12 @@
         is_bridge: false,
         kind_idx: intern(kinds, kindIdx, kind),
         file_type: 0,
-        source: null
+        source: null,
+        title: typeof n.title === 'string' ? n.title : undefined
       };
     });
     return { nodes: outNodes, edges: outEdges, strings: strings, files: files,
-             kinds: kinds, relations: relations, aggregates: [] };
+             kinds: kinds, relations: relations, edge_labels: edgeLabels, aggregates: [] };
   }
 
   /** Header statistics line for a view. */
