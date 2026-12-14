@@ -494,7 +494,8 @@ until it can reach them.**
 | `src/Mnemo/` | the Mnemo page: entry, decoders, grouping, layout and SVG graph |
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
-| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
+| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, `view-selector.js`, vendored vis-network) served by `graphos serve`; `view-selector.js` lists the `graphos-out/views/` catalog (`/api/views`) and renders a chosen view through `window.graphosViewer.loadPayload` |
+| `tests/viewer/` | node unit tests of the view selector and the viewer's flat degradation: `node --test tests/viewer/*.test.js` |
 | `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |

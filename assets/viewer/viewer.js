@@ -9,79 +9,102 @@
 /** @typedef {{ depth: 'Overview'|'Community'|'Full'|'Custom', selection: string|null, hops: number, facets: object, searchResults: Array }} ViewerState */
 
 // ---------------------------------------------------------------------------
-// Expand interned payload
+// Payload loading (json-graph-web-view)
+// The expansion of the interned payload and every index built from it live in
+// expandPayload, so a view chosen in the view selector (view-selector.js) can
+// replace the embedded payload without reloading the page. A payload without
+// community aggregates renders flat: no Overview/Community depth.
 // ---------------------------------------------------------------------------
-const nodeIdStrings = _payloadData.strings;
-const fileStrings   = _payloadData.files;
-const kindStrings   = _payloadData.kinds;
-const relationStrings = _payloadData.relations;
-const rawNodes      = _payloadData.nodes;
-const rawEdges      = _payloadData.edges;
 
-/** All nodes expanded from the interned payload. */
-var allNodes = rawNodes.map(function(n, i) {
-  return {
-    id:           nodeIdStrings[i],
-    label:        n.label,
-    source_file:  fileStrings[n.file_idx],
-    source:       n.source,
-    line:         n.line,
-    community_id: n.community_id,
-    degree:       n.degree,
-    is_bridge:    n.is_bridge,
-    kind:         kindStrings[n.kind_idx],
-    file_type:    n.file_type
-  };
-});
-
-/** All edges expanded from the interned payload. */
-var allEdges = rawEdges.map(function(e) {
-  var rel = relationStrings[e[2]];
-  return {
-    from:     nodeIdStrings[e[0]],
-    to:       nodeIdStrings[e[1]],
-    relation: rel
-  };
-});
-
+/** All nodes expanded from the current payload. */
+var allNodes = [];
+/** All edges expanded from the current payload. */
+var allEdges = [];
 /** Community aggregates (immutable source; never sort in place). */
-var communityAggregates = _payloadData.aggregates;
-
-// ---------------------------------------------------------------------------
-// Indexes built once at load
-// ---------------------------------------------------------------------------
+var communityAggregates = [];
 /** nodeId -> communityId */
 var nodeCommMap = {};
-allNodes.forEach(function(n) {
-  if (n.community_id !== undefined && n.community_id !== null) {
-    nodeCommMap[n.id] = n.community_id;
-  }
-});
-
 /** communityId -> [node, ...] */
 var commToNodes = {};
-allNodes.forEach(function(n) {
-  var cid = (n.community_id !== undefined && n.community_id !== null) ? n.community_id : -1;
-  if (!commToNodes[cid]) commToNodes[cid] = [];
-  commToNodes[cid].push(n);
-});
-
-/** nodeId -> Set<nodeId> (adjacency for BFS) */
+/** nodeId -> [nodeId, ...] (adjacency for BFS) */
 var adjMap = {};
-allEdges.forEach(function(e) {
-  if (!adjMap[e.from]) adjMap[e.from] = [];
-  if (!adjMap[e.to])   adjMap[e.to]   = [];
-  adjMap[e.from].push(e.to);
-  adjMap[e.to].push(e.from);
-});
-
 /** communityId -> label (from aggregates) */
 var commLabel = {};
-communityAggregates.forEach(function(c) { commLabel[c.id] = c.label; });
-
 /** communityId -> color */
 var commColor = {};
-communityAggregates.forEach(function(c) { commColor[c.id] = c.color; });
+/** True while the rendered payload is not the embedded pipeline payload. */
+var externalPayloadActive = false;
+
+function expandPayload(payload) {
+  var p = payload || {};
+  var nodeIdStrings = p.strings || [];
+  var fileStrings = p.files || [];
+  var kindStrings = p.kinds || [];
+  var relationStrings = p.relations || [];
+
+  allNodes = (p.nodes || []).map(function(n, i) {
+    return {
+      id:           nodeIdStrings[i],
+      label:        n.label,
+      source_file:  fileStrings[n.file_idx],
+      source:       n.source,
+      line:         n.line,
+      community_id: n.community_id,
+      degree:       n.degree,
+      is_bridge:    n.is_bridge,
+      kind:         kindStrings[n.kind_idx],
+      file_type:    n.file_type
+    };
+  });
+
+  allEdges = (p.edges || []).map(function(e) {
+    return {
+      from:     nodeIdStrings[e[0]],
+      to:       nodeIdStrings[e[1]],
+      relation: relationStrings[e[2]]
+    };
+  });
+
+  communityAggregates = p.aggregates || [];
+
+  nodeCommMap = {};
+  commToNodes = {};
+  allNodes.forEach(function(n) {
+    var known = n.community_id !== undefined && n.community_id !== null;
+    if (known) nodeCommMap[n.id] = n.community_id;
+    var cid = known ? n.community_id : -1;
+    if (!commToNodes[cid]) commToNodes[cid] = [];
+    commToNodes[cid].push(n);
+  });
+
+  adjMap = {};
+  allEdges.forEach(function(e) {
+    if (!adjMap[e.from]) adjMap[e.from] = [];
+    if (!adjMap[e.to])   adjMap[e.to]   = [];
+    adjMap[e.from].push(e.to);
+    adjMap[e.to].push(e.from);
+  });
+
+  commLabel = {};
+  commColor = {};
+  communityAggregates.forEach(function(c) {
+    commLabel[c.id] = c.label;
+    commColor[c.id] = c.color;
+  });
+}
+
+/** Whether the current payload has communities to aggregate. */
+function hasAggregates() {
+  return communityAggregates.length > 0;
+}
+
+/** Depth to use when the payload cannot show the requested one. */
+function supportedDepth(depth) {
+  if (!hasAggregates() && (depth === 'Overview' || depth === 'Community')) return 'Full';
+  return depth;
+}
+
+expandPayload(_payloadData);
 
 // ---------------------------------------------------------------------------
 // Relation-keyed edge styling (defined once, applied per renderer call)
@@ -118,7 +141,7 @@ var drilldownEdgesDataset = null;
 var currentHighlightedNodes = null;
 
 function initialState() {
-  return { depth: 'Overview', selection: null, hops: 2, facets: {}, searchResults: [] };
+  return { depth: supportedDepth('Overview'), selection: null, hops: 2, facets: {}, searchResults: [] };
 }
 
 function saveState(state) {
@@ -145,6 +168,7 @@ function loadState() {
             parsed.depth = 'Overview';
           }
         }
+        parsed.depth = supportedDepth(parsed.depth);
         return parsed;
       }
     }
@@ -583,6 +607,7 @@ function render() {
   // Sync depth selector UI
   var depthSelect = document.getElementById('depthSelect');
   if (depthSelect) depthSelect.value = viewerState.depth.toLowerCase();
+  syncDepthOptions();
 
   // Sync hops input visibility
   var hopsInput = document.getElementById('hopsInput');
@@ -817,6 +842,7 @@ function fetchSignature(nodeId) {
   if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
     return; // Degrade silently on file://
   }
+  if (externalPayloadActive) return; // /api/explain knows the pipeline graph only
 
   // Try /api/explain
   try {
@@ -862,7 +888,7 @@ function showSearchResults(query) {
 
   // Try API if served, fall back to substring
   var isFileUrl = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
-  if (!isFileUrl) {
+  if (!isFileUrl && !externalPayloadActive) {
     tryApiSearch(query, el, list, countEl);
   } else {
     renderSubstringResults(query, el, list, countEl);
@@ -1081,3 +1107,61 @@ document.addEventListener('DOMContentLoaded', function() {
   // Initial render
   render();
 });
+
+// ---------------------------------------------------------------------------
+// Payload replacement hook for the view selector (json-graph-web-view)
+// ---------------------------------------------------------------------------
+
+/** Enable Overview/Community only when the payload has aggregates. */
+function syncDepthOptions() {
+  ['depthSelect', 'depthSelector'].forEach(function(id) {
+    var sel = document.getElementById(id);
+    if (!sel || !sel.options) return;
+    for (var i = 0; i < sel.options.length; i++) {
+      var v = sel.options[i].value;
+      if (v === 'overview' || v === 'community') sel.options[i].disabled = !hasAggregates();
+    }
+    sel.value = viewerState.depth.toLowerCase();
+  });
+}
+
+/**
+ * Render another interned payload on the same canvas: reset the state for
+ * it (depth, selection, hops, facets), clear the search and the detail panel,
+ * update the header, and render. `meta` = { title, stats, external }.
+ */
+function loadPayload(payload, meta) {
+  var m = meta || {};
+  expandPayload(payload);
+  externalPayloadActive = !!m.external;
+  if (network) { network.destroy(); network = null; }
+  overviewNodesDataset = overviewEdgesDataset = null;
+  drilldownNodesDataset = drilldownEdgesDataset = null;
+  currentHighlightedNodes = null;
+
+  var input = document.getElementById('searchInput');
+  if (input) input.value = '';
+  var results = document.getElementById('searchResults');
+  if (results) results.classList.remove('active');
+  var list = document.getElementById('resultsList');
+  if (list) list.innerHTML = '';
+  var info = document.getElementById('selectedInfo');
+  if (info) info.style.display = 'none';
+  var titleEl = document.getElementById('headerTitle');
+  if (titleEl && typeof m.title === 'string') titleEl.textContent = m.title;
+  var statsEl = document.querySelector('header .stats');
+  if (statsEl && typeof m.stats === 'string') statsEl.textContent = m.stats;
+
+  viewerState = initialState();
+  saveState(viewerState);
+  render();
+}
+
+if (typeof window !== 'undefined') {
+  window.graphosViewer = {
+    loadPayload: loadPayload,
+    embeddedPayload: function() { return _payloadData; },
+    hasAggregates: hasAggregates,
+    supportedDepth: supportedDepth
+  };
+}
