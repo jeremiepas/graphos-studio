@@ -43,6 +43,10 @@ COPIED=(
   "delivery-approve.json:merged"
   "delivery-approve-given.json:merged"
   "delivery-approve-unknown.json:merged"
+  # mnemo-step-run-actions. A third field names the source file when the copy
+  # is kept under another name.
+  "control-rerun.json:merged"
+  "step-run-links.json:merged:step-run.json"
   # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4): the
   # board an approval summary reads, and every space. A third column, when
   # given, names the source file when it is named otherwise.

@@ -239,8 +239,9 @@ interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
 `POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
-Start, Stop and Beat now of an orchestrator described below, and the approval
-of a delivery described below. The selection and the CSRF token live in the
+Start, Stop and Beat now of an orchestrator described below, the approval
+of a delivery described below, and `POST /api/runs/<run>/rerun` (the two
+reruns described below). The selection and the CSRF token live in the
 console session, not in the browser. A failed read keeps the last data and
 offers a retry; a `403` refuses a note a space will not hold, and an empty note
 with no session clears.
@@ -267,6 +268,47 @@ The decoder is tested against a fixture copied byte for byte from `poc-graphos`
 `origin/main` `mnemo/test/fixtures/console-api`. The shape differences the real
 fixture showed, and the live check, are in
 `openspec/changes/mnemo-proposal-summary/verification.md`.
+
+### Step run panel and reruns
+
+`mnemo-step-run-actions`. Clicking a node with a step run (or pressing Enter or
+Space on it) opens the step run panel. Besides the status, attempt, tokens and
+reason, it shows:
+
+- **Output**: the step run's `output`, read-only, a string as its text and any
+  other JSON value pretty-printed, in a block that scrolls instead of growing
+  the page, with a copy action; "This step run recorded no output." otherwise.
+- **Trace**: a link to the console's step-run page (`page` of
+  `/api/step-runs/<step-run>`), which shows the model calls, opened in a new tab
+  (`rel="noopener noreferrer"`), with the trace mode, the number of model calls
+  and whether content was recorded. A console older than `poc-graphos`
+  `console-step-run-links` gives no `page`: the panel says the trace is not
+  available and shows no link.
+- **Rerun step**, for a `failed` or `passed` step run: `POST
+  /api/runs/<run>/rerun` `{"by", "step", "note"?}`. It reopens the step and the
+  steps after it, then the console launches the run. A step that never ran, runs
+  or waits for a person offers nothing; a cancelled run or a run a process holds
+  shows the control disabled with the reason.
+
+A `failed` run offers **Put back in queue** above its graph. It posts the same
+route with `{"by", "last_failed": true, "note"?}`: the console reopens the last
+failed step and the steps after it and **launches the run at once**; it is not
+left waiting in the queue (the console has no queue-without-launch write). Both
+reruns need the name typed beside them (the same name as the other writes), are
+disabled while posted, show the console's refusal inline and change nothing on a
+refusal; on `200` the page shows the run's status and the launch's pid and log,
+puts the run and steps the console answered in place of the stored ones (so a
+reopened step or a requeued run no longer offers a second press), then reads
+the run, its graph, the run list and the step run again. Rerun step reads the
+step's status on the run's board, not the status of an older step run.
+
+The console writes only the space it was started with (`mnemo web`'s configured
+space), whatever space the session selected for its reads, and `/api/session`
+does not say which one that is. A rerun of a run of another selected space is
+refused with `404`; the page shows that refusal with this explanation.
+
+The run filter offers **queued** for the runs stopped by `queued`, waiting for a
+worker or a slot; their badge reads `queued` with the warning tone.
 
 ### Run names
 

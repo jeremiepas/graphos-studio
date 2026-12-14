@@ -33,6 +33,7 @@ port module Mnemo.Api exposing
     , getSpaces
     , getStepRun
     , getWorkflows
+    , rerun
     , saveNote
     , saveTheme
     , selectSpace
@@ -51,6 +52,7 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
+import Mnemo.RunControl as RunControl
 import Url
 
 
@@ -87,6 +89,7 @@ writes =
     , "POST /api/orchestrators/<name>/stop"
     , "POST /api/orchestrators/<name>/beat"
     , "POST /api/deliveries/<issue>/approvals/<approval>"
+    , "POST /api/runs/<run>/rerun"
     ]
 
 
@@ -743,3 +746,58 @@ stopOrchestrator name config toMsg =
 beatOrchestrator : String -> { csrf : String, by : String } -> (Result Error WriteOutcome -> msg) -> Cmd msg
 beatOrchestrator name config toMsg =
     writeOrchestrator name "beat" config toMsg
+
+
+{-| The rerun of a step or of a run's last failed step (`mnemo-step-run-actions`):
+`POST /api/runs/<run>/rerun` with the session's `X-CSRF-Token` and the JSON body
+of `RunControl.rerunRequest`. A `200` answers the run and its launch; every
+refusal is decoded with the console's reason; a `401` is the session, as
+everywhere else.
+-}
+rerun :
+    String
+    -> RunControl.Target
+    -> { csrf : String, by : String, note : String }
+    -> (Result Error RunControl.Outcome -> msg)
+    -> Cmd msg
+rerun run target config toMsg =
+    let
+        request =
+            RunControl.rerunRequest run target config
+    in
+    Http.request
+        { method = request.method
+        , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+        , url = request.url
+        , body = Http.jsonBody request.body
+        , expect = expectRerun toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+expectRerun : (Result Error RunControl.Outcome -> msg) -> Http.Expect msg
+expectRerun toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        RunControl.outcomeFrom metadata.statusCode body
+                            |> Result.mapError BadBody
+
+                Http.GoodStatus_ metadata body ->
+                    RunControl.outcomeFrom metadata.statusCode body
+                        |> Result.mapError BadBody

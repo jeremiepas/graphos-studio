@@ -92,6 +92,8 @@ makeRun key status maybeTokens =
     , waiting = 0
     , tokens = maybeTokens
     , params = Nothing
+    , stoppedBy = Nothing
+    , held = False
     }
 
 
@@ -148,6 +150,8 @@ startAnswer =
                 , waiting = 0
                 , tokens = Nothing
                 , params = Nothing
+                , stoppedBy = Nothing
+                , held = False
                 }
             , steps = []
             , launch = { pid = 0, log = Nothing }
@@ -181,6 +185,9 @@ proposalStepRun =
             , cardTokens = 0
             , promptTokens = 0
             , output = Nothing
+            , outputText = Nothing
+            , page = Nothing
+            , trace = Nothing
             }
 
 
@@ -190,7 +197,7 @@ threadDetail =
         base =
             D.decodeString Decode.runDetailDecoder Fixtures.runJson
                 |> Result.withDefault
-                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing Nothing) (List.head runs)
+                    { run = Maybe.withDefault (Run "" "" "" "" Nothing 0 0 Nothing Nothing Nothing False) (List.head runs)
                     , steps = []
                     }
 
@@ -550,6 +557,7 @@ suite =
                         , "POST /api/orchestrators/<name>/stop"
                         , "POST /api/orchestrators/<name>/beat"
                         , "POST /api/deliveries/<issue>/approvals/<approval>"
+                        , "POST /api/runs/<run>/rerun"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|
@@ -1533,6 +1541,9 @@ suite =
                             , promptTokens = 0
                             , output =
                                 Just "{ \"number\": 18, \"url\": \"https://github.com/x/y/pull/18\" }"
+                            , outputText = Nothing
+                            , page = Nothing
+                            , trace = Nothing
                             }
 
                         baseThread =

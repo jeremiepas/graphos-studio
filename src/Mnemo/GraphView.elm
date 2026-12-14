@@ -6,7 +6,7 @@ render, the state and messages live in `Mnemo.State`.
 -}
 
 import Dict
-import Html exposing (Html, a, code, div, span, text)
+import Html exposing (Html, a, code, div, pre, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
@@ -16,7 +16,8 @@ import Mnemo.Format as Format
 import Mnemo.Layout as Layout
 import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
 import Mnemo.Proposal as Proposal
-import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId)
+import Mnemo.RunControl as RunControl
+import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId, rerunAvailability, stepOfOpenStepRun)
 import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Mnemo.Thread as Thread
@@ -546,6 +547,7 @@ viewGraph model graph =
     div []
         [ div [ A.class "mnemo-detail-title" ]
             (viewRunTitle model graph)
+        , viewRequeue model
         , div [ A.class "mnemo-graph-layout" ]
             [ div [ A.class "mnemo-graph-main" ]
                 [ viewGraphToolbar viewport
@@ -904,4 +906,290 @@ viewStepRun model =
 
                             Just reason ->
                                 div [ A.class "mnemo-run-meta" ] [ text ("reason " ++ reason) ]
+                        , viewStepRerun model
+                        , viewTraceLink detail
+                        , viewOutput detail
                         ]
+
+
+{-| The step run's output, read-only: a string as its text, any other value
+pretty-printed, in a block that scrolls instead of growing the page, with a
+copy action. A step run with no output says so. -}
+viewOutput : Decode.StepRunDetail -> Html Msg
+viewOutput detail =
+    div [ A.class "mnemo-step-section" ]
+        (case detail.outputText of
+            Nothing ->
+                [ div [ A.class "mnemo-run-title" ] [ text "Output" ]
+                , div [ A.class "muted" ] [ text "This step run recorded no output." ]
+                ]
+
+            Just output ->
+                [ div [ A.class "mnemo-step-output-head" ]
+                    [ span [ A.class "mnemo-run-title" ] [ text "Output" ]
+                    , UI.copyButton
+                        { value = output
+                        , label = "Copy the output"
+                        , onPress = CopyDetail output
+                        }
+                    ]
+                , pre
+                    [ A.class "mnemo-step-output"
+                    , A.tabindex 0
+                    , A.attribute "role" "region"
+                    , A.attribute "aria-label" "Output of the step run"
+                    ]
+                    [ text output ]
+                ]
+        )
+
+
+{-| The link to the console's step-run page, which shows the model calls of the
+trace, opened in a new tab so the Mnemo page stays where it is. Without a
+`page` (an older console) the panel says the trace is not available and shows
+no link. -}
+viewTraceLink : Decode.StepRunDetail -> Html Msg
+viewTraceLink detail =
+    div [ A.class "mnemo-step-section mnemo-step-trace" ]
+        (span [ A.class "mnemo-run-title" ] [ text "Trace" ]
+            :: (case detail.page |> Maybe.andThen samePath of
+                    Nothing ->
+                        [ span [ A.class "muted" ] [ text "Not available: this console does not link the step run's page." ] ]
+
+                    Just page ->
+                        [ a
+                            [ A.href page
+                            , A.target "_blank"
+                            , A.rel "noopener noreferrer"
+                            , A.class "mnemo-run-pr"
+                            , A.attribute "aria-label" "Open the step run's trace in a new tab"
+                            ]
+                            [ text "Open the trace ↗" ]
+                        , span [ A.class "mnemo-run-meta" ] [ text (traceText detail.trace) ]
+                        ]
+               )
+        )
+
+
+{-| A `page` is used as a link only when it is a path on the console's own
+origin: it starts with one `/`. Anything else is shown as not available.
+-}
+samePath : String -> Maybe String
+samePath page =
+    if String.startsWith "/" page && not (String.startsWith "//" page) then
+        Just page
+
+    else
+        Nothing
+
+
+traceText : Maybe Decode.TraceSummary -> String
+traceText maybeTrace =
+    case maybeTrace of
+        Nothing ->
+            "no trace was recorded; the page shows the card and the output"
+
+        Just trace ->
+            trace.mode
+                ++ " · "
+                ++ String.fromInt trace.modelCalls
+                ++ (if trace.modelCalls == 1 then
+                        " model call"
+
+                    else
+                        " model calls"
+                   )
+                ++ (if trace.content then
+                        " · content recorded"
+
+                    else
+                        case trace.unavailable of
+                            Just why ->
+                                " · " ++ why
+
+                            Nothing ->
+                                ""
+                   )
+
+
+{-| Rerun step, for the step run open in the panel: absent for a step that never
+ran, runs or waits; disabled with the reason for a cancelled or held run or a
+missing name. -}
+viewStepRerun : Model -> Html Msg
+viewStepRerun model =
+    case ( model.selectedRun, stepOfOpenStepRun model ) of
+        ( Just run, Just step ) ->
+            let
+                target =
+                    RunControl.RerunStep step
+            in
+            viewRerunControl model
+                run
+                target
+                { label = "Rerun step"
+                , inputs = rerunAvailability RunControl.RerunLastFailed model == RunControl.Absent
+                , explain = "Reopens " ++ step ++ " and the steps after it, then launches the run."
+                , onPress = RerunStep step
+                }
+
+        _ ->
+            text ""
+
+
+{-| Put back in queue, in the header of a failed run, with what it does said
+next to it. -}
+viewRequeue : Model -> Html Msg
+viewRequeue model =
+    case model.selectedRun of
+        Just run ->
+            case ( rerunAvailability RunControl.RerunLastFailed model, RunControl.phaseFor run RunControl.RerunLastFailed model.runControl ) of
+                ( RunControl.Absent, RunControl.Idle ) ->
+                    text ""
+
+                _ ->
+                    div [ A.class "mnemo-run-controls" ]
+                        [ viewRerunControl model
+                            run
+                            RunControl.RerunLastFailed
+                            { label = "Put back in queue"
+                            , inputs = True
+                            , explain = RunControl.requeueSemantics
+                            , onPress = RequeueRun
+                            }
+                        ]
+
+        Nothing ->
+            text ""
+
+
+viewRerunControl : Model -> String -> RunControl.Target -> { label : String, inputs : Bool, explain : String, onPress : Msg } -> Html Msg
+viewRerunControl model run target config =
+    let
+        phase =
+            RunControl.phaseFor run target model.runControl
+
+        sending =
+            RunControl.isSending model.runControl
+
+        availability =
+            rerunAvailability target model
+    in
+    case availability of
+        RunControl.Absent ->
+            -- The console's answer stays in view after the stored run stopped offering the control.
+            case viewRerunPhase phase of
+                [] ->
+                    text ""
+
+                shown ->
+                    div [ A.class "mnemo-rerun" ] shown
+
+        _ ->
+            div [ A.class "mnemo-rerun" ]
+                (div [ A.class "mnemo-run-meta" ] [ text config.explain ]
+                    :: (if config.inputs then
+                            [ UI.field "Your name"
+                                (UI.textInput
+                                    { value = model.proposal.by
+                                    , placeholder = "who reruns"
+                                    , onInput = SetBy
+                                    }
+                                )
+                            , UI.field "Note (optional)"
+                                (UI.textInput
+                                    { value = model.runControl.note
+                                    , placeholder = "why"
+                                    , onInput = SetRerunNote
+                                    }
+                                )
+                            ]
+
+                        else
+                            [ div [ A.class "muted" ] [ text "Your name and note are the ones above the graph." ] ]
+                       )
+                    ++ [ div [ A.class "mnemo-thread-action" ]
+                            [ UI.btnPrimary
+                                { label =
+                                    if phase == RunControl.Sending then
+                                        "Sending…"
+
+                                    else
+                                        config.label
+                                , enabled = availability == RunControl.Offered && not sending
+                                , onPress = config.onPress
+                                }
+                            ]
+                       ]
+                    ++ (case availability of
+                            RunControl.Disabled why ->
+                                [ div [ A.class "muted" ] [ text why ] ]
+
+                            _ ->
+                                []
+                       )
+                    ++ viewRerunPhase phase
+                )
+
+
+viewRerunPhase : RunControl.Phase -> List (Html Msg)
+viewRerunPhase phase =
+    case phase of
+        RunControl.Idle ->
+            []
+
+        RunControl.Sending ->
+            [ div [ A.class "mnemo-notice", A.attribute "role" "status" ] [ text "Sending the rerun to the console…" ] ]
+
+        RunControl.Answered (RunControl.Accepted answer) ->
+            [ div [ A.class "mnemo-notice", A.attribute "role" "status" ]
+                [ text
+                    ("The console reopened the run: it is "
+                        ++ Status.label (Status.ofRun answer.run.status answer.run.stoppedBy)
+                        ++ (case answer.run.stoppedBy of
+                                Just reason ->
+                                    " (stopped by " ++ reason ++ ")"
+
+                                Nothing ->
+                                    ""
+                           )
+                        ++ (case answer.launch of
+                                Just launch ->
+                                    ", launched as pid "
+                                        ++ String.fromInt launch.pid
+                                        ++ (case launch.log of
+                                                Just log ->
+                                                    ", log " ++ log ++ "."
+
+                                                Nothing ->
+                                                    "."
+                                           )
+
+                                Nothing ->
+                                    "; no launch was started."
+                           )
+                    )
+                ]
+            ]
+
+        RunControl.Answered (RunControl.Refused refusal) ->
+            [ noticeText "mnemo-notice-error"
+                ("The console refused the rerun (HTTP "
+                    ++ String.fromInt refusal.status
+                    ++ ")"
+                    ++ (if String.isEmpty refusal.message then
+                            "."
+
+                        else
+                            ": " ++ refusal.message
+                       )
+                    ++ (if refusal.status == 404 then
+                            " " ++ RunControl.writeSpaceHint
+
+                        else
+                            ""
+                       )
+                )
+            ]
+
+        RunControl.Failed message ->
+            [ noticeText "mnemo-notice-error" message ]

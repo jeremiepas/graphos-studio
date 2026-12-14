@@ -1,4 +1,4 @@
-module Mnemo.RunList exposing (filterRuns, viewDeliveryDetail, viewRuns)
+module Mnemo.RunList exposing (countStatus, filterRuns, viewDeliveryDetail, viewRuns)
 
 {-| The run list: the space's note, the orchestrator view, and the workflows
 with their runs. The graph view is its own module (`Mnemo.GraphView`); these
@@ -19,6 +19,7 @@ import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (inlineNotice, noticeText, statusBadge, viewNotice)
 import Mnemo.State exposing (Model, Msg(..))
+import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Studio.DesignSystem.Components as UI
 import Time
@@ -341,8 +342,9 @@ viewRunsContent model =
            )
 
 
-{-| The status filter: all, running, waiting, failed and passed, each with the
-number of runs it would show. It hides rows only, so it never changes what is
+{-| The status filter: all, running, waiting, queued, failed and passed, each
+with the number of runs it would show. `queued` is a run stopped by `queued`,
+waiting for a worker or a slot (`Status.ofRun`). It hides rows only, so it never changes what is
 fetched, and the choice stays in the model while the page is open.
 -}
 viewFilter : Model -> Html Msg
@@ -354,6 +356,7 @@ viewFilter model =
                 [ filterOption "all" (List.length model.runs)
                 , filterOption "running" (countStatus "running" model.runs)
                 , filterOption "waiting" (countStatus "waiting" model.runs)
+                , filterOption "queued" (countStatus "queued" model.runs)
                 , filterOption "failed" (countStatus "failed" model.runs)
                 , filterOption "passed" (countStatus "passed" model.runs)
                 ]
@@ -369,7 +372,14 @@ filterOption key count =
 
 countStatus : String -> List Run -> Int
 countStatus status runs =
-    List.length (List.filter (\run -> run.status == status) runs)
+    List.length (List.filter (\run -> shownStatus run == status) runs)
+
+
+{-| The status a run row shows and filters on: `queued` for a run stopped by
+`queued`, its own status otherwise. -}
+shownStatus : Run -> String
+shownStatus run =
+    Status.ofRun run.status run.stoppedBy
 
 
 {-| The runs a filter would show: every run under `all`, only the runs of the
@@ -382,7 +392,7 @@ filterRuns filter runs =
     List.filter
         (\run ->
             filter == "all"
-                || run.status == filter
+                || shownStatus run == filter
                 || matchesFolded filter run.workflow
                 || matchesFolded filter (Format.runName run.workflow run.key run.params)
                 || matchesFolded filter run.key
@@ -1425,7 +1435,7 @@ viewRun now selectedRun word run =
               )
             , UI.copyButton { value = run.key, label = "Copy the run key", onPress = CopyKey run.key }
             , span [ A.class "mnemo-orchestrator-badges" ]
-                (statusBadge run.status
+                (statusBadge (shownStatus run)
                     :: (case word of
                             Nothing ->
                                 []

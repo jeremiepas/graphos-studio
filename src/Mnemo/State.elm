@@ -7,6 +7,8 @@ module Mnemo.State exposing
     , graphViewportId
     , init
     , initialModel
+    , rerunAvailability
+    , stepOfOpenStepRun
     , subscriptions
     , update
     )
@@ -29,6 +31,7 @@ import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Proposal as Proposal
+import Mnemo.RunControl as RunControl
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
@@ -79,6 +82,7 @@ type alias Model =
     , spaces : Spaces.State
     , by : String
     , pendingHeldRun : Maybe String
+    , runControl : RunControl.State
     }
 
 
@@ -117,6 +121,7 @@ initialModel =
     , spaces = Spaces.initial
     , by = ""
     , pendingHeldRun = Nothing
+    , runControl = RunControl.initial
     , selectionNotice = Nothing
     , selectedRun = Nothing
     , runDetail = Nothing
@@ -207,6 +212,10 @@ type Msg
     | Approve String
     | GotAnswer String (Result Api.Error Api.WriteResult)
     | GotApprove String (Result Api.Error Api.WriteResult)
+    | SetRerunNote String
+    | RerunStep String
+    | RequeueRun
+    | GotRerun String RunControl.Target (Result Api.Error RunControl.Outcome)
 
 
 
@@ -1273,6 +1282,22 @@ update msg model =
             , Cmd.none
             )
 
+        SetRerunNote value ->
+            let
+                control =
+                    model.runControl
+            in
+            ( { model | runControl = { control | note = value } }, Cmd.none )
+
+        RerunStep step ->
+            sendRerun (RunControl.RerunStep step) model
+
+        RequeueRun ->
+            sendRerun RunControl.RerunLastFailed model
+
+        GotRerun run target result ->
+            gotRerun run target result model
+
         CopyKey key ->
             ( model, Api.copyString key )
 
@@ -1598,6 +1623,7 @@ selectRun key model =
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
             , runProposal = Proposal.Loading
+            , runControl = RunControl.initial
           }
         , Cmd.batch
             (Api.getRun key GotRun
@@ -1611,6 +1637,140 @@ selectRun key model =
                 ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
             )
         )
+
+
+{-| Whether a rerun is offered for the selected run right now: Rerun step for
+the step run open in the panel, Put back in queue for the run. The views and
+the update read the same rule, so a stale button can never send a request the
+page would not offer.
+-}
+rerunAvailability : RunControl.Target -> Model -> RunControl.Availability
+rerunAvailability target model =
+    case model.runDetail of
+        Nothing ->
+            RunControl.Absent
+
+        Just detail ->
+            case target of
+                RunControl.RerunStep _ ->
+                    case stepOfOpenStepRun model |> Maybe.andThen (\id -> List.head (List.filter (\step -> step.id == id) detail.steps)) of
+                        Nothing ->
+                            RunControl.Absent
+
+                        Just step ->
+                            RunControl.stepAvailability
+                                { runStatus = detail.run.status
+                                , held = detail.run.held
+                                , stepStatus = step.status
+                                , by = model.proposal.by
+                                }
+
+                RunControl.RerunLastFailed ->
+                    RunControl.requeueAvailability
+                        { runStatus = detail.run.status
+                        , held = detail.run.held
+                        , by = model.proposal.by
+                        }
+
+
+{-| The step of the step run open in the panel, from the selected run's board:
+the step whose step runs hold that key. -}
+stepOfOpenStepRun : Model -> Maybe String
+stepOfOpenStepRun model =
+    case ( model.runDetail, model.stepRunKey ) of
+        ( Just detail, Just key ) ->
+            detail.steps
+                |> List.filter (\step -> List.any (\record -> record.key == key) step.stepRuns)
+                |> List.head
+                |> Maybe.map .id
+
+        _ ->
+            Nothing
+
+
+sendRerun : RunControl.Target -> Model -> ( Model, Cmd Msg )
+sendRerun target model =
+    case ( model.session, model.selectedRun ) of
+        ( Just session, Just run ) ->
+            if RunControl.isSending model.runControl || rerunAvailability target model /= RunControl.Offered then
+                ( model, Cmd.none )
+
+            else
+                ( { model | runControl = RunControl.begin run target model.runControl }
+                , Api.rerun run
+                    target
+                    { csrf = session.csrf, by = model.proposal.by, note = model.runControl.note }
+                    (GotRerun run target)
+                )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| The console's answer to a rerun. A `200` is shown and the run, its graph,
+the run list and the open step run are read again from the console; a refusal
+is shown beside the control and changes nothing else. -}
+gotRerun : String -> RunControl.Target -> Result Api.Error RunControl.Outcome -> Model -> ( Model, Cmd Msg )
+gotRerun run _ result model =
+    case result of
+        Ok ((RunControl.Accepted answer) as outcome) ->
+            let
+                control =
+                    model.runControl
+
+                -- The console's own answer replaces the run before the re-read arrives, so a control the stored
+                -- run no longer allows (the requeued run, the reopened step) is gone at once: no second launch.
+                runDetail =
+                    case ( model.selectedRun == Just run, answer.steps, model.runDetail ) of
+                        ( True, Just steps, _ ) ->
+                            Just { run = answer.run, steps = steps }
+
+                        ( True, Nothing, Just detail ) ->
+                            Just { detail | run = answer.run }
+
+                        _ ->
+                            model.runDetail
+            in
+            ( { model
+                | runControl = RunControl.finish (RunControl.Answered outcome) { control | note = "" }
+                , runDetail = runDetail
+              }
+            , if model.selectedRun == Just run then
+                Cmd.batch
+                    ([ Api.getRun run GotRun
+                     , Api.getGraph run GotGraph
+                     , Api.getRuns GotRuns
+                     ]
+                        ++ (case model.stepRunKey of
+                                Just key ->
+                                    [ Api.getStepRun key GotStepRun ]
+
+                                Nothing ->
+                                    []
+                           )
+                    )
+
+              else
+                Api.getRuns GotRuns
+            )
+
+        Ok outcome ->
+            ( { model | runControl = RunControl.finish (RunControl.Answered outcome) model.runControl }
+            , Cmd.none
+            )
+
+        Err Api.Unauthorized ->
+            ( { model
+                | sessionExpired = True
+                , runControl = RunControl.finish (RunControl.Failed "The session expired: sign in again to rerun.") model.runControl
+              }
+            , Cmd.none
+            )
+
+        Err err ->
+            ( { model | runControl = RunControl.finish (RunControl.Failed (describeError "/api/runs/<run>/rerun" err)) model.runControl }
+            , Cmd.none
+            )
 
 
 clearNotices : Model -> Model

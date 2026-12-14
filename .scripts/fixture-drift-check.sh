@@ -110,6 +110,10 @@ mnemo = [
     ("delivery-approve", "deliveryApproveJson"),
     ("delivery-approve-given", "deliveryApproveGivenJson"),
     ("delivery-approve-unknown", "deliveryApproveUnknownJson"),
+    # `mnemo-step-run-actions`: the rerun answer (merged) and the step run with
+    # `page` and `trace` (`console-step-run-links`, merged as poc-graphos #69).
+    ("control-rerun", "controlRerunJson"),
+    ("step-run-links", "stepRunLinksJson"),
     # `mnemo-delivery-links-spaces`: copies of the files
     # `console-delivery-links-spaces` emits, merged as poc-graphos #70.
     ("delivery-pending", "deliveryPendingJson"),
@@ -128,7 +132,8 @@ for name, constant_name in mnemo:
     if not match:
         print(constant_name + " constant not found in " + MNEMO_FIXTURES, file=sys.stderr)
         sys.exit(2)
-    embedded = canonicalize(json.loads(match.group(1)))
+    # An Elm string literal doubles a backslash: undo it before reading the JSON.
+    embedded = canonicalize(json.loads(match.group(1).replace("\\\\", "\\")))
     if on_disk == embedded:
         print("OK: " + path + " matches " + constant_name)
     else:
