@@ -13,6 +13,9 @@ Frontend of Graphos, split out of the Haskell monorepo (openspec change
 - **HTML viewer assets** — `viewer.js`, `viewer.css` and the vendored
   vis-network renderer, served at runtime by `graphos serve` from the bundle
   built here (no longer embedded into the Haskell binary at compile time).
+  The viewer reads the payload inlined in `graph.html`; a remote-mode
+  document (above Graphos' embed threshold) is booted from `graphos serve`'s
+  `GET /api/payload` instead.
 - **`openspec-view` package** — the `graphos view` backend (OpenSpec change
   list, artifact view, spec diff, state dashboard) as a standalone `base`-only
   Haskell package, `openspec-view/openspec-view.cabal`. It reads an
@@ -54,7 +57,8 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `11a0709cd8b527320f69c2214eda78433269a8eb` (mnemo 0.1.0.24), built once from `mnemo/` with the
+  `7b100d40aa1fa829de4226e1098fc4d33c2a285b` (mnemo 0.1.0.24, with
+  `console-delivery-links-spaces` and `console-step-run-links`), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
 
 Bump a pin by editing `dev-stack/pins.json` and running
@@ -230,8 +234,8 @@ The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `/api/runs/<run>/graph`, `/api/runs/<run>/proposal`,
 `/api/step-runs/<step-run>`, `/api/workflows`,
-`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/deliveries` and
-`/api/deliveries/<issue>`. Its writes are
+`/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/spaces`,
+`/api/deliveries` and `/api/deliveries/<issue>`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
 `POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
@@ -403,6 +407,19 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
+### Every space
+
+The Spaces panel reads `GET /api/spaces` (`mnemo-delivery-links-spaces`, served by the pinned console)
+with the session and after each selection. It lists the spaces the console serves first. Each one
+is still a button that selects it through `POST /api/session/space`, with its runs, waiting and
+failed runs, deliveries and last activity. Under "Not served by this console" it lists every other
+space the memory graph holds, with its counts and the console's hint to add it to `console.spaces`.
+Those spaces have no control: listing never selects, creates or deletes a space. Counts the console
+could not read say "counts not available". A console that does not serve the route (`404`) leaves
+the panel as it was, with the served spaces and no counts. A failed read keeps the served spaces and
+says the list of every space is not available. The same list is printed by `mnemo spaces` (or
+`mnemo space list --json`).
+
 ### Deliveries view
 
 The Mnemo page lists, for the selected space, either its runs or its deliveries
@@ -417,7 +434,13 @@ space changes, after an approval, and on the poll while it is shown. One row per
 delivery gives its issue, its Linear state (or "not synced"), its current step
 (or "done"), who does that step ("a person" for a human step, otherwise the
 model named), its done-of-total count, its pull requests, its blocker count and
-each declared approval, given by whom or pending. A delivery waits for a person
+each declared approval, given by whom or pending. Each pull request of the
+console's `pull_requests` is a link to its `url`, labelled `<repo>#<number>` and
+followed by its state. It opens in a new tab with `rel="noopener noreferrer"`
+and is reachable by keyboard: the row is a group whose select button holds no
+link. The page never builds a URL. A pull request without an `http(s)` `url` is
+text, a console without `pull_requests` shows `prs` as text, and a delivery with
+none says "none". The board of the selected delivery shows the same links. A delivery waits for a person
 when its current step is human, or when a pending approval gates the current
 step. The rows are ordered waiting first, then the other deliveries not done,
 then the done ones, each by issue. A filter offers all, waiting for a person,
@@ -435,7 +458,24 @@ delivery backfill <issue> --through <step> --summary "<what was delivered>"`,
 as copyable text and never a control that records it.
 
 An approval the delivery has reached and that is not given offers an Approve
-control with the page's name field. It posts `POST
+control with the page's name field. The control is always drawn after a
+read-only summary of what is approved, in the same block, and never without it.
+The summary covers:
+
+- the delivery, the approval id and label, and the gated step with its title
+  and state;
+- the current step with the done-of-total count, and the blockers;
+- the pull requests as links, and the OpenSpec changes the board names;
+- the recent events of the gate (stored under the gated step or naming the
+  approval), newest first, with their pull request and evidence: three are
+  shown and the rest are under "more".
+
+What the console does not give says "not available". An approval gate of the
+run thread draws the same kind of summary before its Approve button. That one
+covers the run, the step run, the gated step's state, what the gate asks, how
+many steps passed, what blocks the run, the recent step runs and the change of
+the loaded proposal. Step titles and pull requests are not in a run, so they
+say "not available" there. It posts `POST
 /api/deliveries/<issue>/approvals/<approval>` with the session's
 `X-CSRF-Token` and the JSON body `{"by"}`, and is disabled while it is sent. The
 page shows what the console answered: the new board on `200` (and reads the
@@ -451,12 +491,14 @@ keeps the last rows and the last board, names the route and offers a retry. A
 `404` of a board says the space no longer holds that delivery and clears the
 selection. The view never records a step, raises or resolves a problem, changes
 a gate, resumes a run, or reads the delivery canvas. The pinned console
-(`11a0709`, mnemo 0.1.0.24) serves the delivery routes. Their fixtures
+(`7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
 (`deliveries.json`, `delivery.json`, `delivery-approve.json`,
 `delivery-approve-given.json`, `delivery-approve-unknown.json` in
 `tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits
-in `poc-graphos` `mnemo/test/fixtures/console-api/`, listed as merged by
-`.scripts/mnemo-fixture-check.sh`. The emitted samples hold no human step and no
+in `poc-graphos` `mnemo/test/fixtures/console-api/`. `deliveries.json`,
+`delivery.json` and `delivery-approve.json`, with `delivery-pending.json` and
+`spaces.json`, are the files of `console-delivery-links-spaces` (merged as
+poc-graphos #70), listed as merged by `.scripts/mnemo-fixture-check.sh`. The emitted samples hold no human step and no
 synced or done delivery, so the tests of the waiting rule, the row order, the
 filter counts and the human-step board also read hand-written scenario data in
 `tests/Mnemo/DeliveryScenarios.elm`, which is not a contract fixture.
@@ -536,20 +578,44 @@ until it can reach them.**
 | `src/Mnemo/` | the Mnemo page: entry, decoders, grouping, layout and SVG graph |
 | `public/` | `index.html`, `ports.js` (renderer handle + localStorage only), vendored vis-network |
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
-| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
+| `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, `view-selector.js`, vendored vis-network) served by `graphos serve`; `view-selector.js` lists the `graphos-out/views/` catalog (`/api/views`) and renders a chosen view through `window.graphosViewer.loadPayload` |
 | `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/viewer/` | node tests of the static viewer (`viewer.js`): hash codec, history, breadcrumb, keyboard map, shortest path, CSS coverage, view selector and payload replacement (json-graph-web-view) — `.scripts/viewer-check.sh` |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |
 | `devenv.nix` / `devenv.yaml` | Elm toolchain on the nixpkgs pin that ships Elm 0.19.2, plus GHC/cabal for `openspec-view` |
 | `.github/workflows/studio.yml` | build, test, `elm-review`, fixture drift and token lint |
-| `.github/workflows/contract.yml` | cross-repo `graph-json-contract` check: decodes real `graph.json` output dispatched by the Graphos `fixture` job |
+| `.github/workflows/contract.yml` | cross-repo `graph-json-contract` check: decodes the real `graph.json` output of the Graphos `fixture` job |
 
-The contract job is wired to the Haskell repo by a `repository_dispatch`
-event (`graph-json-contract`) carrying the `graphos-fixture` files inline.
-Set the optional `GRAPHOS_CONTRACT_TOKEN` secret (fine-grained PAT: Actions
-read on `jeremiepas/Graphos`) to let push/PR/schedule runs pull the latest
-fixture artifact; without it those runs exercise the checked-in placeholder.
+The contract is checked from both sides, with no secret:
+
+- here, `contract.yml` downloads the newest unexpired `graphos-fixture`
+  artifact built on Graphos `main` (Graphos is public, so the run's own
+  `GITHUB_TOKEN` reads it), embeds it with `tests/generate-contract-fixtures.sh`
+  and runs `elm-test tests/ContractTest.elm`. It runs on a pull request or push
+  that touches the decoders or the tests, and daily, so a Graphos change that
+  merged while this repository was quiet still surfaces. A run that cannot get
+  a real fixture fails; it never falls back to the empty placeholder. Only a
+  successful `push` run of `haskell.yml` on `jeremiepas/Graphos` itself
+  qualifies, never a fork's run. Graphos keeps the artifact for 14 days, so the
+  job walks back to the newest run that still has one and fails if Graphos
+  `main` has had no successful run for that long.
+- in Graphos, the `fixture` job of `haskell.yml` checks out this repository's
+  `main` and runs the same `ContractTest.elm` over the fixtures it has just
+  produced, so a Graphos change that breaks these decoders fails Graphos CI.
+
+A `graph-json-contract` `repository_dispatch` carrying the fixture files inline
+is still accepted, and an optional `GRAPHOS_CONTRACT_TOKEN` secret replaces
+`GITHUB_TOKEN` for the download; neither is needed.
+
+To run the contract locally against a directory of `*.graph.json` files:
+
+```sh
+tests/generate-contract-fixtures.sh <dir>
+elm-test tests/ContractTest.elm
+git checkout tests/ContractFixtures.elm   # keep the committed placeholder
+```
 
 ## Data sources (2.1–2.3)
 

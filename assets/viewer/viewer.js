@@ -1,87 +1,160 @@
-/* Graphos HTML viewer. Self-contained; all data inline via _payloadData.
+/* Graphos HTML viewer. Data inline via _payloadData (embedded mode), or fetched
+   once from graphos serve when the document carries none (remote mode, see Boot).
    Depth: Overview | Community | Full | Custom (N-hop BFS).
    Facets: file_type, kind, community_id, is_bridge, edge relation, free-text.
    State persisted in sessionStorage under 4096 bytes; stale refs fall back to Overview.
-   No back button — use the depth selector.
+   Navigation (openspec change `viewer-navigation`): the position is encoded in
+   the URL hash (deep links on graphos serve and file://), browser Back/Forward
+   traverse positions, a breadcrumb shows where you are, a keyboard map drives
+   the viewer, and a client-side shortest path joins two marked nodes. See the
+   "Viewer navigation" section near the end of this file.
 */
 'use strict';
 
-/** @typedef {{ depth: 'Overview'|'Community'|'Full'|'Custom', selection: string|null, hops: number, facets: object, searchResults: Array }} ViewerState */
+/** @typedef {{ depth: 'Overview'|'Community'|'Full'|'Custom', selection: number|null, node: string|null, hops: number, facets: object, searchResults: Array }} ViewerState
+    `selection` is the drilled-into community id; `node` is the selected node
+    (its detail panel is open). Custom depth centres its N-hop expansion on `node`. */
 
 // ---------------------------------------------------------------------------
-// Expand interned payload
+// Payload loading (json-graph-web-view)
+// The expansion of the interned payload and every index built from it live in
+// expandPayload, so a view chosen in the view selector (view-selector.js) can
+// replace the embedded payload without reloading the page. A payload without
+// community aggregates renders flat: no Overview/Community depth.
 // ---------------------------------------------------------------------------
-const nodeIdStrings = _payloadData.strings;
-const fileStrings   = _payloadData.files;
-const kindStrings   = _payloadData.kinds;
-const relationStrings = _payloadData.relations;
-const rawNodes      = _payloadData.nodes;
-const rawEdges      = _payloadData.edges;
 
-/** All nodes expanded from the interned payload. */
-var allNodes = rawNodes.map(function(n, i) {
-  return {
-    id:           nodeIdStrings[i],
-    label:        n.label,
-    source_file:  fileStrings[n.file_idx],
-    source:       n.source,
-    line:         n.line,
-    community_id: n.community_id,
-    degree:       n.degree,
-    is_bridge:    n.is_bridge,
-    kind:         kindStrings[n.kind_idx],
-    file_type:    n.file_type
-  };
-});
-
-/** All edges expanded from the interned payload. */
-var allEdges = rawEdges.map(function(e) {
-  var rel = relationStrings[e[2]];
-  return {
-    from:     nodeIdStrings[e[0]],
-    to:       nodeIdStrings[e[1]],
-    relation: rel
-  };
-});
-
+/** All nodes expanded from the current payload. */
+var allNodes = [];
+/** All edges expanded from the current payload. */
+var allEdges = [];
 /** Community aggregates (immutable source; never sort in place). */
-var communityAggregates = _payloadData.aggregates;
-
-// ---------------------------------------------------------------------------
-// Indexes built once at load
-// ---------------------------------------------------------------------------
+var communityAggregates = [];
 /** nodeId -> communityId */
-var nodeCommMap = {};
-allNodes.forEach(function(n) {
-  if (n.community_id !== undefined && n.community_id !== null) {
-    nodeCommMap[n.id] = n.community_id;
-  }
-});
-
+var nodeCommMap = Object.create(null);
 /** communityId -> [node, ...] */
-var commToNodes = {};
-allNodes.forEach(function(n) {
-  var cid = (n.community_id !== undefined && n.community_id !== null) ? n.community_id : -1;
-  if (!commToNodes[cid]) commToNodes[cid] = [];
-  commToNodes[cid].push(n);
-});
-
-/** nodeId -> Set<nodeId> (adjacency for BFS) */
-var adjMap = {};
-allEdges.forEach(function(e) {
-  if (!adjMap[e.from]) adjMap[e.from] = [];
-  if (!adjMap[e.to])   adjMap[e.to]   = [];
-  adjMap[e.from].push(e.to);
-  adjMap[e.to].push(e.from);
-});
-
+var commToNodes = Object.create(null);
+/** nodeId -> [nodeId, ...] (adjacency for BFS) */
+var adjMap = Object.create(null);
 /** communityId -> label (from aggregates) */
-var commLabel = {};
-communityAggregates.forEach(function(c) { commLabel[c.id] = c.label; });
-
+var commLabel = Object.create(null);
 /** communityId -> color */
-var commColor = {};
-communityAggregates.forEach(function(c) { commColor[c.id] = c.color; });
+var commColor = Object.create(null);
+/** communityId -> composition record (null on legacy graphs) */
+var commComposition = Object.create(null);
+/** nodeId -> node (O(1) existence checks for restore and path search) */
+var nodeById = Object.create(null);
+/** Id of the view file shown (json-graph-web-view), null for the embedded
+    pipeline graph. Encoded in the URL hash as `v=<id>`. */
+var currentView = null;
+/** A `v=` the page was opened with, waiting for the view selector to load it
+    ({id, hash}); null once loaded or dropped. */
+var pendingBootView = null;
+/** True while the rendered payload is not the embedded pipeline payload. */
+var externalPayloadActive = false;
+/** The pipeline graph's payload: the inline one, or the one fetched from
+    graphos serve in remote mode. Kept so the view selector and Back can return
+    to the pipeline graph from a view without fetching it again. */
+var pipelinePayload = null;
+
+/**
+ * Expand an interned payload and build every index from it. All work is done
+ * in locals and swapped in at the end, so a payload that fails to expand
+ * leaves the current graph untouched. Indexes keyed by node or community id
+ * have no prototype, so ids such as "constructor" or "__proto__" are plain keys.
+ */
+function expandPayload(payload) {
+  var p = payload || {};
+  var nodeIdStrings = p.strings || [];
+  var fileStrings = p.files || [];
+  var kindStrings = p.kinds || [];
+  var relationStrings = p.relations || [];
+  var edgeLabels = p.edge_labels || [];
+
+  var nodes = (p.nodes || []).map(function(n, i) {
+    return {
+      id:           nodeIdStrings[i],
+      label:        n.label,
+      source_file:  fileStrings[n.file_idx],
+      source:       n.source,
+      line:         n.line,
+      community_id: n.community_id,
+      degree:       n.degree,
+      is_bridge:    n.is_bridge,
+      kind:         kindStrings[n.kind_idx],
+      file_type:    n.file_type,
+      view_title:   typeof n.title === 'string' ? n.title : undefined,
+      display_id:   typeof n.display_id === 'string' ? n.display_id : undefined
+    };
+  });
+
+  var edges = (p.edges || []).map(function(e, i) {
+    var edge = {
+      from:     nodeIdStrings[e[0]],
+      to:       nodeIdStrings[e[1]],
+      relation: relationStrings[e[2]]
+    };
+    if (typeof edgeLabels[i] === 'string') edge.label = edgeLabels[i];
+    return edge;
+  });
+
+  var aggregates = p.aggregates || [];
+  if (!Array.isArray(aggregates)) throw new TypeError('payload aggregates must be an array');
+
+  var commMap = Object.create(null);
+  var byComm = Object.create(null);
+  nodes.forEach(function(n) {
+    var known = n.community_id !== undefined && n.community_id !== null;
+    if (known) commMap[n.id] = n.community_id;
+    var cid = known ? n.community_id : -1;
+    if (!byComm[cid]) byComm[cid] = [];
+    byComm[cid].push(n);
+  });
+
+  var adj = Object.create(null);
+  edges.forEach(function(e) {
+    if (!adj[e.from]) adj[e.from] = [];
+    if (!adj[e.to])   adj[e.to]   = [];
+    adj[e.from].push(e.to);
+    adj[e.to].push(e.from);
+  });
+
+  var labels = Object.create(null);
+  var colors = Object.create(null);
+  var compositions = Object.create(null);
+  aggregates.forEach(function(c) {
+    labels[c.id] = c.label;
+    colors[c.id] = c.color;
+    compositions[c.id] = c.composition || null;
+  });
+
+  var byId = Object.create(null);
+  nodes.forEach(function(n) { byId[n.id] = n; });
+
+  allNodes = nodes;
+  allEdges = edges;
+  communityAggregates = aggregates;
+  nodeCommMap = commMap;
+  commToNodes = byComm;
+  adjMap = adj;
+  commLabel = labels;
+  commColor = colors;
+  commComposition = compositions;
+  nodeById = byId;
+}
+
+/** Whether the current payload has communities to aggregate. */
+function hasAggregates() {
+  return communityAggregates.length > 0;
+}
+
+/** Depth to use when the payload cannot show the requested one. */
+function supportedDepth(depth) {
+  if (!hasAggregates() && (depth === 'Overview' || depth === 'Community')) return 'Full';
+  return depth;
+}
+
+// The payload is expanded at boot (startViewer): inline at DOMContentLoaded,
+// or once fetched from graphos serve in remote mode.
 
 // ---------------------------------------------------------------------------
 // Relation-keyed edge styling (defined once, applied per renderer call)
@@ -101,7 +174,8 @@ var RELATION_STYLES = {
 var DEFAULT_EDGE_STYLE = { color: { color: '#3a3a5e', opacity: 0.3 }, dashes: false, width: 1 };
 
 function edgeStyle(relation) {
-  return RELATION_STYLES[relation] || DEFAULT_EDGE_STYLE;
+  // Own keys only: a relation named toString or constructor is not a style.
+  return Object.prototype.hasOwnProperty.call(RELATION_STYLES, relation) ? RELATION_STYLES[relation] : DEFAULT_EDGE_STYLE;
 }
 
 // ---------------------------------------------------------------------------
@@ -115,13 +189,26 @@ var overviewNodesDataset = null;
 var overviewEdgesDataset = null;
 var drilldownNodesDataset = null;
 var drilldownEdgesDataset = null;
+/** Datasets of whatever the network currently shows (any depth). */
+var activeNodesDataset = null;
+var activeEdgesDataset = null;
 var currentHighlightedNodes = null;
 
 function initialState() {
-  return { depth: 'Overview', selection: null, hops: 2, facets: {}, searchResults: [] };
+  return { depth: supportedDepth('Overview'), selection: null, node: null, hops: 2, facets: {}, searchResults: [], view: currentView };
 }
 
+/* Navigation constants, declared before the first loadState() call below. */
+var DEPTHS = ['Overview', 'Community', 'Full', 'Custom'];
+/** Same budget as the sessionStorage guard: past it the facets leave the URL. */
+var HASH_MAX_LENGTH = 4096;
+/** The facet vocabulary renderFacets produces; anything else in a URL is dropped. */
+var FACET_KEY_PATTERN = /^(ft|kind|comm|rel|bridge):./;
+
 function saveState(state) {
+  // A view loaded through the view selector is transient: its position must
+  // not overwrite the pipeline graph's saved position (json-graph-web-view).
+  if (externalPayloadActive) return;
   try {
     var s = JSON.stringify(state);
     if (s.length < 4096) {
@@ -130,35 +217,44 @@ function saveState(state) {
   } catch (e) { /* quota or private mode */ }
 }
 
-function loadState() {
+function loadSessionState() {
   try {
     var saved = sessionStorage.getItem('graphos_viewer_state');
-    if (saved) {
-      var parsed = JSON.parse(saved);
-      if (parsed && typeof parsed.depth === 'string') {
-        // Stale-reference check: if selection references unknown node/community, fall back
-        if (parsed.selection !== null) {
-          var commExists = commToNodes[parsed.selection] !== undefined;
-          var nodeExists = allNodes.some(function(n) { return n.id === parsed.selection; });
-          if (!commExists && !nodeExists) {
-            parsed.selection = null;
-            parsed.depth = 'Overview';
-          }
-        }
-        return parsed;
-      }
-    }
+    if (saved) return JSON.parse(saved);
   } catch (e) { /* ignore */ }
-  return initialState();
+  return null;
 }
 
-viewerState = loadState();
+/** Load order: URL hash -> sessionStorage -> initialState(), both sources
+    through the same stale-reference check (see restoreState). */
+function loadState() {
+  var hash = '';
+  try { hash = window.location.hash || ''; } catch (e) { /* no location */ }
+  var decoded = decodeHash(hash);
+  if (decoded && decoded.view && decoded.view !== currentView) {
+    // A view's address: the view selector loads it once its catalog is in.
+    // Meanwhile the pipeline graph shows its own saved (or default) position,
+    // never the view's (a view's Full depth would render the whole pipeline).
+    pendingBootView = { id: decoded.view, hash: hash };
+    return restoreState('', loadSessionState());
+  }
+  return restoreState(hash, loadSessionState());
+}
+
+// Loaded from the URL / sessionStorage once the pipeline payload is expanded
+// (startViewer); until then nothing renders.
+viewerState = initialState();
 
 // ---------------------------------------------------------------------------
 // One-dispatcher pattern
 // ---------------------------------------------------------------------------
 
-function applyState(newState) {
+/**
+ * The single mutation path. `historyMode` says how the URL follows the new
+ * state: 'push' (a new position: one history entry), 'replace' (view tuning:
+ * rewrite the current entry in place) or 'none' (the state came from the URL).
+ */
+function applyState(newState, historyMode) {
   var oldDepth = viewerState.depth;
   var newDepth = newState.depth;
   viewerState = newState;
@@ -169,25 +265,67 @@ function applyState(newState) {
     network = null;
   }
 
+  writeHash(viewerState, historyMode || 'replace');
   render();
 }
 
-function dispatch(action, payload) {
-  var newState = Object.assign({}, viewerState);
+/** Pure reducer: the next state for an action (no rendering, no URL). */
+function reduceState(state, action, payload) {
+  var s = Object.assign({}, state);
   switch (action) {
-    case 'SET_DEPTH':     newState.depth = payload; break;
-    case 'SET_SELECTION': newState.selection = payload; break;
-    case 'SET_HOPS':      newState.hops = Math.max(1, Math.min(6, payload)); break;
-    case 'SET_FACETS':    newState.facets = payload; break;
-    case 'SET_SEARCH':    newState.searchResults = payload; break;
+    case 'SET_DEPTH':
+      s.depth = payload;
+      if (payload === 'Overview') {
+        s.selection = null; s.node = null;
+      } else if (payload === 'Community') {
+        if (s.selection === null || s.selection === undefined) {
+          // The selected node's community, else the largest one: the
+          // Community depth always shows a community, never an empty canvas.
+          if (s.node && communityExists(nodeCommMap[s.node])) {
+            s.selection = nodeCommMap[s.node];
+          } else {
+            s.selection = largestCommunityId();
+            s.node = null;
+            if (s.selection === null) s.depth = 'Overview';
+          }
+        }
+      } else {
+        s.selection = null;
+      }
+      break;
+    case 'SET_SELECTION': s.selection = payload; s.node = null; break;
+    case 'SET_NODE': {
+      s.node = payload || null;
+      var cid = s.node ? nodeCommMap[s.node] : undefined;
+      if (s.node && s.depth === 'Overview') {
+        // Selecting a node from the Overview (search result) drills into its community.
+        if (communityExists(cid)) { s.depth = 'Community'; s.selection = cid; }
+        else { s.depth = 'Full'; s.selection = null; }
+      } else if (s.node && s.depth === 'Community' && cid !== s.selection && communityExists(cid)) {
+        // Following a neighbour into another community moves the drill-down with it.
+        s.selection = cid;
+      }
+      break;
+    }
+    case 'NAVIGATE':
+      s = sanitizeState(Object.assign({}, state, payload));
+      s.searchResults = state.searchResults;
+      break;
+    case 'SET_HOPS':      s.hops = clampHops(payload); break;
+    case 'SET_FACETS':    s.facets = payload; break;
+    case 'SET_SEARCH':    s.searchResults = payload; break;
     case 'TOGGLE_FACET': {
-      var f = Object.assign({}, viewerState.facets);
+      var f = Object.assign({}, state.facets);
       if (f[payload]) { delete f[payload]; } else { f[payload] = true; }
-      newState.facets = f;
+      s.facets = f;
       break;
     }
   }
-  applyState(newState);
+  return s;
+}
+
+function dispatch(action, payload) {
+  applyState(reduceState(viewerState, action, payload), historyModeFor(action));
 }
 
 // ---------------------------------------------------------------------------
@@ -200,7 +338,7 @@ function dispatch(action, payload) {
 var FILE_TYPE_NAMES = ['code', 'doc', 'paper', 'image', 'video', 'audio', 'office'];
 
 function fileTypeName(ft) {
-  return FILE_TYPE_NAMES[ft] || ('type' + ft);
+  return (typeof ft === 'number' && FILE_TYPE_NAMES[ft]) || ('type' + ft);
 }
 
 /**
@@ -243,7 +381,7 @@ function applyFacets(nodes, edges) {
     return true;
   });
 
-  var nodeIdSet = {};
+  var nodeIdSet = Object.create(null);
   filteredNodes.forEach(function(n) { nodeIdSet[n.id] = true; });
 
   var filteredEdges = edges.filter(function(e) {
@@ -261,7 +399,7 @@ function applyFacets(nodes, edges) {
  *           bridgeYes: n, bridgeNo: n, relations: {rel: count} }
  */
 function facetCounts(nodes, edges) {
-  var fileTypes = {}, kinds = {}, communities = {}, relations = {};
+  var fileTypes = Object.create(null), kinds = Object.create(null), communities = Object.create(null), relations = Object.create(null);
   var bridgeYes = 0, bridgeNo = 0;
   nodes.forEach(function(n) {
     var ft = fileTypeName(n.file_type);
@@ -401,7 +539,7 @@ function getNetworkOptions() {
  * @returns {{ nodes: Array, edges: Array }}
  */
 function neighborhoodNodeIds(startId, hops) {
-  var visited = {};
+  var visited = Object.create(null);
   visited[startId] = 0;
   var queue = [{ id: startId, dist: 0 }];
 
@@ -439,7 +577,7 @@ function styledEdges(edges) {
   return edges.map(function(e) {
     var st = edgeStyle(e.relation);
     return Object.assign({}, e, {
-      title: e.relation,
+      title: e.label ? e.relation + ': ' + e.label : e.relation,
       color: st.color,
       dashes: st.dashes,
       width: st.width
@@ -457,7 +595,9 @@ function styledNodes(nodes) {
     var bg = commColor[n.community_id] || '#888';
     return Object.assign({}, n, {
       color: { background: bg, border: '#1a1a2e', highlight: bg, hover: bg },
-      title: (n.source_file || '') + (n.line ? ':' + n.line : '') + ' — ' + (commLabel[n.community_id] || ('Community ' + n.community_id))
+      title: n.view_title !== undefined
+        ? n.view_title
+        : (n.source_file || '') + (n.line ? ':' + n.line : '') + ' — ' + (commLabel[n.community_id] || ('Community ' + n.community_id))
     });
   });
 }
@@ -473,6 +613,8 @@ function styledNodes(nodes) {
 function mountNetwork(nodesDataset, edgesDataset, opts, listenStabilize) {
   var container = document.getElementById('graph');
   if (!container) return;
+  activeNodesDataset = nodesDataset;
+  activeEdgesDataset = edgesDataset;
   if (!network) {
     network = new vis.Network(container, { nodes: nodesDataset, edges: edgesDataset }, opts);
     if (listenStabilize) {
@@ -515,13 +657,13 @@ function renderGraph() {
     drilldownEdgesDataset = new vis.DataSet(styledEdges(filtered.edges));
     mountNetwork(drilldownNodesDataset, drilldownEdgesDataset, getNetworkOptions(), true);
     var lbl = commLabel[cid] || ('Community ' + cid);
-    updatePhaseHint('Exploring ' + lbl + ' — ' + dData.nodes.length + ' nodes' + compositionBadgeHtml(cid));
+    updatePhaseHint('Exploring ' + lbl + ' — ' + dData.nodes.length + ' nodes', compositionBadgeHtml(cid));
     return;
   }
 
   if (depth === 'Full') {
     if (allNodes.length > 2000) {
-      if (!confirm('Rendering all ' + allNodes.length + ' nodes may be slow. Continue?')) return;
+      if (!confirm('Rendering all ' + allNodes.length + ' nodes may be slow. Continue?')) return false;
     }
     var fullFiltered = applyFacets(allNodes, allEdges);
     var fNodes = new vis.DataSet(styledNodes(fullFiltered.nodes));
@@ -534,15 +676,15 @@ function renderGraph() {
   }
 
   if (depth === 'Custom') {
-    var startNodeId = viewerState.selection;
-    if (!startNodeId || startNodeId.startsWith('comm_')) {
+    var startNodeId = viewerState.node;
+    if (!startNodeId) {
       updatePhaseHint('Select a node first, then choose Custom depth.');
       return;
     }
     var hops = viewerState.hops;
     var nbData = neighborhoodNodeIds(startNodeId, hops);
     if (nbData.nodes.length > 2000) {
-      if (!confirm('This expansion covers ' + nbData.nodes.length + ' nodes. Continue?')) return;
+      if (!confirm('This expansion covers ' + nbData.nodes.length + ' nodes. Continue?')) return false;
     }
     var nbFiltered = applyFacets(nbData.nodes, nbData.edges);
     var nbNodes = new vis.DataSet(styledNodes(nbFiltered.nodes));
@@ -555,22 +697,38 @@ function renderGraph() {
   }
 }
 
-function updatePhaseHint(text) {
+/** Phase hint: plain text, plus an optional trusted HTML suffix (badge). */
+function updatePhaseHint(text, badgeHtml) {
   var el = document.getElementById('phaseHint');
-  if (el) el.textContent = text;
+  if (!el) return;
+  el.textContent = text;
+  if (badgeHtml) el.insertAdjacentHTML('beforeend', badgeHtml);
+}
+
+/** Composition badge (cluster-composition): code / doc counts and code-doc
+    edges; empty on a legacy graph whose aggregates carry no composition. */
+function compositionBadgeHtml(cid) {
+  var c = commComposition[cid];
+  if (!c) return '';
+  return ' <span class="composition-badge" title="code nodes / doc nodes / code-doc edges">'
+    + '\uD83D\uDD27 ' + badgeCount(c.code) + ' / \uD83D\uDCC4 ' + badgeCount(c.doc)
+    + ' / \uD83C\uDF09 ' + badgeCount(c.code_doc_edges) + '</span>';
+}
+
+/** A payload count as a plain number (never markup). */
+function badgeCount(v) {
+  var n = Number(v);
+  return isFinite(n) ? n : 0;
 }
 
 function onNetworkClick(params) {
   if (params.nodes.length > 0) {
-    var nodeId = params.nodes[0];
+    var nodeId = String(params.nodes[0]);
     if (nodeId.startsWith('comm_')) {
-      var cid = parseInt(nodeId.slice(5), 10);
-      // Switch to Community depth and select it
-      var ns = Object.assign({}, viewerState, { depth: 'Community', selection: cid });
-      applyState(ns);
+      // A community dot drills into that community (a new position).
+      navigateTo({ depth: 'Community', selection: parseInt(nodeId.slice(5), 10), node: null });
     } else {
-      dispatch('SET_SELECTION', nodeId);
-      showNodeDetail(nodeId);
+      dispatch('SET_NODE', nodeId);
     }
   }
 }
@@ -579,35 +737,70 @@ function onNetworkClick(params) {
 // Main render dispatcher
 // ---------------------------------------------------------------------------
 
+/** The depth selector and hop input of the document shell (`depthSelector` /
+    `neighborhoodHops`); the older ids are accepted for documents built before
+    them. */
+function depthSelectEl() {
+  return document.getElementById('depthSelector') || document.getElementById('depthSelect');
+}
+function hopsInputEl() {
+  return document.getElementById('neighborhoodHops') || document.getElementById('hopsInput');
+}
+
+/** What the canvas depends on. A state change that keeps this key (selecting a
+    node inside the shown graph, toggling the help overlay) does not re-layout. */
+var lastGraphKey = null;
+function graphKey(state) {
+  var textEl = document.getElementById('facetText');
+  return JSON.stringify([
+    state.depth,
+    state.depth === 'Community' ? state.selection : null,
+    state.depth === 'Custom' ? state.node : null,
+    state.depth === 'Custom' ? state.hops : null,
+    activeFacetKeys(state.facets),
+    textEl ? textEl.value : ''
+  ]);
+}
+
 function render() {
   // Sync depth selector UI
-  var depthSelect = document.getElementById('depthSelect');
+  var depthSelect = depthSelectEl();
   if (depthSelect) depthSelect.value = viewerState.depth.toLowerCase();
+  syncDepthOptions();
 
   // Sync hops input visibility
-  var hopsInput = document.getElementById('hopsInput');
+  var hopsInput = hopsInputEl();
   if (hopsInput) {
     hopsInput.style.display = viewerState.depth === 'Custom' ? 'inline-block' : 'none';
     hopsInput.value = viewerState.hops;
   }
 
-  // Render facets based on current base data
-  var baseNodes = viewerState.depth === 'Community'
-    ? (commToNodes[viewerState.selection] || [])
-    : allNodes;
-  var baseEdges = viewerState.depth === 'Community'
-    ? allEdges.filter(function(e) {
-        var s = viewerState.selection;
-        return nodeCommMap[e.from] === s && nodeCommMap[e.to] === s;
-      })
-    : allEdges;
-  renderFacets(baseNodes, baseEdges);
+  var key = graphKey(viewerState);
+  if (!network || key !== lastGraphKey) {
+    // Render facets based on current base data
+    var baseNodes = viewerState.depth === 'Community'
+      ? (commToNodes[viewerState.selection] || [])
+      : allNodes;
+    var baseEdges = viewerState.depth === 'Community'
+      ? allEdges.filter(function(e) {
+          var s = viewerState.selection;
+          return nodeCommMap[e.from] === s && nodeCommMap[e.to] === s;
+        })
+      : allEdges;
+    renderFacets(baseNodes, baseEdges);
 
-  // Render graph
-  renderGraph();
+    // Render graph (a replaced dataset drops any path overlay drawn on the old one)
+    var pathIds = detachPathOverlay();
+    // A declined confirm() leaves the key unset, so the next render asks again.
+    if (renderGraph() !== false) lastGraphKey = key;
+    if (pathIds && viewerState.depth !== 'Overview') showPathOverlay(pathIds);
+  }
 
   // Render legend
   renderLegend();
+
+  // Navigation surfaces derived from the state
+  renderNavigation();
 }
 
 // ---------------------------------------------------------------------------
@@ -631,7 +824,7 @@ function buildOverviewData() {
   });
 
   var edges = [];
-  var seen = {};
+  var seen = Object.create(null);
   allEdges.forEach(function(e) {
     var sc = nodeCommMap[e.from];
     var tc = nodeCommMap[e.to];
@@ -656,7 +849,7 @@ function buildOverviewData() {
 
 function buildDrilldownData(cid) {
   var members = commToNodes[cid] || [];
-  var memberIds = {};
+  var memberIds = Object.create(null);
   members.forEach(function(n) { memberIds[n.id] = true; });
   var edges = allEdges.filter(function(e) { return memberIds[e.from] && memberIds[e.to]; });
   return { nodes: members.slice(), edges: edges };
@@ -688,7 +881,7 @@ function renderLegend() {
 
   // Relation key
   html += '<div class="legend-divider">Edge Relations</div>';
-  var shownRels = {};
+  var shownRels = Object.create(null);
   allEdges.forEach(function(e) { if (e.relation) shownRels[e.relation] = true; });
   Object.keys(shownRels).sort().forEach(function(rel) {
     var st = edgeStyle(rel);
@@ -740,6 +933,9 @@ function showNodeDetail(nodeId) {
       '<div class="detail-row"><span class="detail-key">Degree</span><span class="detail-value">' + (node.degree || 0) + '</span></div>'
       + '<div class="detail-row"><span class="detail-key">Bridge</span><span class="detail-value">' + (node.is_bridge ? 'yes' : 'no') + '</span></div>'
       + '<div class="detail-row"><span class="detail-key">Kind</span><span class="detail-value">' + escHtml(node.kind || '') + '</span></div>'
+      + (node.display_id !== undefined
+          ? '<div class="detail-row"><span class="detail-key">Id</span><span class="detail-value">' + escHtml(node.display_id) + '</span></div>'
+          : '')
       + '<div class="detail-row"><span class="detail-key">Type</span><span class="detail-value">' + fileTypeName(node.file_type) + '</span></div>';
   }
 
@@ -756,7 +952,7 @@ function renderNeighbours(nodeId) {
   var el = document.getElementById('selectedNeighbors');
   if (!el) return;
 
-  var inByRel = {}, outByRel = {};
+  var inByRel = Object.create(null), outByRel = Object.create(null);
   allEdges.forEach(function(e) {
     if (e.to === nodeId) {
       if (!inByRel[e.relation]) inByRel[e.relation] = [];
@@ -796,13 +992,7 @@ function renderNeighbours(nodeId) {
 
   el.querySelectorAll('.neighbor-chip[data-nodeid]').forEach(function(chip) {
     chip.addEventListener('click', function() {
-      var nid = this.getAttribute('data-nodeid');
-      dispatch('SET_SELECTION', nid);
-      showNodeDetail(nid);
-      if (network) {
-        network.focus(nid, { scale: 1.5, animation: false });
-        network.selectNodes([nid]);
-      }
+      focusNode(this.getAttribute('data-nodeid'));
     });
   });
 }
@@ -817,6 +1007,7 @@ function fetchSignature(nodeId) {
   if (typeof window !== 'undefined' && window.location && window.location.protocol === 'file:') {
     return; // Degrade silently on file://
   }
+  if (externalPayloadActive) return; // /api/explain knows the pipeline graph only
 
   // Try /api/explain
   try {
@@ -862,7 +1053,7 @@ function showSearchResults(query) {
 
   // Try API if served, fall back to substring
   var isFileUrl = typeof window !== 'undefined' && window.location && window.location.protocol === 'file:';
-  if (!isFileUrl) {
+  if (!isFileUrl && !externalPayloadActive) {
     tryApiSearch(query, el, list, countEl);
   } else {
     renderSubstringResults(query, el, list, countEl);
@@ -937,7 +1128,7 @@ function renderSubstringResults(query, el, list, countEl) {
   var shown = matches.slice(0, 50);
 
   // Check which are filtered by facets
-  var visibleIds = {};
+  var visibleIds = Object.create(null);
   if (hasFacets) {
     var activeSet = applyFacets(allNodes, allEdges);
     activeSet.nodes.forEach(function(n) { visibleIds[n.id] = true; });
@@ -966,43 +1157,49 @@ function renderSubstringResults(query, el, list, countEl) {
 // ---------------------------------------------------------------------------
 
 function highlightSubgraph(nodeIds) {
-  var idSet = {};
+  // One highlight at a time: undo the previous one so its colours are not saved as originals.
+  resetHighlight();
+  var idSet = Object.create(null);
   nodeIds.forEach(function(id) { idSet[id] = true; });
-  var activeDataset = (viewerState.depth === 'Community' && drilldownNodesDataset) || overviewNodesDataset;
+  var activeDataset = activeNodesDataset || overviewNodesDataset;
   if (!activeDataset) return;
   var nodes = activeDataset.get();
-  var savedColors = {};
-  nodes.forEach(function(n) { if (n.color && n.color.background) savedColors[n.id] = n.color.background; });
+  var saved = Object.create(null);
+  nodes.forEach(function(n) { saved[n.id] = { color: n.color, size: n.size, borderWidth: n.borderWidth }; });
   var updated = nodes.map(function(n) {
     if (idSet[n.id]) {
       return Object.assign({}, n, { color: { background: '#fbbf24', opacity: 1 }, size: (n.size || 10) * 1.5, borderWidth: 3 });
     } else {
-      var bg = savedColors[n.id] || '#888';
+      var bg = (n.color && n.color.background) || '#888';
       return Object.assign({}, n, { color: { background: bg, opacity: 0.2 }, borderWidth: 1 });
     }
   });
   activeDataset.update(updated);
-  currentHighlightedNodes = { dataset: activeDataset, colors: savedColors, ids: nodeIds };
+  currentHighlightedNodes = { dataset: activeDataset, saved: saved, ids: nodeIds };
 }
 
+/** Undo the highlight exactly: every node gets back its own colour, size and
+    border. An option the node never set is passed as null, which vis-network
+    reads as "back to the default" (an undefined value would be ignored). */
 function resetHighlight() {
   if (!currentHighlightedNodes) return;
   var dataset = currentHighlightedNodes.dataset;
-  var colors = currentHighlightedNodes.colors;
-  var nodes = dataset.get();
-  var restored = nodes.map(function(n) {
-    return Object.assign({}, n, { color: { background: colors[n.id] || '#888', opacity: 1 }, borderWidth: 1 });
+  var saved = currentHighlightedNodes.saved;
+  var restored = [];
+  dataset.get().forEach(function(n) {
+    var o = saved[n.id];
+    if (o) restored.push(Object.assign({}, n, { color: unsetAsNull(o.color), size: unsetAsNull(o.size), borderWidth: unsetAsNull(o.borderWidth) }));
   });
   dataset.update(restored);
   currentHighlightedNodes = null;
 }
 
+function unsetAsNull(v) { return v === undefined ? null : v; }
+
 function focusNode(nodeId) {
-  dispatch('SET_SELECTION', nodeId);
-  showNodeDetail(nodeId);
-  if (network) {
+  dispatch('SET_NODE', nodeId);
+  if (network && activeNodesDataset && activeNodesDataset.get(nodeId)) {
     network.focus(nodeId, { scale: 1.5, animation: false });
-    network.selectNodes([nodeId]);
   }
 }
 
@@ -1025,13 +1222,769 @@ function shortPath(filePath) {
   return parts.slice(-2).join('/');
 }
 
+// ===========================================================================
+// Viewer navigation (openspec change `viewer-navigation`)
+//
+// URL hash codec + restore precedence, browser-history integration, on-screen
+// back/forward, breadcrumb, keyboard map + help overlay, and a client-side
+// shortest path. The semantics mirror the Lean model in the Graphos repo
+// (openspec/changes/viewer-navigation/lean/): positions are Overview,
+// Community c, and Community c + node n; Full and Custom depths follow the same
+// rules with "All nodes" / the N-hop neighbourhood as their middle level.
+// ===========================================================================
+
+// ---------------------------------------------------------------------------
+// State <-> URL hash codec
+//   #d=community&c=483&n=mod_Auth&h=2&f=ft:1,kind:Module
+//   d depth, c community id, n node id, h hop radius, f active facets.
+//   searchResults is derived and never encoded. Unknown keys are ignored.
+// ---------------------------------------------------------------------------
+
+function clampHops(n) {
+  var v = parseInt(n, 10);
+  if (isNaN(v)) return 2;
+  return Math.max(1, Math.min(6, v));
+}
+
+function activeFacetKeys(facets) {
+  return Object.keys(facets || {}).filter(function(k) { return facets[k]; }).sort();
+}
+
+/** Percent-encode one hash value; ':' stays readable (it is no delimiter here). */
+function hashPart(s) {
+  return encodeURIComponent(String(s)).replace(/%3A/gi, ':');
+}
+
+/** The navigable subset of a state, in a canonical comparable shape. */
+function navSubset(state) {
+  return {
+    depth: state.depth,
+    selection: (state.selection === undefined || state.selection === null) ? null : state.selection,
+    node: state.node || null,
+    hops: state.hops,
+    facets: activeFacetKeys(state.facets)
+  };
+}
+
+/** Encode the navigable state (without '#'). Past HASH_MAX_LENGTH the facets
+    are dropped and depth + selection + node + hops are kept. */
+function encodeHash(state) {
+  var head = state.view ? ['v=' + hashPart(state.view), 'd=' + String(state.depth).toLowerCase()]
+                        : ['d=' + String(state.depth).toLowerCase()];
+  if (state.selection !== null && state.selection !== undefined) head.push('c=' + state.selection);
+  if (state.node) head.push('n=' + hashPart(state.node));
+  head.push('h=' + clampHops(state.hops));
+  var base = head.join('&');
+  var keys = activeFacetKeys(state.facets);
+  if (keys.length === 0) return base;
+  var full = base + '&f=' + keys.map(hashPart).join(',');
+  return full.length <= HASH_MAX_LENGTH ? full : base;
+}
+
+/** Decode a hash ('#...' or bare). Returns a state, or null for an empty or
+    malformed hash. Never throws. */
+function decodeHash(hash) {
+  try {
+    if (typeof hash !== 'string') return null;
+    var raw = hash.charAt(0) === '#' ? hash.slice(1) : hash;
+    if (!raw) return null;
+    var fields = Object.create(null);
+    var parts = raw.split('&');
+    for (var i = 0; i < parts.length; i++) {
+      if (!parts[i]) continue;
+      var eq = parts[i].indexOf('=');
+      if (eq <= 0) return null;
+      var k = parts[i].slice(0, eq);
+      if (k in fields) return null;
+      fields[k] = parts[i].slice(eq + 1);
+    }
+    var depth = null;
+    DEPTHS.forEach(function(d) { if (d.toLowerCase() === fields.d) depth = d; });
+    if (!depth) return null;
+    var state = initialState();
+    state.depth = depth;
+    if (fields.c !== undefined) {
+      if (!/^-?\d+$/.test(fields.c)) return null;
+      state.selection = parseInt(fields.c, 10);
+    }
+    if (fields.n !== undefined) {
+      var node = decodeURIComponent(fields.n);
+      if (!node) return null;
+      state.node = node;
+    }
+    if (fields.h !== undefined) {
+      if (!/^\d+$/.test(fields.h)) return null;
+      state.hops = clampHops(fields.h);
+    }
+    state.view = null;
+    if (fields.v !== undefined) {
+      var v = decodeURIComponent(fields.v);
+      if (!v) return null;
+      state.view = v;
+    }
+    if (fields.f !== undefined && fields.f !== '') {
+      var items = fields.f.split(',');
+      for (var j = 0; j < items.length; j++) {
+        var key = decodeURIComponent(items[j]);
+        if (!FACET_KEY_PATTERN.test(key)) return null;
+        state.facets[key] = true;
+      }
+    }
+    return state;
+  } catch (e) {
+    return null;
+  }
+}
+
+function communityExists(cid) {
+  if (cid === null || cid === undefined) return false;
+  return Object.prototype.hasOwnProperty.call(commToNodes, cid)
+      || Object.prototype.hasOwnProperty.call(commLabel, cid);
+}
+
+/** The largest community (most members), or null when there is none. */
+function largestCommunityId() {
+  var best = null;
+  communityAggregates.forEach(function(c) {
+    if (best === null || c.member_count > best.member_count) best = c;
+  });
+  return best ? best.id : null;
+}
+
+/** Facet values present in the loaded graph: a facet naming anything else
+    (a link from another graph) is dropped, like a stale node. Built on first
+    use: the first loadState() runs before this part of the file. */
+var knownFacetKeys = null;
+function isKnownFacet(key) {
+  if (!knownFacetKeys) {
+    knownFacetKeys = Object.create(null);
+    knownFacetKeys['bridge:yes'] = true;
+    knownFacetKeys['bridge:no'] = true;
+    allNodes.forEach(function(n) {
+      knownFacetKeys['ft:' + n.file_type] = true;
+      if (n.kind) knownFacetKeys['kind:' + n.kind] = true;
+      if (n.community_id !== undefined && n.community_id !== null) knownFacetKeys['comm:' + n.community_id] = true;
+    });
+    allEdges.forEach(function(e) { if (e.relation) knownFacetKeys['rel:' + e.relation] = true; });
+  }
+  return knownFacetKeys[key] === true;
+}
+
+/**
+ * Normalise a state from any source (hash, sessionStorage, NAVIGATE payload):
+ * the stale-reference check (unknown community or node -> Overview, tuning
+ * kept, no error), the legacy session shape (node id held in `selection`),
+ * and the shape each depth expects.
+ */
+function sanitizeState(s) {
+  var out = initialState();
+  out.depth = DEPTHS.indexOf(s.depth) !== -1 ? s.depth : 'Overview';
+  out.hops = clampHops(s.hops);
+  activeFacetKeys(s.facets).forEach(function(k) {
+    if (FACET_KEY_PATTERN.test(k) && isKnownFacet(k)) out.facets[k] = true;
+  });
+  var sel = (s.selection === undefined) ? null : s.selection;
+  var node = s.node || null;
+  if (typeof sel === 'string') {
+    if (/^-?\d+$/.test(sel)) { sel = parseInt(sel, 10); }
+    else { if (!node) node = sel; sel = null; }
+  }
+  var stale = (sel !== null && !communityExists(sel)) || (node !== null && !nodeById[node]);
+  if (stale) { out.depth = supportedDepth('Overview'); return out; }  // default position, tuning kept
+  if (out.depth === 'Overview') { sel = null; node = null; }
+  else if (out.depth === 'Community' && sel === null) {
+    if (node && communityExists(nodeCommMap[node])) sel = nodeCommMap[node];
+    else { out.depth = 'Overview'; node = null; }
+  } else if (out.depth === 'Full' || out.depth === 'Custom') {
+    sel = null;
+  }
+  out.selection = sel;
+  out.node = node;
+  // A payload without aggregates (a view) has no Overview/Community depth.
+  if (supportedDepth(out.depth) !== out.depth) {
+    out.depth = supportedDepth(out.depth);
+    out.selection = null;
+  }
+  return out;
+}
+
+/** Restore precedence: URL hash -> sessionStorage -> initial state. */
+function restoreState(hash, session) {
+  var fromHash = decodeHash(hash);
+  if (fromHash) return sanitizeState(fromHash);
+  if (session && typeof session === 'object' && typeof session.depth === 'string') {
+    return sanitizeState(session);
+  }
+  return initialState();
+}
+
+// ---------------------------------------------------------------------------
+// History integration
+//   Position actions push one entry; tuning actions replace the current one.
+//   Each entry carries only its index ({gvNav: i}) so the on-screen controls
+//   know whether a step back/forward exists; the hash is the state.
+// ---------------------------------------------------------------------------
+
+var NAV_ACTION_MODES = {
+  SET_DEPTH: 'push', SET_SELECTION: 'push', SET_NODE: 'push', NAVIGATE: 'push',
+  SET_HOPS: 'replace', SET_FACETS: 'replace', TOGGLE_FACET: 'replace',
+  SET_SEARCH: 'none'
+};
+
+function historyModeFor(action) {
+  return NAV_ACTION_MODES[action] || 'replace';
+}
+
+/** The hash this viewer just wrote through `location` (History API refused):
+    the hashchange it fires is our own write, not an external navigation. */
+var ownLocationWrite = null;
+
+var navIndex = 0;   // index of the current entry among this viewer's entries
+var navMax = 0;     // index of the newest entry (forward exists while navIndex < navMax)
+
+function persistNavMax() {
+  try { sessionStorage.setItem('graphos_viewer_nav_max', String(navMax)); } catch (e) { /* ignore */ }
+}
+
+function writeHash(state, mode) {
+  if (mode === 'none' || typeof window === 'undefined' || !window.location) return;
+  var target = '#' + encodeHash(state);
+  if (window.location.hash === target) return;
+  if (mode === 'push') { navIndex += 1; navMax = navIndex; persistNavMax(); }
+  try {
+    if (mode === 'push') window.history.pushState({ gvNav: navIndex }, '', target);
+    else window.history.replaceState({ gvNav: navIndex }, '', target);
+  } catch (e) {
+    // History API refused (some file:// setups): a fragment-only change is
+    // still a same-document navigation, never a reload.
+    try {
+      ownLocationWrite = target;
+      if (mode === 'push') window.location.hash = target;
+      else window.location.replace(target);
+    } catch (e2) { ownLocationWrite = null; /* address bar stays as it was */ }
+  }
+  renderNavControls();
+}
+
+/** Back/Forward, a hand-edited hash, or a pasted link: the URL is the source,
+    applied through the same restore path as page load. */
+function onExternalNavigation() {
+  var st = window.history.state;
+  var hash = window.location.hash || '';
+  if (ownLocationWrite !== null) {
+    // Our own fallback write (a fragment change fires popstate and then
+    // hashchange): already counted in writeHash, nothing to apply. The mark
+    // stays until another address shows up.
+    if (ownLocationWrite === hash) { renderNavControls(); return; }
+    ownLocationWrite = null;
+  }
+  if (st && typeof st.gvNav === 'number') {
+    navIndex = st.gvNav;
+  } else {
+    // An entry this viewer did not create (typed URL): it is the newest one.
+    navIndex += 1;
+    navMax = navIndex;
+    persistNavMax();
+    try { window.history.replaceState({ gvNav: navIndex }, '', hash || '#'); } catch (e) { /* ignore */ }
+  }
+  if (hash === '#' + encodeHash(viewerState)) { renderNavControls(); return; }
+  var decoded = decodeHash(hash);
+  if (decoded && decoded.view !== currentView) { switchPayloadFor(hash, decoded.view); return; }
+  var target = restoreState(hash, null);
+  target.searchResults = viewerState.searchResults;
+  applyState(target, 'none');
+  // A stale or malformed link is rewritten in place to the position shown.
+  writeHash(target, 'replace');
+}
+
+function initHistory() {
+  var st = null;
+  try { st = window.history.state; } catch (e) { /* ignore */ }
+  if (st && typeof st.gvNav === 'number') {
+    navIndex = st.gvNav;
+    var stored = NaN;
+    try { stored = parseInt(sessionStorage.getItem('graphos_viewer_nav_max'), 10); } catch (e) { /* ignore */ }
+    navMax = isNaN(stored) ? navIndex : Math.max(stored, navIndex);
+  } else {
+    navIndex = 0;
+    navMax = 0;
+    persistNavMax();
+  }
+  // Stamp the landing entry with its index and the canonical hash (a view's
+  // address waiting for the selector keeps its hash until it is resolved).
+  var target = pendingBootView ? pendingBootView.hash : '#' + encodeHash(viewerState);
+  try { window.history.replaceState({ gvNav: navIndex }, '', target); }
+  catch (e) {
+    if (window.location.hash !== target) {
+      ownLocationWrite = target;
+      try { window.location.replace(target); } catch (e2) { ownLocationWrite = null; }
+    }
+  }
+  window.addEventListener('popstate', onExternalNavigation);
+  window.addEventListener('hashchange', onExternalNavigation);
+}
+
+function canGoBack() { return navIndex > 0; }
+function canGoForward() { return navIndex < navMax; }
+
+/** Jump to a position (breadcrumb, community dot, Escape): one history entry. */
+function navigateTo(position) {
+  applyState(reduceState(viewerState, 'NAVIGATE', position), 'push');
+}
+
+function renderNavControls() {
+  var back = document.getElementById('navHistoryBack');
+  var fwd = document.getElementById('navHistoryForward');
+  if (back) back.disabled = !canGoBack();
+  if (fwd) fwd.disabled = !canGoForward();
+}
+
+// ---------------------------------------------------------------------------
+// Breadcrumb: a pure derivation of the state (no state of its own)
+// ---------------------------------------------------------------------------
+
+function communityLabelOf(cid) {
+  return commLabel[cid] || String(cid);
+}
+
+/** Segments from Overview to the current level. Each ancestor carries the
+    position it navigates to; the current (last) segment has none. */
+function breadcrumbSegments(state) {
+  var segs = [{ label: 'Overview', title: 'Overview',
+                target: { depth: 'Overview', selection: null, node: null } }];
+  var n = state.node ? nodeById[state.node] : null;
+  var nodeLabel = state.node ? ((n && n.label) || state.node) : null;
+  if (state.depth === 'Community' && state.selection !== null && state.selection !== undefined) {
+    var cl = communityLabelOf(state.selection);
+    segs.push({ label: cl, title: cl,
+                target: { depth: 'Community', selection: state.selection, node: null } });
+  } else if (state.depth === 'Full') {
+    segs.push({ label: 'All nodes', title: 'All nodes',
+                target: { depth: 'Full', selection: null, node: null } });
+  } else if (state.depth === 'Custom') {
+    var hl = state.hops + '-hop neighbourhood' + (nodeLabel ? ' of ' + nodeLabel : '');
+    segs.push({ label: hl, title: hl, target: null });
+    nodeLabel = null;  // the neighbourhood segment already names its centre
+  }
+  if (nodeLabel && state.depth !== 'Overview') {
+    segs.push({ label: nodeLabel, title: nodeLabel, target: null });
+  }
+  segs[segs.length - 1].target = null;
+  return segs;
+}
+
+/** Escape's position step: close the panel, else up one level. Always equal to
+    the parent breadcrumb segment. null at the Overview (nothing above it). */
+function escapeState(state) {
+  if (state.depth === 'Overview') return null;
+  if (state.node && (state.depth === 'Community' || state.depth === 'Full')) {
+    return { depth: state.depth, selection: state.selection, node: null };
+  }
+  return { depth: 'Overview', selection: null, node: null };
+}
+
+function renderBreadcrumb() {
+  var el = document.getElementById('breadcrumb');
+  if (!el) return;
+  var segs = breadcrumbSegments(viewerState);
+  var html = '';
+  segs.forEach(function(seg, i) {
+    if (i > 0) html += '<span class="breadcrumb-sep" aria-hidden="true">▸</span>';
+    if (seg.target) {
+      html += '<button type="button" class="breadcrumb-link" data-crumb="' + i + '" title="' + escAttr(seg.title) + '">'
+        + escHtml(seg.label) + '</button>';
+    } else {
+      html += '<span class="breadcrumb-current" aria-current="location" title="' + escAttr(seg.title) + '">'
+        + escHtml(seg.label) + '</span>';
+    }
+  });
+  el.innerHTML = html;
+  el.querySelectorAll('.breadcrumb-link[data-crumb]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var seg = segs[parseInt(this.getAttribute('data-crumb'), 10)];
+      if (seg && seg.target) navigateTo(seg.target);
+    });
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Detail panel + network selection follow the state
+// ---------------------------------------------------------------------------
+
+var lastPanelNode = null;
+
+function renderDetailPanel() {
+  var info = document.getElementById('selectedInfo');
+  var node = viewerState.node;
+  if (!node) {
+    if (info) info.style.display = 'none';
+    lastPanelNode = null;
+    return;
+  }
+  if (node !== lastPanelNode || (info && info.style.display === 'none')) {
+    showNodeDetail(node);
+    lastPanelNode = node;
+  }
+}
+
+function syncNetworkSelection() {
+  if (!network || !activeNodesDataset) return;
+  var node = viewerState.node;
+  try {
+    if (node && activeNodesDataset.get(node)) network.selectNodes([node]);
+    else network.unselectAll();
+  } catch (e) { /* network not ready */ }
+}
+
+function renderNavigation() {
+  syncNetworkSelection();
+  renderDetailPanel();
+  renderBreadcrumb();
+  renderNavControls();
+  renderPathPanel();
+}
+
+// ---------------------------------------------------------------------------
+// Keyboard map: one declarative table drives the handler AND the help overlay.
+// vis-network keeps its own keyboard pan/zoom (arrows, +/-, page up/down);
+// the table only claims keys vis does not use.
+// ---------------------------------------------------------------------------
+
+var SHORTCUTS = [
+  { key: '/',      label: '/',   whileTyping: false, action: 'focusSearch',
+    description: 'Focus the search input' },
+  { key: 'Escape', label: 'Esc', whileTyping: true,  action: 'escape',
+    description: 'Close this overlay, clear the text field, close the detail panel, go up one level, then clear the search highlight' },
+  { key: 'f',      label: 'f',   whileTyping: false, action: 'fit',
+    description: 'Fit the graph to the viewport' },
+  { key: '?',      label: '?',   whileTyping: false, action: 'help',
+    description: 'Show or hide this list of shortcuts' }
+];
+
+var SHORTCUT_ACTIONS = {
+  focusSearch: function() {
+    var input = document.getElementById('searchInput');
+    if (input) { input.focus(); if (input.select) input.select(); }
+  },
+  escape: function(e) { escapeAction(e && e.target); },
+  fit: function() { if (network) network.fit(); },
+  help: function() { if (isHelpOpen()) closeHelp(); else openHelp(); }
+};
+
+function shortcutFor(key) {
+  for (var i = 0; i < SHORTCUTS.length; i++) {
+    if (SHORTCUTS[i].key === key) return SHORTCUTS[i];
+  }
+  return null;
+}
+
+/** Focus inside a text field: every shortcut but Escape is inert there. */
+function isTypingTarget(el) {
+  if (!el) return false;
+  if (el.isContentEditable) return true;
+  var tag = String(el.tagName || '').toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag !== 'INPUT') return false;
+  var type = String(el.type || 'text').toLowerCase();
+  return ['checkbox', 'radio', 'button', 'submit', 'reset', 'range', 'color', 'file', 'image'].indexOf(type) === -1;
+}
+
+function onDocumentKeydown(e) {
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  var sc = shortcutFor(e.key);
+  if (!sc) return;
+  if (!sc.whileTyping && isTypingTarget(e.target)) return;  // the key types normally
+  e.preventDefault();
+  SHORTCUT_ACTIONS[sc.action](e);
+}
+
+/** Hierarchical dismissal: overlay -> text in the focused field -> detail
+    panel -> one level up -> search highlight. */
+function escapeAction(target) {
+  if (isHelpOpen()) { closeHelp(); return; }
+  var tag = target ? String(target.tagName || '').toUpperCase() : '';
+  if ((tag === 'INPUT' || tag === 'TEXTAREA') && isTypingTarget(target) && target.value) {
+    target.value = '';
+    if (target.id === 'searchInput') clearSearch();
+    else render();
+    return;
+  }
+  var up = escapeState(viewerState);
+  if (up) { navigateTo(up); return; }
+  clearSearch();
+}
+
+function clearSearch() {
+  var input = document.getElementById('searchInput');
+  if (input) input.value = '';
+  showSearchResults('');
+  var btnReset = document.getElementById('btnReset');
+  if (btnReset) btnReset.style.display = 'none';
+  var countEl = document.getElementById('searchCount');
+  if (countEl) countEl.textContent = '';
+  resetHighlight();
+}
+
+function helpOverlayEl() { return document.getElementById('helpOverlay'); }
+
+function isHelpOpen() {
+  var el = helpOverlayEl();
+  return !!(el && !el.hidden);
+}
+
+/** The overlay is generated from SHORTCUTS, so it cannot drift from the handler. */
+function renderHelpOverlay() {
+  var el = helpOverlayEl();
+  if (!el) return;
+  var rows = SHORTCUTS.map(function(sc) {
+    return '<dt><kbd class="help-key">' + escHtml(sc.label) + '</kbd></dt>'
+      + '<dd class="help-desc">' + escHtml(sc.description) + '</dd>';
+  }).join('');
+  el.innerHTML = '<div class="help-dialog" role="dialog" aria-modal="true" aria-labelledby="helpTitle" tabindex="-1">'
+    + '<h2 class="help-title" id="helpTitle">Keyboard shortcuts</h2>'
+    + '<dl class="help-list">' + rows + '</dl>'
+    + '<p class="help-note">Shortcuts other than Esc do nothing while you type in a text field. '
+    + 'Browser Back and Forward step through viewer positions.</p>'
+    + '</div>';
+}
+
+var helpReturnFocus = null;
+
+function openHelp() {
+  var el = helpOverlayEl();
+  if (!el) return;
+  renderHelpOverlay();
+  el.hidden = false;
+  // Focus moves into the dialog and comes back where it was on close.
+  helpReturnFocus = document.activeElement || null;
+  var dialog = el.querySelector ? el.querySelector('.help-dialog') : null;
+  if (dialog && dialog.focus) dialog.focus();
+}
+
+function closeHelp() {
+  var el = helpOverlayEl();
+  if (!el || el.hidden) return;
+  el.hidden = true;
+  var back = helpReturnFocus;
+  helpReturnFocus = null;
+  if (back && back.focus) back.focus();
+}
+
+// ---------------------------------------------------------------------------
+// Shortest path between two marked nodes (client-side, undirected, hop count
+// as in CLI `graphos path`). The highlight is an overlay on the current view:
+// depth, selection and facets are never touched by it.
+// ---------------------------------------------------------------------------
+
+var pathState = { from: null, to: null, ids: null, message: '', overlay: null };
+
+/** BFS over the undirected adjacency built at load. Returns the node ids of
+    one shortest path (both endpoints included), [id] when from === to, or
+    null when either endpoint is unknown or no path exists. */
+function shortestPath(fromId, toId) {
+  if (!nodeById[fromId] || !nodeById[toId]) return null;
+  if (fromId === toId) return [fromId];
+  var parent = Object.create(null);
+  parent[fromId] = null;
+  var queue = [fromId];
+  for (var head = 0; head < queue.length; head++) {
+    var cur = queue[head];
+    var nbs = Object.prototype.hasOwnProperty.call(adjMap, cur) ? adjMap[cur] : [];
+    for (var i = 0; i < nbs.length; i++) {
+      var nb = nbs[i];
+      if (nb in parent) continue;
+      parent[nb] = cur;
+      if (nb === toId) {
+        var path = [];
+        for (var x = toId; x !== null; x = parent[x]) path.push(x);
+        return path.reverse();
+      }
+      queue.push(nb);
+    }
+  }
+  return null;
+}
+
+/** Relation of the hop a-b (either direction), for the path summary. */
+function hopRelations(ids) {
+  var wanted = Object.create(null);
+  for (var i = 0; i + 1 < ids.length; i++) {
+    wanted[ids[i] + '\u0000' + ids[i + 1]] = i;
+    wanted[ids[i + 1] + '\u0000' + ids[i]] = i;
+  }
+  var rels = [];
+  allEdges.forEach(function(e) {
+    var k = e.from + '\u0000' + e.to;
+    if (k in wanted && rels[wanted[k]] === undefined) rels[wanted[k]] = e.relation;
+  });
+  return rels;
+}
+
+function nodeLabelOf(id) {
+  var n = nodeById[id];
+  return (n && n.label) || id;
+}
+
+function setPathEndpoint(which, nodeId) {
+  pathState[which] = nodeId;
+  pathState.message = '';
+  if (pathState.from && pathState.to) requestPath();
+  renderPathPanel();
+}
+
+function requestPath() {
+  var ids = shortestPath(pathState.from, pathState.to);
+  if (!ids) {
+    // No path: say so, leave the current highlighting untouched.
+    pathState.message = 'No path between “' + nodeLabelOf(pathState.from)
+      + '” and “' + nodeLabelOf(pathState.to) + '”.';
+    return;
+  }
+  detachPathOverlay(true);
+  pathState.ids = ids;
+  showPathOverlay(ids);
+}
+
+/** Draw the path on the current dataset: path members missing from the view
+    (other community, filtered out by a facet) are added beside their
+    predecessor, the path edges are drawn on top, the rest is dimmed. */
+function showPathOverlay(ids) {
+  pathState.ids = ids;
+  if (!network || !activeNodesDataset || !activeEdgesDataset) return;
+  var present = Object.create(null);
+  activeNodesDataset.getIds().forEach(function(id) { present[id] = true; });
+  var positions = Object.create(null);
+  try { positions = network.getPositions(ids.filter(function(id) { return present[id]; })); } catch (e) { /* ignore */ }
+  var added = [];
+  var last = null;
+  ids.forEach(function(id) {
+    if (present[id]) { last = positions[id] || last; return; }
+    var base = last || { x: 0, y: 0 };
+    var pos = { x: base.x + 90, y: base.y + 45 };
+    added.push(Object.assign(styledNodes([nodeById[id]])[0], { x: pos.x, y: pos.y }));
+    last = pos;
+  });
+  if (added.length) activeNodesDataset.add(added);
+  var rels = hopRelations(ids);
+  var edges = [];
+  for (var i = 0; i + 1 < ids.length; i++) {
+    edges.push({ id: 'gv_path_edge_' + i, from: ids[i], to: ids[i + 1], title: rels[i] || '',
+                 color: { color: '#fbbf24', opacity: 1 }, width: 4, dashes: false, smooth: false });
+  }
+  if (edges.length) activeEdgesDataset.add(edges);
+  highlightSubgraph(ids);
+  pathState.overlay = {
+    nodesDataset: activeNodesDataset, edgesDataset: activeEdgesDataset,
+    addedNodeIds: added.map(function(n) { return n.id; }),
+    addedEdgeIds: edges.map(function(e) { return e.id; })
+  };
+  try { network.fit({ nodes: ids, animation: false }); } catch (e) { /* ignore */ }
+}
+
+/** Remove the drawn overlay. Returns the path ids so a re-render can redraw
+    them on the new dataset; `forget` also drops the ids. */
+function detachPathOverlay(forget) {
+  var ov = pathState.overlay;
+  var ids = pathState.ids;
+  if (ov && ov.nodesDataset === activeNodesDataset) {
+    resetHighlight();
+    if (ov.addedEdgeIds.length) ov.edgesDataset.remove(ov.addedEdgeIds);
+    if (ov.addedNodeIds.length) ov.nodesDataset.remove(ov.addedNodeIds);
+  }
+  pathState.overlay = null;
+  if (forget) pathState.ids = null;
+  return ids;
+}
+
+/** The single clear action: back to the view as it was before the path. */
+function clearPath() {
+  detachPathOverlay(true);
+  pathState.from = null;
+  pathState.to = null;
+  pathState.message = '';
+  renderPathPanel();
+}
+
+function renderPathPanel() {
+  var el = document.getElementById('pathPanel');
+  if (!el) return;
+  var node = viewerState.node;
+  var html = '';
+  if (node) {
+    html += '<div class="path-actions">'
+      + '<button type="button" class="path-btn" data-path="from">Path from here</button>'
+      + '<button type="button" class="path-btn" data-path="to">Path to here</button>'
+      + '</div>';
+  }
+  if (pathState.from || pathState.to) {
+    html += '<div class="path-endpoints">'
+      + '<span class="path-endpoint">From: ' + escHtml(pathState.from ? nodeLabelOf(pathState.from) : '—') + '</span>'
+      + '<span class="path-endpoint">To: ' + escHtml(pathState.to ? nodeLabelOf(pathState.to) : '—') + '</span>'
+      + '</div>';
+  }
+  if (pathState.message) {
+    html += '<div class="path-message">' + escHtml(pathState.message) + '</div>';
+  }
+  if (pathState.ids) {
+    // After a no-path answer the earlier path stays drawn: say which one it is.
+    var hops = pathState.ids.length - 1;
+    var drawn = pathState.ids;
+    html += '<div class="path-summary">'
+      + (pathState.message
+          ? 'Still shown: the path from ' + escHtml(nodeLabelOf(drawn[0])) + ' to '
+            + escHtml(nodeLabelOf(drawn[drawn.length - 1])) + ', '
+          : '')
+      + hops + (hops === 1 ? ' hop: ' : ' hops: ')
+      + drawn.map(function(id) { return escHtml(nodeLabelOf(id)); }).join(' → ')
+      + '</div>';
+  }
+  if (pathState.from || pathState.to) {
+    html += '<button type="button" class="path-btn path-clear" data-path="clear">Clear path</button>';
+  }
+  el.innerHTML = html;
+  el.hidden = !html;
+  el.style.display = html ? 'block' : 'none';
+  el.querySelectorAll('.path-btn[data-path]').forEach(function(btn) {
+    btn.addEventListener('click', function() {
+      var what = this.getAttribute('data-path');
+      if (what === 'clear') clearPath();
+      else if (viewerState.node) setPathEndpoint(what, viewerState.node);
+    });
+  });
+}
+
 // ---------------------------------------------------------------------------
 // Bootstrap
 // ---------------------------------------------------------------------------
 
-document.addEventListener('DOMContentLoaded', function() {
+function initNavigation() {
+  // The shell emits the bar hidden so a viewer without navigation shows nothing.
+  var bar = document.getElementById('navBar');
+  if (bar) bar.hidden = false;
+  initHistory();
+  var back = document.getElementById('navHistoryBack');
+  if (back) back.addEventListener('click', function() { if (canGoBack()) window.history.back(); });
+  var fwd = document.getElementById('navHistoryForward');
+  if (fwd) fwd.addEventListener('click', function() { if (canGoForward()) window.history.forward(); });
+  var helpBtn = document.getElementById('navHelp');
+  if (helpBtn) helpBtn.addEventListener('click', function() { if (isHelpOpen()) closeHelp(); else openHelp(); });
+  document.addEventListener('keydown', onDocumentKeydown);
+  var overlay = helpOverlayEl();
+  if (overlay) {
+    overlay.addEventListener('click', function(e) { if (e.target === overlay) closeHelp(); });
+  }
+}
+
+/** Expand the pipeline payload, restore the position (a pending `v=` is
+    recorded here, after the data, for the view selector) and wire the page. */
+function startViewer(payload) {
+  pipelinePayload = payload;
+  expandPayload(payload);
+  knownFacetKeys = null;
+  viewerState = loadState();
+
   // Depth selector (select element)
-  var depthSelect = document.getElementById('depthSelect');
+  var depthSelect = depthSelectEl();
   if (depthSelect) {
     depthSelect.addEventListener('change', function() {
       var depth = this.value.charAt(0).toUpperCase() + this.value.slice(1);
@@ -1040,7 +1993,7 @@ document.addEventListener('DOMContentLoaded', function() {
   }
 
   // Hops input
-  var hopsInput = document.getElementById('hopsInput');
+  var hopsInput = hopsInputEl();
   if (hopsInput) {
     hopsInput.addEventListener('change', function() {
       dispatch('SET_HOPS', parseInt(this.value, 10));
@@ -1053,7 +2006,7 @@ document.addEventListener('DOMContentLoaded', function() {
     facetText.addEventListener('input', debounce(function() { render(); }, 200));
   }
 
-  // Search input
+  // Search input (Escape in the field is handled by the keyboard map)
   var input = document.getElementById('searchInput');
   var btnReset = document.getElementById('btnReset');
   if (input) {
@@ -1063,21 +2016,411 @@ document.addEventListener('DOMContentLoaded', function() {
       if (btnReset) btnReset.style.display = q.length >= 2 ? 'inline-block' : 'none';
     }, 200);
     input.addEventListener('input', doSearch);
-    input.addEventListener('keydown', function(e) {
-      if (e.key === 'Escape') { input.value = ''; doSearch(); }
-    });
   }
   if (btnReset) {
-    btnReset.addEventListener('click', function() {
-      if (input) input.value = '';
-      showSearchResults('');
-      btnReset.style.display = 'none';
-      var countEl = document.getElementById('searchCount');
-      if (countEl) countEl.textContent = '';
-      resetHighlight();
-    });
+    btnReset.addEventListener('click', clearSearch);
   }
+
+  initNavigation();
 
   // Initial render
   render();
-});
+  var loading = document.getElementById('loading');
+  if (loading) loading.style.display = 'none';
+}
+
+// ---------------------------------------------------------------------------
+// Payload replacement hook for the view selector (json-graph-web-view)
+// ---------------------------------------------------------------------------
+
+/** Enable Overview/Community only when the payload has aggregates. */
+function syncDepthOptions() {
+  ['depthSelect', 'depthSelector'].forEach(function(id) {
+    var sel = document.getElementById(id);
+    if (!sel || !sel.options) return;
+    for (var i = 0; i < sel.options.length; i++) {
+      var v = sel.options[i].value;
+      if (v === 'overview' || v === 'community') sel.options[i].disabled = !hasAggregates();
+    }
+    sel.value = viewerState.depth.toLowerCase();
+  });
+}
+
+/** The tables expandPayload owns, to put back when a load fails. */
+function snapshotPayloadTables() {
+  return { allNodes: allNodes, allEdges: allEdges, communityAggregates: communityAggregates,
+           nodeCommMap: nodeCommMap, commToNodes: commToNodes, adjMap: adjMap,
+           commLabel: commLabel, commColor: commColor, commComposition: commComposition,
+           nodeById: nodeById };
+}
+
+function restorePayloadTables(t) {
+  allNodes = t.allNodes; allEdges = t.allEdges; communityAggregates = t.communityAggregates;
+  nodeCommMap = t.nodeCommMap; commToNodes = t.commToNodes; adjMap = t.adjMap;
+  commLabel = t.commLabel; commColor = t.commColor; commComposition = t.commComposition;
+  nodeById = t.nodeById;
+  knownFacetKeys = null;
+}
+
+function dropNetwork() {
+  if (network) { try { network.destroy(); } catch (e) { /* ignore */ } network = null; }
+  overviewNodesDataset = overviewEdgesDataset = null;
+  drilldownNodesDataset = drilldownEdgesDataset = null;
+  activeNodesDataset = activeEdgesDataset = null;
+  currentHighlightedNodes = null;
+}
+
+/** Header text of the pipeline graph, kept while a view replaces it. */
+var pipelineHeader = null;
+
+function headerEls() {
+  return {
+    title: document.getElementById('headerTitle'),
+    stats: typeof document.querySelector === 'function' ? document.querySelector('header .stats') : null
+  };
+}
+
+function setHeader(title, stats) {
+  var h = headerEls();
+  if (h.title && typeof title === 'string') h.title.textContent = title;
+  if (h.stats && typeof stats === 'string') h.stats.textContent = stats;
+}
+
+/** Listeners told which view is shown after every payload change. */
+var payloadListeners = [];
+
+/**
+ * Render another interned payload on the same canvas.
+ * meta: { viewId, external, title, stats, history, hash }
+ *   viewId   the view file shown (null/absent: the embedded pipeline graph)
+ *   history  'push' (default: a new entry), 'replace' or 'none'
+ *   hash     restore this address's position (sanitized against the payload)
+ * The payload is expanded and rendered before anything is committed: a
+ * failure restores the previous payload, position and canvas, and rethrows.
+ */
+function loadPayload(payload, meta) {
+  var m = meta || {};
+  var before = snapshotPayloadTables();
+  var prev = { view: currentView, external: externalPayloadActive, state: viewerState };
+  expandPayload(payload);   // throws before changing anything
+  knownFacetKeys = null;
+  var nextView = m.viewId ? String(m.viewId) : null;
+  if (currentView === null && nextView !== null) {
+    var h = headerEls();
+    pipelineHeader = { title: h.title ? h.title.textContent : undefined, stats: h.stats ? h.stats.textContent : undefined };
+  }
+  try {
+    currentView = nextView;
+    externalPayloadActive = !!m.external;
+    pendingBootView = null;
+    var target = m.hash ? restoreState(m.hash, null) : initialState();
+    target.view = currentView;
+    viewerState = target;
+    dropNetwork();
+    pathState.from = pathState.to = pathState.ids = pathState.overlay = null;
+    pathState.message = '';
+    lastPanelNode = null;
+
+    var input = document.getElementById('searchInput');
+    if (input) input.value = '';
+    var results = document.getElementById('searchResults');
+    if (results) results.classList.remove('active');
+    var list = document.getElementById('resultsList');
+    if (list) list.innerHTML = '';
+    var info = document.getElementById('selectedInfo');
+    if (info) info.style.display = 'none';
+    if (nextView === null && pipelineHeader) setHeader(pipelineHeader.title, pipelineHeader.stats);
+    setHeader(m.title, m.stats);
+
+    saveState(viewerState);
+    render();
+  } catch (e) {
+    restorePayloadTables(before);
+    currentView = prev.view;
+    externalPayloadActive = prev.external;
+    viewerState = prev.state;
+    dropNetwork();
+    try { render(); } catch (e2) { /* keep the first error */ }
+    throw e;
+  }
+  writeHash(viewerState, m.history || 'push');
+  payloadListeners.forEach(function(fn) { try { fn(currentView); } catch (e) { /* ignore */ } });
+}
+
+/** Loads a view by id for Back/Forward and reloads: set by the view selector,
+    returns a promise of {payload, meta}. */
+var viewLoader = null;
+
+/** The view load started by Back/Forward, shared by the popstate and
+    hashchange of one step and by consecutive steps into the same view. */
+var viewSwitch = null;
+
+/** Back/Forward (or an edited address) crossed into another payload. */
+function switchPayloadFor(hash, view) {
+  if (view === null) {
+    viewSwitch = null;
+    loadPayload(pipelinePayload, { viewId: null, external: false, history: 'none', hash: hash });
+    return;
+  }
+  var fallback = function() {
+    if (currentView !== null) loadPayload(pipelinePayload, { viewId: null, external: false, history: 'replace' });
+    else writeHash(viewerState, 'replace');
+  };
+  if (typeof viewLoader !== 'function') { fallback(); return; }
+  if (viewSwitch && viewSwitch.view === view) return;   // already on its way
+  var job = { view: view };
+  viewSwitch = job;
+  Promise.resolve().then(function() { return viewLoader(view); }).then(function(r) {
+    if (viewSwitch !== job) return;   // superseded
+    viewSwitch = null;
+    // Apply the address shown now: further steps may have happened meanwhile.
+    var now = window.location.hash || '';
+    var d = decodeHash(now);
+    if (!d || d.view !== view) return;
+    loadPayload(r.payload, Object.assign({}, r.meta, { viewId: view, external: true, history: 'none', hash: now }));
+  }).catch(function() {
+    if (viewSwitch !== job) return;
+    viewSwitch = null;
+    var d = decodeHash(window.location.hash || '');
+    if (d && d.view === view) fallback();
+  });
+}
+
+/** The view a page was opened with (`v=` in its address), or null. */
+function pendingView() {
+  return pendingBootView ? pendingBootView.id : null;
+}
+
+/** Load the pending view (selector found it) or drop it: the address then
+    shows the pipeline graph's position. */
+function resolvePendingView(result) {
+  var pending = pendingBootView;
+  if (!pending) return;
+  if (result && result.payload) {
+    loadPayload(result.payload, Object.assign({}, result.meta,
+      { viewId: pending.id, external: true, history: 'replace', hash: pending.hash }));
+  } else {
+    pendingBootView = null;
+    writeHash(viewerState, 'replace');
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.graphosViewer = {
+    loadPayload: loadPayload,
+    embeddedPayload: function() { return pipelinePayload; },
+    /** Settles once the pipeline graph has booted (true) or the page shows
+        why it cannot (false); the view selector waits for it. */
+    ready: function() { return bootPromise; },
+    hasAggregates: hasAggregates,
+    supportedDepth: supportedDepth,
+    currentView: function() { return currentView; },
+    pendingView: pendingView,
+    resolvePendingView: resolvePendingView,
+    setViewLoader: function(fn) { viewLoader = fn; },
+    onPayloadChange: function(fn) { payloadListeners.push(fn); }
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Boot (openspec change `viewer-remote-boot`)
+//   Embedded mode: the document inlines the payload (_payloadData).
+//   Remote mode: the payload marker is null and the document names the
+//   endpoint (<meta name="graphos-payload-api">, default api/payload, same
+//   origin only); graphos serve answers the same interned payload there. It
+//   is fetched once and parsed once; like an inline payload it stays as the
+//   pipeline payload, so a view can be left without refetching it.
+//   On file:// nothing is fetched and the page says how to open the graph.
+// ---------------------------------------------------------------------------
+
+var DEFAULT_PAYLOAD_API = 'api/payload';
+
+var FILE_PROTOCOL_MESSAGE =
+  'This graph is too large to be embedded in graph.html, so it cannot be opened as a file. '
+  + 'Serve it with graphos serve (graphos serve --dir <output-dir>) and open the served graph.html, '
+  + 'or open it in graphos-studio.';
+
+var NO_API_HINT = 'Check that graphos serve is running with its API enabled (not --no-api), then reload.';
+
+/** Settles once the viewer has booted (true) or shown why it cannot (false).
+    Created when this script loads, so a caller of graphosViewer.ready() gets
+    the real outcome whatever the order of scripts and DOMContentLoaded
+    listeners (viewer-boot-retry); bootViewer settles it, once. */
+var settleBoot = null;
+var bootPromise = new Promise(function(resolve) { settleBoot = resolve; });
+var bootStarted = false;
+
+/** 503 from /api/payload: graphos serve builds one payload at a time and asks
+    the others to come back after Retry-After. A remote boot retries that many
+    times before it shows the server's message. */
+var PAYLOAD_BUSY_RETRIES = 3;
+var PAYLOAD_BUSY_DEFAULT_SECONDS = 5;   // graphos serve's own Retry-After
+var PAYLOAD_BUSY_MAX_SECONDS = 30;
+
+/** Seconds to wait before retrying a busy answer: its Retry-After (delay in
+    seconds or an HTTP date), capped; the default when absent or unreadable. */
+function retryAfterSeconds(response) {
+  var raw = response && response.headers && typeof response.headers.get === 'function'
+    ? response.headers.get('Retry-After') : null;
+  if (raw === null || raw === undefined) return PAYLOAD_BUSY_DEFAULT_SECONDS;
+  raw = String(raw).trim();
+  var seconds;
+  if (/^\d+$/.test(raw)) {
+    seconds = parseInt(raw, 10);
+  } else {
+    // An HTTP date names its day and month; Date.parse alone also reads "-3".
+    var when = /[a-z]/i.test(raw) ? Date.parse(raw) : NaN;
+    if (isNaN(when)) return PAYLOAD_BUSY_DEFAULT_SECONDS;
+    seconds = Math.max(0, Math.ceil((when - Date.now()) / 1000));
+  }
+  return Math.min(seconds, PAYLOAD_BUSY_MAX_SECONDS);
+}
+
+function embeddedPayload() {
+  return (typeof _payloadData !== 'undefined' && _payloadData !== null) ? _payloadData : null;
+}
+
+function metaContent(name) {
+  var el = typeof document.querySelector === 'function' ? document.querySelector('meta[name="' + name + '"]') : null;
+  return el && el.getAttribute ? el.getAttribute('content') : null;
+}
+
+function showBootMessage(text, isError) {
+  var el = document.getElementById('loading');
+  if (!el) return;
+  el.textContent = text;
+  el.style.display = 'block';
+  if (el.classList) {
+    if (isError) el.classList.add('boot-error'); else el.classList.remove('boot-error');
+  }
+}
+
+function isPayloadShape(p) {
+  return !!p && Array.isArray(p.strings) && Array.isArray(p.nodes) && Array.isArray(p.edges)
+    && Array.isArray(p.files) && Array.isArray(p.kinds) && Array.isArray(p.relations)
+    && p.nodes.length === p.strings.length;
+}
+
+/** The payload URL the document names, resolved against it; null when it
+    points to another origin (the payload is only taken from the server that
+    served the page). */
+function payloadUrl() {
+  var raw = metaContent('graphos-payload-api') || DEFAULT_PAYLOAD_API;
+  try {
+    var u = new URL(raw, window.location.href);
+    return u.origin === window.location.origin ? u.href : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+var LOADING_REMOTE_MESSAGE = 'Loading the graph from graphos serve\u2026';
+
+/** Fetch the payload a remote-mode document names. Rejects with an Error
+    whose message is meant for the reader. A 503 (another payload is being
+    built) is retried after its Retry-After, up to PAYLOAD_BUSY_RETRIES times,
+    with a message while waiting; after that the server's own reason shows. */
+function loadRemotePayload() {
+  var protocol = (window.location && window.location.protocol) || '';
+  if (protocol === 'file:') return Promise.reject(new Error(FILE_PROTOCOL_MESSAGE));
+  var url = payloadUrl();
+  if (!url) return Promise.reject(new Error('This page names a graph payload on another origin; it is only loaded from the server that served the page.'));
+  showBootMessage(LOADING_REMOTE_MESSAGE, false);
+  return requestPayload(url, 0)
+    .then(function(payload) {
+      if (!isPayloadShape(payload)) throw new Error('graphos serve answered something that is not a graph payload.');
+      return payload;
+    });
+}
+
+/** One request for the payload; `retries` busy answers have been retried. */
+function requestPayload(url, retries) {
+  return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then(function(r) {
+      if (r.ok) {
+        return r.json().catch(function() {
+          throw new Error('graphos serve answered the graph payload request with something that is not JSON (cut short or not a payload). Reload to try again.');
+        });
+      }
+      if (r.status === 404) {
+        throw new Error('graphos serve has no graph payload endpoint here (HTTP 404). ' + NO_API_HINT);
+      }
+      if (r.status === 503 && retries < PAYLOAD_BUSY_RETRIES) {
+        var wait = retryAfterSeconds(r);
+        showBootMessage('graphos serve is building another graph payload; retrying in ' + wait + ' s (retry '
+          + (retries + 1) + ' of ' + PAYLOAD_BUSY_RETRIES + ')\u2026', false);
+        return new Promise(function(resolve) { setTimeout(resolve, wait * 1000); })
+          .then(function() {
+            showBootMessage(LOADING_REMOTE_MESSAGE, false);
+            return requestPayload(url, retries + 1);
+          });
+      }
+      // Other refusals explain themselves (413: too large for this viewer;
+      // 503 once the retries are spent: another payload is being built).
+      return r.json().catch(function() { return null; }).then(function(body) {
+        var reason = body && body.error ? body.error : ('HTTP ' + r.status);
+        var hint = body && body.hint ? ' \u2014 ' + body.hint : '';
+        throw new Error('Could not load the graph from graphos serve: ' + reason + hint + '.');
+      });
+    }, function() {
+      throw new Error('Could not reach graphos serve to load the graph. ' + NO_API_HINT);
+    });
+}
+
+function bootFailed(err) {
+  showBootMessage(err && err.message ? err.message : String(err), true);
+  return false;
+}
+
+function bootViewer() {
+  var embedded = embeddedPayload();
+  if (embedded) {
+    try {
+      startViewer(embedded);
+      return Promise.resolve(true);
+    } catch (e) {
+      return Promise.resolve(bootFailed(new Error('The graph could not be displayed: ' + (e && e.message ? e.message : String(e)))));
+    }
+  }
+  return loadRemotePayload()
+    .then(function(payload) {
+      try {
+        startViewer(payload);
+      } catch (e) {
+        throw new Error('The graph could not be displayed: ' + (e && e.message ? e.message : String(e)));
+      }
+      return true;
+    })
+    .catch(bootFailed);
+}
+
+/** Boot once and settle bootPromise with the outcome. */
+function startBoot() {
+  if (bootStarted) return;
+  bootStarted = true;
+  var outcome;
+  try {
+    outcome = bootViewer();
+  } catch (e) {
+    outcome = Promise.resolve(bootFailed(e));
+  }
+  Promise.resolve(outcome).then(settleBoot, function(e) { settleBoot(bootFailed(e)); });
+}
+
+// Injected after DOMContentLoaded, the event will not come again: boot now.
+if (document.readyState && document.readyState !== 'loading') {
+  startBoot();
+} else {
+  document.addEventListener('DOMContentLoaded', startBoot);
+}
+
+// A script that found no graphosViewer (view-selector.js run before this file,
+// or injected while it was pending) queued its start: run it now that the API
+// and bootPromise exist.
+if (typeof window !== 'undefined' && Array.isArray(window.graphosViewerQueue)) {
+  var queuedStarts = window.graphosViewerQueue;
+  window.graphosViewerQueue = [];
+  queuedStarts.forEach(function(fn) {
+    try { fn(window.graphosViewer); } catch (e) { /* one caller's failure is its own */ }
+  });
+}

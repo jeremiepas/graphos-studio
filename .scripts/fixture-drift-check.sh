@@ -111,9 +111,13 @@ mnemo = [
     ("delivery-approve-given", "deliveryApproveGivenJson"),
     ("delivery-approve-unknown", "deliveryApproveUnknownJson"),
     # `mnemo-step-run-actions`: the rerun answer (merged) and the step run with
-    # `page` and `trace` (provisional until `console-step-run-links` is merged).
+    # `page` and `trace` (`console-step-run-links`, merged as poc-graphos #69).
     ("control-rerun", "controlRerunJson"),
     ("step-run-links", "stepRunLinksJson"),
+    # `mnemo-delivery-links-spaces`: copies of the files
+    # `console-delivery-links-spaces` emits, merged as poc-graphos #70.
+    ("delivery-pending", "deliveryPendingJson"),
+    ("spaces", "spacesJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()

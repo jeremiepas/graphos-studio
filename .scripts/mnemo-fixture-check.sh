@@ -35,6 +35,9 @@ COPIED=(
   "inbox.json:merged"
   "provisional/step-run-proposal.json:written-here"
   # console-delivery (merged as poc-graphos #68, pinned by console-delivery-pin).
+  # deliveries.json, delivery.json and delivery-approve.json are the files of
+  # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4), which
+  # adds pull_requests and the summary fields.
   "deliveries.json:merged"
   "delivery.json:merged"
   "delivery-approve.json:merged"
@@ -43,7 +46,12 @@ COPIED=(
   # mnemo-step-run-actions. A third field names the source file when the copy
   # is kept under another name.
   "control-rerun.json:merged"
-  "step-run-links.json:provisional:step-run.json"
+  "step-run-links.json:merged:step-run.json"
+  # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4): the
+  # board an approval summary reads, and every space. A third column, when
+  # given, names the source file when it is named otherwise.
+  "delivery-pending.json:merged"
+  "spaces.json:merged"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

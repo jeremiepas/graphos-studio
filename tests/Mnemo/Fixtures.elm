@@ -42,6 +42,8 @@ module Mnemo.Fixtures exposing
     , deliveryApproveUnknownJson
     , controlRerunJson
     , stepRunLinksJson
+    , deliveryPendingJson
+    , spacesJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -849,40 +851,37 @@ proposalJson =
 
 
 {-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/deliveries.json`
-at `11a0709` (mnemo 0.1.0.24), in `tests/Mnemo/fixtures/deliveries.json`: two
+at `7b100d4`, in `tests/Mnemo/fixtures/deliveries.json`: two
 deliveries, `SOL-1` at `lc` with `w3` given by `ana`, and `SOL-2` at `wt` with
 `w3` pending and its blocker. The JSON escapes `\u003c`/`\u003e` of the
 blocker are written as `<`/`>` here, the same string once decoded.
 -}
 deliveriesJson : String
 deliveriesJson =
-    """{"deliveries":[{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation"}],"blockers":[],"current":"lc","done":2,"linear":null,"model":null,"prs":[],"total":4,"workflow":"SOL-1"},{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation"}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"current":"wt","done":1,"linear":null,"model":null,"prs":[],"total":4,"workflow":"SOL-2"}],"digest":"a7c3486d312d3d5a59e530d8081bec25"}
-"""
+    """{"deliveries":[{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation"}],"blockers":[],"current":"lc","done":2,"linear":null,"model":null,"prs":[],"pull_requests":[],"total":4,"workflow":"SOL-1"},{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation"}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"current":"wt","done":1,"linear":null,"model":null,"prs":["acme/repo#7 OPEN"],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"total":4,"workflow":"SOL-2"}],"digest":"0be9a3eb200d8d9fe873e2b46ce237c4"}"""
 
 
 {-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/delivery.json`
-at `11a0709`, in `tests/Mnemo/fixtures/delivery.json`: the board of `SOL-1`,
+at `7b100d4`, in `tests/Mnemo/fixtures/delivery.json`: the board of `SOL-1`,
 current step `lc`, a `g_x` gate, `w3` given by `ana` and three events.
 -}
 deliveryJson : String
 deliveryJson =
-    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"current":"lc","digest":"664dbc1a6dd9701acd82d474b8f4a93d","events":[{"at":"2026-12-01T10:00:03Z","by":"walker","kind":"record","step":"wt","summary":"recorded wt"},{"at":"2026-12-01T10:00:02Z","by":"ana","kind":"approve","step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:01Z","by":"walker","kind":"record","step":"s0","summary":"recorded s0"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":false,"gate":false,"id":"wt","state":"done","title":"1. Worktree"},{"current":true,"gate":false,"id":"lc","state":"current","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"workflow":"SOL-1"}
-"""
+    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:00:02Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"changes":[],"current":"lc","digest":"e95e00375f0b8dff1e08b688c79dc080","done":2,"events":[{"at":"2026-12-01T10:00:03Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"wt","summary":"recorded wt"},{"at":"2026-12-01T10:00:02Z","by":"ana","evidence":["W.3. Approbation"],"kind":"approve","pr":null,"step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:01Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"s0","summary":"recorded s0"}],"pull_requests":[],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":false,"gate":false,"id":"wt","state":"done","title":"1. Worktree"},{"current":true,"gate":false,"id":"lc","state":"current","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"total":4,"workflow":"SOL-1"}"""
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve.json`: the board a `200` answers, `SOL-2`
 at `wt` with `w3` given by `ana` at 10:12.
 -}
 deliveryApproveJson : String
 deliveryApproveJson =
-    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:12:00Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"current":"wt","digest":"46ffe4b8341324a51b6c2c4b763e2caa","events":[{"at":"2026-12-01T10:12:00Z","by":"ana","kind":"approve","step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:04Z","by":"walker","kind":"record","step":"s0","summary":"recorded s0"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"workflow":"SOL-2"}
-"""
+    """{"approvals":[{"gates":"wt","given":{"at":"2026-12-01T10:12:00Z","by":"ana"},"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":[],"changes":[],"current":"wt","digest":"ec3b86d263aa17f3619b7af3061dd378","done":1,"events":[{"at":"2026-12-01T10:12:00Z","by":"ana","evidence":["W.3. Approbation"],"kind":"approve","pr":null,"step":"wt","summary":"w3"},{"at":"2026-12-01T10:00:04Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"s0","summary":"recorded s0"}],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"total":4,"workflow":"SOL-2"}"""
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve-given.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve-given.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve-given.json`: the `409` of an approval
 `ana` gave first.
 -}
@@ -893,7 +892,7 @@ deliveryApproveGivenJson =
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve-unknown.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve-unknown.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve-unknown.json`: the `404` of an approval
 the catalogue does not declare, naming the declared approvals.
 -}
@@ -915,10 +914,31 @@ controlRerunJson =
 
 {-| `mnemo-step-run-actions`: `GET /api/step-runs/<step-run>` with `page` and
 `trace`, copied byte for byte from `poc-graphos` `mnemo/test/fixtures/console-api/step-run.json`
-as `console-step-run-links` emits it (provisional until that change is merged).
+as `console-step-run-links` emits it (merged as poc-graphos #69, `7b100d4`).
 A `\\n` here is the JSON escape of the file, doubled for Elm.
 -}
 stepRunLinksJson : String
 stepRunLinksJson =
     """{"answered":null,"approval":null,"attempt":1,"card":[{"how":"the first candidate","key":"step|poc|w-passed/a","rank":1,"reason":"the first candidate","score":1,"tier":1,"tokens":10,"type":"shown","via":[]},{"how":"step → fact","key":"fact|poc|left","reason":"no space","score":0.4,"tier":null,"tokens":12,"type":"left_out","via":["step|poc|w-passed/a","fact|poc|left"]}],"card_tokens":10,"digest":"2a9562175415ebdad52450e05ed33859","ended":"2026-11-22T01:00:00Z","grants":[],"item":null,"key":"steprun|poc|passed-1/a/-/1","log":{"bytes":71,"stderr":"warning: one file was skipped\\n","stdout":"built 3 files\\n","truncated":{"stderr":false,"stdout":false}},"output":null,"page":"/step-runs/steprun%7Cpoc%7Cpassed-1%2Fa%2F-%2F1","prompt_tokens":null,"reason":null,"run":"run|poc|passed-1","started":"2026-11-22T00:00:00Z","status":"passed","step":"a","trace":null}
 """
+
+
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/delivery-pending.json` at `7b100d4`
+(`console-delivery-links-spaces`, #70), in `tests/Mnemo/fixtures/delivery-pending.json`:
+the board of `SOL-2` waiting for `w3`, with `done`, `total`, `pull_requests`,
+`changes` and each event's `evidence` and `pr`.
+-}
+deliveryPendingJson : String
+deliveryPendingJson =
+    """{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"changes":[],"current":"wt","digest":"0099995c488a51ff7e1a1566ffcae238","done":1,"events":[{"at":"2026-12-01T10:00:04Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"s0","summary":"recorded s0"}],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"total":4,"workflow":"SOL-2"}"""
+
+
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/spaces.json` at `7b100d4`, in
+`tests/Mnemo/fixtures/spaces.json`: `GET /api/spaces` with the served `console`
+(selected) and `graphos-studio`, and `homelab`, not served.
+-}
+spacesJson : String
+spacesJson =
+    """{"digest":"bdcf96759c40e24dda5d5a7461e9ae92","error":null,"spaces":[{"counts":{"deliveries":0,"failed":0,"last_activity":"2026-12-01T09:00:00Z","nodes":2,"runs":2,"waiting":1},"hint":null,"selected":true,"served":true,"space":"console"},{"counts":{"deliveries":0,"failed":0,"last_activity":null,"nodes":0,"runs":0,"waiting":0},"hint":null,"selected":false,"served":true,"space":"graphos-studio"},{"counts":{"deliveries":0,"failed":1,"last_activity":"2026-11-29T08:00:00Z","nodes":1,"runs":1,"waiting":0},"hint":"not served by this console: add homelab to console.spaces in the configuration","selected":false,"served":false,"space":"homelab"}]}"""

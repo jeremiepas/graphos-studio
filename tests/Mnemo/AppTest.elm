@@ -1279,6 +1279,30 @@ suite =
                         , \_ -> html |> Query.hasNot [ Selector.text "Files *" ]
                         ]
                         ()
+            , test "an approval of the thread shows the summary of what is approved before its control" <|
+                \_ ->
+                    let
+                        html =
+                            App.view approvalModel |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ ->
+                            html
+                                |> Query.find [ Selector.class "mnemo-approval-summary" ]
+                                |> Expect.all
+                                    [ Query.has [ Selector.text approvalStepRun ]
+                                    , Query.has [ Selector.text "Sign the report." ]
+                                    , Query.has [ Selector.text " · waiting" ]
+                                    , Query.has [ Selector.text "not available" ]
+                                    ]
+                        , \_ ->
+                            html
+                                |> Query.find [ Selector.class "mnemo-thread-controls" ]
+                                |> Query.children []
+                                |> Query.first
+                                |> Query.has [ Selector.class "mnemo-approval-summary" ]
+                        ]
+                        ()
             , test "the thread's fields and controls are labelled and reachable by keyboard" <|
                 \_ ->
                     let

@@ -21,3 +21,7 @@
 
 - [x] 5.1 Document the panel, the reruns and the filter in the README's Mnemo page section
 - [x] 5.2 Run the commands of `studio:ci` (both Elm entries, `elm-test`, `elm-review`, the fixture, entry and tweak checks, the colour lint) and `openspec validate mnemo-step-run-actions --strict`, all green
+
+## After poc-graphos #69 merged
+
+- [x] Promote `step-run-links.json` to merged in `.scripts/mnemo-fixture-check.sh`; it matches `step-run.json` of poc-graphos `7b100d4` byte for byte

@@ -10,6 +10,10 @@ module Mnemo.Decode exposing
     , DeliveryEvent
     , DeliveryStep
     , Deliveries
+    , PullRequest
+    , SpaceCounts
+    , SpaceEntry
+    , SpaceList
     , Given
     , Graph
     , GraphEdge
@@ -68,6 +72,8 @@ module Mnemo.Decode exposing
     , boardDecoder
     , deliveriesDecoder
     , deliveryDecoder
+    , pullRequestDecoder
+    , spaceListDecoder
     )
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
@@ -476,10 +482,28 @@ type alias DeclaredApproval =
     }
 
 
+{-| One pull request the GitHub sync linked to a delivery
+(`console-delivery-links-spaces`). `url` is the link the console serves: the
+stored URL, or the GitHub URL it built from an `owner/name` repository;
+`Nothing` when the console knows neither, and the page then shows the pull
+request as text. The page never builds a URL itself.
+-}
+type alias PullRequest =
+    { repo : String
+    , number : Int
+    , title : String
+    , state : String
+    , merged : Bool
+    , url : Maybe String
+    }
+
+
 {-| One delivery of the space, the line `mnemo delivery status --json` prints,
 with the approvals the catalogue declares. `workflow` names the delivery (the
 issue); `linear` is its Linear state, `Nothing` when Linear was never synced;
-`current` is `Nothing` when every step is done.
+`current` is `Nothing` when every step is done. `pullRequests` holds the linked
+pull requests with their links; a console that does not serve
+`pull_requests` gives none, and the row shows `prs` as text.
 -}
 type alias Delivery =
     { workflow : String
@@ -491,6 +515,7 @@ type alias Delivery =
     , prs : List String
     , blockers : List String
     , approvals : List DeclaredApproval
+    , pullRequests : List PullRequest
     }
 
 
@@ -517,7 +542,9 @@ type alias DeliveryStep =
 
 {-| One delivery event, newest first. A step's approval is stored under the
 gated step, so `step` is the step the event is stored under, `summary` names
-the approval, and `by` is the person when the event has one.
+the approval, and `by` is the person when the event has one. `evidence` is the
+event's evidence texts and `pr` the pull request it names; a console that does
+not serve them gives none.
 -}
 type alias DeliveryEvent =
     { step : String
@@ -525,6 +552,8 @@ type alias DeliveryEvent =
     , summary : String
     , by : Maybe String
     , at : String
+    , evidence : List String
+    , pr : Maybe Int
     }
 
 
@@ -539,6 +568,45 @@ type alias Board =
     , steps : List DeliveryStep
     , approvals : List DeclaredApproval
     , events : List DeliveryEvent
+    , digest : Maybe String
+    , done : Maybe Int
+    , total : Maybe Int
+    , pullRequests : List PullRequest
+    , changes : List String
+    }
+
+
+{-| What one space holds, as `GET /api/spaces` counts it. -}
+type alias SpaceCounts =
+    { nodes : Int
+    , runs : Int
+    , waiting : Int
+    , failed : Int
+    , deliveries : Int
+    , lastActivity : Maybe String
+    }
+
+
+{-| One space of the memory graph: whether this console serves it (only a
+served space can be selected), whether the session selected it, its counts
+(`Nothing` when the console could not read them) and, for a space that is not
+served, the console's hint to serve it.
+-}
+type alias SpaceEntry =
+    { space : String
+    , served : Bool
+    , selected : Bool
+    , counts : Maybe SpaceCounts
+    , hint : Maybe String
+    }
+
+
+{-| The `GET /api/spaces` answer: every space the memory graph holds, and the
+reason the counts could not be read, if they could not.
+-}
+type alias SpaceList =
+    { spaces : List SpaceEntry
+    , error : Maybe String
     , digest : Maybe String
     }
 
@@ -1188,15 +1256,39 @@ type alias DeliveryTail =
     { prs : List String
     , blockers : List String
     , approvals : List DeclaredApproval
+    , pullRequests : List PullRequest
     }
 
 
 deliveryTailDecoder : Decoder DeliveryTail
 deliveryTailDecoder =
-    D.map3 DeliveryTail
+    D.map4 DeliveryTail
         (D.field "prs" (D.list D.string))
         (D.field "blockers" (D.list D.string))
         (D.field "approvals" approvalsDecoder)
+        pullRequestsDecoder
+
+
+{-| One linked pull request. `url` is `null` when the console knows no link. -}
+pullRequestDecoder : Decoder PullRequest
+pullRequestDecoder =
+    D.map6 PullRequest
+        (D.field "repo" D.string)
+        (D.field "number" D.int)
+        (D.field "title" D.string)
+        (D.field "state" D.string)
+        (D.field "merged" D.bool)
+        (D.field "url" (D.nullable D.string))
+
+
+{-| The `pull_requests` of a delivery or a board; none from a console that
+does not serve the field. -}
+pullRequestsDecoder : Decoder (List PullRequest)
+pullRequestsDecoder =
+    D.oneOf
+        [ D.field "pull_requests" (D.list pullRequestDecoder)
+        , D.succeed []
+        ]
 
 
 makeDelivery : DeliveryHead -> DeliveryTail -> Delivery
@@ -1210,6 +1302,7 @@ makeDelivery head tail =
     , prs = tail.prs
     , blockers = tail.blockers
     , approvals = tail.approvals
+    , pullRequests = tail.pullRequests
     }
 
 
@@ -1237,23 +1330,92 @@ deliveryStepDecoder =
 
 deliveryEventDecoder : Decoder DeliveryEvent
 deliveryEventDecoder =
-    D.map5 DeliveryEvent
+    D.map7 DeliveryEvent
         (D.field "step" D.string)
         (D.field "kind" D.string)
         (D.field "summary" D.string)
         (D.maybe (D.field "by" D.string))
         (D.field "at" D.string)
+        (D.oneOf [ D.field "evidence" (D.list D.string), D.succeed [] ])
+        (D.oneOf [ D.field "pr" (D.nullable D.int), D.succeed Nothing ])
 
 
+{-| The board. `done`, `total`, `pull_requests` and `changes` come from a
+console that serves the approval summary (`console-delivery-links-spaces`);
+an older console gives none, and the summary says "not available".
+-}
 boardDecoder : Decoder Board
 boardDecoder =
-    D.map7 Board
-        (D.field "workflow" D.string)
-        (D.maybe (D.field "current" D.string))
-        (D.field "blockers" (D.list D.string))
-        (D.field "steps" (D.list deliveryStepDecoder))
-        (D.field "approvals" approvalsDecoder)
-        (D.field "events" (D.list deliveryEventDecoder))
+    D.map2
+        (\board extra ->
+            { board
+                | done = extra.done
+                , total = extra.total
+                , pullRequests = extra.pullRequests
+                , changes = extra.changes
+            }
+        )
+        (D.map7
+            (\workflow current blockers steps approvals events digest ->
+                { workflow = workflow
+                , current = current
+                , blockers = blockers
+                , steps = steps
+                , approvals = approvals
+                , events = events
+                , digest = digest
+                , done = Nothing
+                , total = Nothing
+                , pullRequests = []
+                , changes = []
+                }
+            )
+            (D.field "workflow" D.string)
+            (D.maybe (D.field "current" D.string))
+            (D.field "blockers" (D.list D.string))
+            (D.field "steps" (D.list deliveryStepDecoder))
+            (D.field "approvals" approvalsDecoder)
+            (D.field "events" (D.list deliveryEventDecoder))
+            (D.maybe (D.field "digest" D.string))
+        )
+        (D.map4
+            (\done total pullRequests changes ->
+                { done = done, total = total, pullRequests = pullRequests, changes = changes }
+            )
+            (D.maybe (D.field "done" D.int))
+            (D.maybe (D.field "total" D.int))
+            pullRequestsDecoder
+            (D.oneOf [ D.field "changes" (D.list D.string), D.succeed [] ])
+        )
+
+
+spaceCountsDecoder : Decoder SpaceCounts
+spaceCountsDecoder =
+    D.map6 SpaceCounts
+        (D.field "nodes" D.int)
+        (D.field "runs" D.int)
+        (D.field "waiting" D.int)
+        (D.field "failed" D.int)
+        (D.field "deliveries" D.int)
+        (D.field "last_activity" (D.nullable D.string))
+
+
+spaceEntryDecoder : Decoder SpaceEntry
+spaceEntryDecoder =
+    D.map5 SpaceEntry
+        (D.field "space" D.string)
+        (D.field "served" D.bool)
+        (D.field "selected" D.bool)
+        (D.field "counts" (D.nullable spaceCountsDecoder))
+        (D.field "hint" (D.nullable D.string))
+
+
+{-| The `GET /api/spaces` answer (`console-delivery-links-spaces`). -}
+spaceListDecoder : Decoder SpaceList
+spaceListDecoder =
+    D.map3 SpaceList
+        (D.field "spaces" (D.list spaceEntryDecoder))
+        (D.field "error" (D.nullable D.string))
         (D.maybe (D.field "digest" D.string))
 
 

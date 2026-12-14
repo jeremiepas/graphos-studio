@@ -30,6 +30,7 @@ port module Mnemo.Api exposing
     , getRun
     , getRuns
     , getSession
+    , getSpaces
     , getStepRun
     , getWorkflows
     , rerun
@@ -171,6 +172,18 @@ getSession toMsg =
     Http.get
         { url = "/api/session"
         , expect = expectJson Decode.sessionDecoder toMsg
+        }
+
+
+{-| Every space the memory graph holds, served or not (`GET /api/spaces`,
+`console-delivery-links-spaces`). A read: it selects no space. A console that
+does not serve the route answers `404`.
+-}
+getSpaces : (Result Error Decode.SpaceList -> msg) -> Cmd msg
+getSpaces toMsg =
+    Http.get
+        { url = "/api/spaces"
+        , expect = expectJson Decode.spaceListDecoder toMsg
         }
 
 
