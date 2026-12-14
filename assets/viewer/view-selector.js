@@ -172,6 +172,13 @@
       return;
     }
 
+    // The pipeline graph boots first (in remote mode it is fetched from
+    // graphos serve): only then is a pending `v=` known, and only then may a
+    // view replace the pipeline graph. A failed boot leaves the selector inert.
+    var ready = viewer.ready ? viewer.ready() : Promise.resolve(true);
+    ready.then(function (booted) { if (booted) start(); });
+
+    function start() {
     var ticket = 0;
     var shown = function () { return (viewer.currentView && viewer.currentView()) || PIPELINE_VALUE; };
     if (viewer.setViewLoader) viewer.setViewLoader(fetchView);
@@ -219,6 +226,7 @@
           select.value = shown();
         });
     });
+    }
   }
 
   if (root.document.readyState === 'loading') {

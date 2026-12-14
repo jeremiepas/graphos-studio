@@ -98,6 +98,7 @@ header .stats { font-size: 11px; color: #888; margin-top: 2px; }
 .legend-count { color: #888; }
 .legend-divider { color: #4a4a6a; font-size: 10px; text-transform: uppercase; margin: 8px 0 4px; }
 
+#loading.boot-error { color: #f87171; max-width: 560px; width: calc(100% - 32px); text-align: center; line-height: 1.5; font-size: 14px; }
 #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 16px; color: #7dd3fc; z-index: 10; }
 .btn-reset { background: #252540; border: 1px solid #3a3a5e; color: #7dd3fc; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
 .btn-reset:hover { background: #2a2a50; }

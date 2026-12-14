@@ -153,7 +153,7 @@ function matchesSelector(el, selector) {
 }
 
 const ELEMENTS = [
-  ['graph', 'DIV'], ['loading', 'DIV'],
+  ['graph', 'DIV'], ['loading', 'DIV', { textContent: 'Loading graph...' }],
   ['searchInput', 'INPUT', { type: 'text' }], ['searchCount', 'SPAN'], ['btnReset', 'BUTTON'],
   ['depthSelector', 'SELECT'], ['neighborhoodHops', 'INPUT', { type: 'number' }],
   ['searchResults', 'DIV'], ['resultsList', 'DIV'],
@@ -170,8 +170,14 @@ const ELEMENTS = [
   ['headerTitle', 'H1'], ['viewSelector', 'DIV', { hidden: true }], ['viewSelect', 'SELECT'], ['viewSelectError', 'SPAN']
 ];
 
-function makeDocument() {
+function makeDocument(metas = {}) {
   const doc = { listeners: {}, elements: {} };
+  // <meta name=...> elements of the document head (remote mode names its payload API there)
+  doc.querySelector = (selector) => {
+    const m = selector.match(/^meta\[name="([^"]+)"\]$/);
+    if (!m || !(m[1] in metas)) return null;
+    return { getAttribute: (a) => (a === 'content' ? metas[m[1]] : null) };
+  };
   doc.body = new FakeElement(doc, 'body', 'BODY');
   doc.activeElement = doc.body;
   for (const [id, tag, props] of ELEMENTS) doc.elements[id] = new FakeElement(doc, id, tag, props);
@@ -205,8 +211,11 @@ function makeWindow(initialHash, protocol, historyApi) {
     fire('popstate', { state: entries[index].state });
     if (entries[index].hash !== oldHash) fire('hashchange', {});
   };
+  const origin = protocol === 'file:' ? 'null' : protocol + '//127.0.0.1:8080';
   const location = {
     protocol,
+    origin,
+    get href() { return (protocol === 'file:' ? 'file:///tmp/out' : origin) + '/graph.html' + entries[index].hash; },
     get hash() { return entries[index].hash; },
     set hash(h) {
       // A typed or assigned fragment: a new entry with no state.
@@ -302,10 +311,13 @@ function makeVis() {
  * stored under graphos_viewer_state), protocol ('file:' by default, so the
  * search and signature code paths make no request), historyApi (false: the
  * History API throws, as some file:// setups do, and the viewer falls back to
- * `location`).
+ * `location`), metas (head <meta> name -> content) and fetch (the fetch
+ * implementation; default: every request fails). A remote-mode document is
+ * `payload: null`; await `v.g.bootPromise` before looking at it.
  */
-export function loadViewer({ hash = '', session = null, protocol = 'file:', payload = fixturePayload(), historyApi = true } = {}) {
-  const document = makeDocument();
+export function loadViewer({ hash = '', session = null, protocol = 'file:', payload = fixturePayload(), historyApi = true,
+                             metas = {}, fetch: fetchImpl = null } = {}) {
+  const document = makeDocument(metas);
   const window = makeWindow(hash, protocol, historyApi);
   const store = new Map();
   if (session) store.set('graphos_viewer_state', JSON.stringify(session));
@@ -322,9 +334,12 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
     window,
     sessionStorage,
     vis,
-    fetch: (url) => { fetchCalls.push(url); return Promise.reject(new Error('offline')); },
+    fetch: (url, init) => {
+      fetchCalls.push(url);
+      return fetchImpl ? fetchImpl(url, init) : Promise.reject(new Error('offline'));
+    },
     confirm: () => true,
-    setTimeout, clearTimeout, console
+    setTimeout, clearTimeout, console, URL
   });
   vm.runInContext(viewerSource, context, { filename: 'viewer.js' });
   document.fire('DOMContentLoaded', {});
@@ -342,6 +357,8 @@ export function loadViewer({ hash = '', session = null, protocol = 'file:', payl
       return ev;
     },
     network: () => g.network,
+    /** Settles when the viewer has booted (true) or shown why it cannot (false). */
+    booted: () => g.bootPromise,
     /** Elements the viewer rendered into a mount point, by selector. */
     find: (id, selector) => document.getElementById(id).querySelectorAll(selector)
   };

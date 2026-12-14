@@ -1,4 +1,5 @@
-/* Graphos HTML viewer. Self-contained; all data inline via _payloadData.
+/* Graphos HTML viewer. Data inline via _payloadData (embedded mode), or fetched
+   once from graphos serve when the document carries none (remote mode, see Boot).
    Depth: Overview | Community | Full | Custom (N-hop BFS).
    Facets: file_type, kind, community_id, is_bridge, edge relation, free-text.
    State persisted in sessionStorage under 4096 bytes; stale refs fall back to Overview.
@@ -50,6 +51,10 @@ var currentView = null;
 var pendingBootView = null;
 /** True while the rendered payload is not the embedded pipeline payload. */
 var externalPayloadActive = false;
+/** The pipeline graph's payload: the inline one, or the one fetched from
+    graphos serve in remote mode. Kept so the view selector and Back can return
+    to the pipeline graph from a view without fetching it again. */
+var pipelinePayload = null;
 
 /**
  * Expand an interned payload and build every index from it. All work is done
@@ -148,7 +153,8 @@ function supportedDepth(depth) {
   return depth;
 }
 
-expandPayload(_payloadData);
+// The payload is expanded at boot (startViewer): inline at DOMContentLoaded,
+// or once fetched from graphos serve in remote mode.
 
 // ---------------------------------------------------------------------------
 // Relation-keyed edge styling (defined once, applied per renderer call)
@@ -235,7 +241,9 @@ function loadState() {
   return restoreState(hash, loadSessionState());
 }
 
-viewerState = loadState();
+// Loaded from the URL / sessionStorage once the pipeline payload is expanded
+// (startViewer); until then nothing renders.
+viewerState = initialState();
 
 // ---------------------------------------------------------------------------
 // One-dispatcher pattern
@@ -1967,7 +1975,14 @@ function initNavigation() {
   }
 }
 
-document.addEventListener('DOMContentLoaded', function() {
+/** Expand the pipeline payload, restore the position (a pending `v=` is
+    recorded here, after the data, for the view selector) and wire the page. */
+function startViewer(payload) {
+  pipelinePayload = payload;
+  expandPayload(payload);
+  knownFacetKeys = null;
+  viewerState = loadState();
+
   // Depth selector (select element)
   var depthSelect = depthSelectEl();
   if (depthSelect) {
@@ -2010,7 +2025,9 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // Initial render
   render();
-});
+  var loading = document.getElementById('loading');
+  if (loading) loading.style.display = 'none';
+}
 
 // ---------------------------------------------------------------------------
 // Payload replacement hook for the view selector (json-graph-web-view)
@@ -2142,11 +2159,11 @@ var viewSwitch = null;
 function switchPayloadFor(hash, view) {
   if (view === null) {
     viewSwitch = null;
-    loadPayload(_payloadData, { viewId: null, external: false, history: 'none', hash: hash });
+    loadPayload(pipelinePayload, { viewId: null, external: false, history: 'none', hash: hash });
     return;
   }
   var fallback = function() {
-    if (currentView !== null) loadPayload(_payloadData, { viewId: null, external: false, history: 'replace' });
+    if (currentView !== null) loadPayload(pipelinePayload, { viewId: null, external: false, history: 'replace' });
     else writeHash(viewerState, 'replace');
   };
   if (typeof viewLoader !== 'function') { fallback(); return; }
@@ -2191,7 +2208,10 @@ function resolvePendingView(result) {
 if (typeof window !== 'undefined') {
   window.graphosViewer = {
     loadPayload: loadPayload,
-    embeddedPayload: function() { return _payloadData; },
+    embeddedPayload: function() { return pipelinePayload; },
+    /** Settles once the pipeline graph has booted (true) or the page shows
+        why it cannot (false); the view selector waits for it. */
+    ready: function() { return bootPromise || Promise.resolve(false); },
     hasAggregates: hasAggregates,
     supportedDepth: supportedDepth,
     currentView: function() { return currentView; },
@@ -2201,3 +2221,128 @@ if (typeof window !== 'undefined') {
     onPayloadChange: function(fn) { payloadListeners.push(fn); }
   };
 }
+
+// ---------------------------------------------------------------------------
+// Boot (openspec change `viewer-remote-boot`)
+//   Embedded mode: the document inlines the payload (_payloadData).
+//   Remote mode: the payload marker is null and the document names the
+//   endpoint (<meta name="graphos-payload-api">, default api/payload, same
+//   origin only); graphos serve answers the same interned payload there. It
+//   is fetched once and parsed once; like an inline payload it stays as the
+//   pipeline payload, so a view can be left without refetching it.
+//   On file:// nothing is fetched and the page says how to open the graph.
+// ---------------------------------------------------------------------------
+
+var DEFAULT_PAYLOAD_API = 'api/payload';
+
+var FILE_PROTOCOL_MESSAGE =
+  'This graph is too large to be embedded in graph.html, so it cannot be opened as a file. '
+  + 'Serve it with graphos serve (graphos serve --dir <output-dir>) and open the served graph.html, '
+  + 'or open it in graphos-studio.';
+
+var NO_API_HINT = 'Check that graphos serve is running with its API enabled (not --no-api), then reload.';
+
+/** Settles once the viewer has booted (true) or shown why it cannot (false). */
+var bootPromise = null;
+
+function embeddedPayload() {
+  return (typeof _payloadData !== 'undefined' && _payloadData !== null) ? _payloadData : null;
+}
+
+function metaContent(name) {
+  var el = typeof document.querySelector === 'function' ? document.querySelector('meta[name="' + name + '"]') : null;
+  return el && el.getAttribute ? el.getAttribute('content') : null;
+}
+
+function showBootMessage(text, isError) {
+  var el = document.getElementById('loading');
+  if (!el) return;
+  el.textContent = text;
+  el.style.display = 'block';
+  if (el.classList) {
+    if (isError) el.classList.add('boot-error'); else el.classList.remove('boot-error');
+  }
+}
+
+function isPayloadShape(p) {
+  return !!p && Array.isArray(p.strings) && Array.isArray(p.nodes) && Array.isArray(p.edges)
+    && Array.isArray(p.files) && Array.isArray(p.kinds) && Array.isArray(p.relations)
+    && p.nodes.length === p.strings.length;
+}
+
+/** The payload URL the document names, resolved against it; null when it
+    points to another origin (the payload is only taken from the server that
+    served the page). */
+function payloadUrl() {
+  var raw = metaContent('graphos-payload-api') || DEFAULT_PAYLOAD_API;
+  try {
+    var u = new URL(raw, window.location.href);
+    return u.origin === window.location.origin ? u.href : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/** Fetch the payload a remote-mode document names. Rejects with an Error
+    whose message is meant for the reader. */
+function loadRemotePayload() {
+  var protocol = (window.location && window.location.protocol) || '';
+  if (protocol === 'file:') return Promise.reject(new Error(FILE_PROTOCOL_MESSAGE));
+  var url = payloadUrl();
+  if (!url) return Promise.reject(new Error('This page names a graph payload on another origin; it is only loaded from the server that served the page.'));
+  showBootMessage('Loading the graph from graphos serve\u2026', false);
+  return fetch(url, { credentials: 'same-origin', headers: { Accept: 'application/json' } })
+    .then(function(r) {
+      if (r.ok) {
+        return r.json().catch(function() {
+          throw new Error('graphos serve answered the graph payload request with something that is not JSON (cut short or not a payload). Reload to try again.');
+        });
+      }
+      if (r.status === 404) {
+        throw new Error('graphos serve has no graph payload endpoint here (HTTP 404). ' + NO_API_HINT);
+      }
+      // Other refusals explain themselves (413: too large for this viewer).
+      return r.json().catch(function() { return null; }).then(function(body) {
+        var reason = body && body.error ? body.error : ('HTTP ' + r.status);
+        var hint = body && body.hint ? ' \u2014 ' + body.hint : '';
+        throw new Error('Could not load the graph from graphos serve: ' + reason + hint + '.');
+      });
+    }, function() {
+      throw new Error('Could not reach graphos serve to load the graph. ' + NO_API_HINT);
+    })
+    .then(function(payload) {
+      if (!isPayloadShape(payload)) throw new Error('graphos serve answered something that is not a graph payload.');
+      return payload;
+    });
+}
+
+function bootFailed(err) {
+  showBootMessage(err && err.message ? err.message : String(err), true);
+  return false;
+}
+
+function bootViewer() {
+  var embedded = embeddedPayload();
+  if (embedded) {
+    try {
+      startViewer(embedded);
+      return Promise.resolve(true);
+    } catch (e) {
+      return Promise.resolve(bootFailed(new Error('The graph could not be displayed: ' + (e && e.message ? e.message : String(e)))));
+    }
+  }
+  return loadRemotePayload()
+    .then(function(payload) {
+      try {
+        startViewer(payload);
+      } catch (e) {
+        throw new Error('The graph could not be displayed: ' + (e && e.message ? e.message : String(e)));
+      }
+      return true;
+    })
+    .catch(bootFailed);
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+  bootPromise = bootViewer();
+});
