@@ -511,7 +511,11 @@ The contract is checked from both sides, with no secret:
   and runs `elm-test tests/ContractTest.elm`. It runs on a pull request or push
   that touches the decoders or the tests, and daily, so a Graphos change that
   merged while this repository was quiet still surfaces. A run that cannot get
-  a real fixture fails; it never falls back to the empty placeholder.
+  a real fixture fails; it never falls back to the empty placeholder. Only a
+  successful `push` run of `haskell.yml` on `jeremiepas/Graphos` itself
+  qualifies, never a fork's run. Graphos keeps the artifact for 14 days, so the
+  job walks back to the newest run that still has one and fails if Graphos
+  `main` has had no successful run for that long.
 - in Graphos, the `fixture` job of `haskell.yml` checks out this repository's
   `main` and runs the same `ContractTest.elm` over the fixtures it has just
   produced, so a Graphos change that breaks these decoders fails Graphos CI.

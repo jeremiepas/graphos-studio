@@ -25,6 +25,7 @@ OUT_FILE="${2:-"$SCRIPT_DIR/ContractFixtures.elm"}"
 python3 - "$SRC_DIR" "$OUT_FILE" <<'PY'
 import json
 import os
+import re
 import sys
 
 src_dir, out_file = sys.argv[1], sys.argv[2]
@@ -37,8 +38,15 @@ if not files:
     sys.stderr.write(f"no *.graph.json files found in {src_dir}\n")
     sys.exit(1)
 
+NAME_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]*")
+
 entries = []
 for f in files:
+    name = f[: -len(".graph.json")]
+    # The name lands inside an Elm string literal: accept a plain token only.
+    if not NAME_RE.fullmatch(name):
+        sys.stderr.write(f"{f}: fixture name must match [A-Za-z0-9][A-Za-z0-9._-]*\n")
+        sys.exit(1)
     with open(os.path.join(src_dir, f), encoding="utf-8") as fh:
         raw = fh.read()
     json.loads(raw)  # must parse: these are real payloads, not opaque blobs
@@ -49,7 +57,7 @@ for f in files:
     # raw backslash in the payload must be doubled for the runtime value to
     # carry the exact JSON bytes (labels contain \n, \" etc.).
     embedded = raw.rstrip("\n").replace("\\", "\\\\")
-    entries.append((f[: -len(".graph.json")], embedded))
+    entries.append((name, embedded))
 
 lines = [
     "module ContractFixtures exposing (fixtures)",

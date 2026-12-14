@@ -13,8 +13,9 @@
 #   1. a `graph-json-contract` repository_dispatch carries the files in its
 #      payload (needs a sender holding a token for this repository; optional,
 #      nothing in Graphos sends it today);
-#   2. otherwise the newest unexpired `graphos-fixture` artifact built on
-#      Graphos `main`. Graphos is public, so the run's own GITHUB_TOKEN reads
+#   2. otherwise the `graphos-fixture` artifact of the newest successful
+#      `push` run of haskell.yml on jeremiepas/Graphos `main` that still has
+#      one (artifacts expire after 14 days; fork runs never qualify). Graphos is public, so the run's own GITHUB_TOKEN reads
 #      it; the optional `GRAPHOS_CONTRACT_TOKEN` secret takes precedence when
 #      it is configured.
 # There is no placeholder fallback: a run that cannot obtain a real fixture
@@ -71,38 +72,66 @@ jobs:
           mkdir -p graphos-fixture
           jq -r '.client_payload.fixtures[] | [.name, .content] | @tsv' "$GITHUB_EVENT_PATH" |
             while IFS=$'\t' read -r name content; do
+              # The name becomes a file name and an Elm string literal:
+              # accept only a plain token, never a path or a quote.
+              if ! [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || [[ "$name" == .* ]]; then
+                echo "::error::refusing dispatched fixture name '$name'"
+                exit 1
+              fi
               printf '%s' "$content" | base64 --decode > "graphos-fixture/$name.graph.json"
             done
           test -n "$(find graphos-fixture -name '*.graph.json' -print -quit)"
           ls -l graphos-fixture
           jq -r '.client_payload | "source: \(.source_repo)@\(.sha) (\(.run_url))"' "$GITHUB_EVENT_PATH"
-          echo "HAVE_FIXTURES=1" >> "$GITHUB_ENV"
 
-      - name: Download the newest graphos-fixture artifact from Graphos main
+      # Select the run before the artifact: only a successful `push` run of
+      # haskell.yml on jeremiepas/Graphos `main` qualifies. Filtering
+      # artifacts by `head_branch == "main"` alone would also accept a fork
+      # pull request whose branch happens to be called `main`.
+      - name: Select the newest Graphos main run that carries graphos-fixture
+        id: graphos-run
         if: github.event_name != 'repository_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GRAPHOS_CONTRACT_TOKEN || github.token }}
           GRAPHOS_REPO: jeremiepas/Graphos
         run: |
           set -euo pipefail
-          # Artifacts are listed newest first; pick the first unexpired one
-          # whose run was a push or merge on main.
-          artifact=$(gh api \
+          runs=$(gh api \
             -H "Accept: application/vnd.github+json" \
-            "repos/${GRAPHOS_REPO}/actions/artifacts?name=graphos-fixture&per_page=100" \
-            --jq '[.artifacts[] | select(.expired == false and .workflow_run.head_branch == "main")][0] | "\(.id) \(.workflow_run.head_sha) \(.workflow_run.id)"')
-          if [ -z "$artifact" ] || [ "$artifact" = "null" ]; then
-            echo "::error::no unexpired graphos-fixture artifact from ${GRAPHOS_REPO} main"
-            exit 1
-          fi
-          read -r artifact_id sha run_id <<<"$artifact"
-          gh api "repos/${GRAPHOS_REPO}/actions/artifacts/${artifact_id}/zip" > graphos-fixture.zip
-          mkdir -p graphos-fixture
-          unzip -q -o graphos-fixture.zip -d graphos-fixture
+            "repos/${GRAPHOS_REPO}/actions/workflows/haskell.yml/runs?branch=main&event=push&status=success&per_page=20" \
+            --jq '.workflow_runs[] | select(.head_repository.full_name == "jeremiepas/Graphos" and .conclusion == "success") | "\(.id) \(.head_sha)"')
+          # Artifacts live 14 days; walk back until a run still has one.
+          while read -r run_id sha; do
+            [ -n "${run_id:-}" ] || continue
+            artifact_id=$(gh api \
+              "repos/${GRAPHOS_REPO}/actions/runs/${run_id}/artifacts?name=graphos-fixture" \
+              --jq '[.artifacts[] | select(.expired == false)][0].id // empty')
+            if [ -n "$artifact_id" ]; then
+              echo "source: ${GRAPHOS_REPO}@${sha} (https://github.com/${GRAPHOS_REPO}/actions/runs/${run_id}), artifact ${artifact_id}"
+              echo "run-id=${run_id}" >> "$GITHUB_OUTPUT"
+              echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done <<<"$runs"
+          echo "::error::no successful push run of haskell.yml on ${GRAPHOS_REPO} main still carries an unexpired graphos-fixture artifact"
+          exit 1
+
+      - name: Download the graphos-fixture artifact of that run
+        if: github.event_name != 'repository_dispatch'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: graphos-fixture
+          path: graphos-fixture
+          repository: jeremiepas/Graphos
+          run-id: ${{ steps.graphos-run.outputs.run-id }}
+          github-token: ${{ secrets.GRAPHOS_CONTRACT_TOKEN || github.token }}
+
+      - name: List the downloaded fixtures
+        if: github.event_name != 'repository_dispatch'
+        run: |
+          set -euo pipefail
           test -n "$(find graphos-fixture -name '*.graph.json' -print -quit)"
           ls -l graphos-fixture
-          echo "source: ${GRAPHOS_REPO}@${sha} (https://github.com/${GRAPHOS_REPO}/actions/runs/${run_id})"
-          echo "HAVE_FIXTURES=1" >> "$GITHUB_ENV"
 
       - name: Generate contract fixtures (codegen pre-step)
         run: tests/generate-contract-fixtures.sh graphos-fixture
@@ -126,7 +155,7 @@ jobs:
         if: always()
         run: |
           echo "event: ${{ github.event_name }}"
-          echo "fixtures present: ${HAVE_FIXTURES:-0}"
+          echo "graphos run: ${{ steps.graphos-run.outputs.run-id }} (${{ steps.graphos-run.outputs.sha }})"
           if [ -d graphos-fixture ]; then
             ls -l graphos-fixture
           fi
