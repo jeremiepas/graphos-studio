@@ -110,6 +110,10 @@ mnemo = [
     ("delivery-approve", "deliveryApproveJson"),
     ("delivery-approve-given", "deliveryApproveGivenJson"),
     ("delivery-approve-unknown", "deliveryApproveUnknownJson"),
+    # `mnemo-delivery-links-spaces`: copies of the files
+    # `console-delivery-links-spaces` emits, merged as poc-graphos #70.
+    ("delivery-pending", "deliveryPendingJson"),
+    ("spaces", "spacesJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()

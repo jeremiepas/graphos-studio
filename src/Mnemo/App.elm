@@ -21,6 +21,7 @@ import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (viewNotice)
 import Mnemo.RunList exposing (viewDeliveryDetail, viewRuns)
+import Mnemo.Spaces as Spaces
 import Mnemo.State as State exposing (Msg(..), Notice)
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens
@@ -170,6 +171,11 @@ sessionExpiredNotice =
     }
 
 
+{-| The Spaces panel: the session's served spaces, each selectable, then every
+other space the memory graph holds (`GET /api/spaces`), marked not served with
+the console's hint and no control. A console that does not serve the list
+leaves the panel as it was: the served spaces alone.
+-}
 viewSpaces : Model -> Html Msg
 viewSpaces model =
     div [ A.class "mnemo-spaces" ]
@@ -179,16 +185,74 @@ viewSpaces model =
                     UI.emptyState "No space: the page has no session."
 
                 Just session ->
+                    let
+                        entries =
+                            Spaces.entries session model.spaces
+
+                        ( served, others ) =
+                            List.partition .served entries
+                    in
                     div [ A.class "mnemo-space-list" ]
-                        (List.map
-                            (\name ->
-                                UI.navItem
-                                    { label = name
-                                    , selected = name == session.space
-                                    , onPress = SelectSpace name
-                                    }
-                            )
-                            session.spaces
+                        (List.map viewServedSpace served
+                            ++ (if List.isEmpty others then
+                                    []
+
+                                else
+                                    div [ A.class "mnemo-group-title" ] [ text "Not served by this console" ]
+                                        :: List.map viewOtherSpace others
+                               )
+                            ++ (case model.spaces of
+                                    Spaces.Failed failed ->
+                                        [ div [ A.class "mnemo-run-meta" ]
+                                            [ text ("The list of every space is not available: " ++ failed.message) ]
+                                        ]
+
+                                    Spaces.Loaded list ->
+                                        case list.error of
+                                            Just reason ->
+                                                [ div [ A.class "mnemo-run-meta" ]
+                                                    [ text ("The counts are not available: " ++ reason) ]
+                                                ]
+
+                                            Nothing ->
+                                                []
+
+                                    _ ->
+                                        []
+                               )
                         )
             ]
+        ]
+
+
+viewServedSpace : Spaces.Entry -> Html Msg
+viewServedSpace entry =
+    div [ A.class "mnemo-space-entry" ]
+        (UI.navItem
+            { label = entry.space
+            , selected = entry.selected
+            , onPress = SelectSpace entry.space
+            }
+            :: (if entry.listed then
+                    [ div [ A.class "mnemo-run-meta" ] [ text (Spaces.countsText entry.counts) ] ]
+
+                else
+                    []
+               )
+        )
+
+
+{-| A space this console does not serve: listed, never selectable.
+-}
+viewOtherSpace : Spaces.Entry -> Html Msg
+viewOtherSpace entry =
+    div
+        [ A.class "mnemo-space-entry mnemo-space-unserved"
+        ]
+        [ div [ A.class "mnemo-run-head" ]
+            [ span [ A.class "mnemo-run-title" ] [ text entry.space ]
+            , UI.badge "muted" "not served"
+            ]
+        , div [ A.class "mnemo-run-meta" ] [ text (Spaces.countsText entry.counts) ]
+        , div [ A.class "mnemo-run-meta" ] [ text (Maybe.withDefault "" entry.hint) ]
         ]
