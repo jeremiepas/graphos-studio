@@ -96,6 +96,12 @@ jobs:
       - name: Tweak lane checks
         run: .scripts/studio-tweak-check.sh
 
+      # The static HTML viewer (assets/viewer/viewer.js): syntax check and the
+      # node test suite (viewer-navigation: hash codec, history, breadcrumb,
+      # keyboard map, shortest path, CSS class coverage).
+      - name: Viewer checks (node --test)
+        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#nodejs -c .scripts/viewer-check.sh
+
       - name: Token lint (no literal colors outside Tokens.elm)
         run: |
           # studio-design-system: every color literal lives in the Tokens

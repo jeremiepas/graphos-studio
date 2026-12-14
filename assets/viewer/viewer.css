@@ -94,3 +94,36 @@ header .stats { font-size: 11px; color: #888; margin-top: 2px; }
 #loading { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 16px; color: #7dd3fc; z-index: 10; }
 .btn-reset { background: #252540; border: 1px solid #3a3a5e; color: #7dd3fc; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
 .btn-reset:hover { background: #2a2a50; }
+.composition-badge { color: #888; font-size: 10px; white-space: nowrap; margin-left: 4px; }
+
+/* Viewer navigation: history controls, breadcrumb, help overlay, path panel */
+.nav-bar { display: flex; align-items: center; gap: 6px; padding: 6px 20px; background: #15152a; border-bottom: 1px solid #2a2a4e; flex-shrink: 0; min-width: 0; }
+.nav-history-btn, .nav-help-btn { background: #252540; border: 1px solid #3a3a5e; color: #7dd3fc; width: 28px; height: 26px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1; flex-shrink: 0; }
+.nav-history-btn:hover:not(:disabled), .nav-help-btn:hover { background: #2a2a50; }
+.nav-history-btn:disabled { color: #4a4a6a; cursor: default; }
+.nav-help-btn { margin-left: auto; }
+.breadcrumb { display: flex; align-items: center; gap: 6px; min-width: 0; flex: 1; overflow: hidden; font-size: 12px; margin-left: 6px; }
+.breadcrumb-link, .breadcrumb-current { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex-shrink: 1; min-width: 0; }
+.breadcrumb-link { background: none; border: none; color: #7dd3fc; cursor: pointer; font-size: 12px; padding: 2px 0; font-family: inherit; }
+.breadcrumb-link:hover { text-decoration: underline; }
+.breadcrumb-current { color: #e0e0e0; font-weight: 600; }
+.breadcrumb-sep { color: #4a4a6a; flex-shrink: 0; }
+
+.help-overlay { position: fixed; inset: 0; background: rgba(10, 10, 20, 0.7); display: flex; align-items: center; justify-content: center; z-index: 100; }
+.help-overlay[hidden] { display: none; }
+.help-dialog { background: #1a1a2e; border: 1px solid #3a3a5e; border-radius: 8px; padding: 18px 22px; max-width: 480px; width: calc(100% - 32px); }
+.help-title { font-size: 15px; color: #7dd3fc; margin-bottom: 12px; }
+.help-list { display: grid; grid-template-columns: auto 1fr; gap: 8px 14px; align-items: baseline; font-size: 12px; }
+.help-key { display: inline-block; min-width: 28px; text-align: center; background: #252540; border: 1px solid #3a3a5e; border-radius: 4px; padding: 2px 6px; font-family: monospace; color: #fbbf24; }
+.help-desc { color: #d0d0e0; }
+.help-note { font-size: 11px; color: #888; margin-top: 12px; }
+
+.path-panel { display: none; }
+.path-actions { display: flex; gap: 6px; margin-bottom: 6px; }
+.path-btn { background: #252540; border: 1px solid #3a3a5e; color: #7dd3fc; padding: 4px 10px; border-radius: 4px; cursor: pointer; font-size: 11px; }
+.path-btn:hover { background: #2a2a50; }
+.path-clear { margin-top: 6px; }
+.path-endpoints { display: flex; flex-direction: column; gap: 2px; font-size: 11px; color: #888; margin-bottom: 4px; }
+.path-endpoint { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.path-summary { font-size: 11px; color: #fbbf24; word-break: break-word; }
+.path-message { font-size: 11px; color: #f87171; }

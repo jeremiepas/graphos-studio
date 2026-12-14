@@ -14,6 +14,9 @@ in
     elm.elm-review
     # `.scripts/fixture-drift-check.sh` (graph.json vs Fixtures.fixtureJson).
     pkgs.python3
+    # `.scripts/viewer-check.sh`: node --check + node --test for the static
+    # HTML viewer (assets/viewer/viewer.js).
+    pkgs.nodejs
     # `openspec-view/` is a base-only Haskell package (the `graphos view`
     # backend). GHC + cabal let it be built and tested from this repo alone.
     # The dev stack builds the pinned mnemo binary with the same GHC.
