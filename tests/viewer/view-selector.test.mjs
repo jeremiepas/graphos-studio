@@ -41,19 +41,20 @@ const pipeline = {
 
 const ids = (g) => plain(g.allNodes.map((n) => n.id));
 
-test('viewToPayload interns ids, files, kinds and relations', () => {
+test('viewToPayload interns ids, files, kinds and relations; node ids become internal', () => {
   const p = sel.viewToPayload(view);
-  assert.deepEqual(p.strings, ['Login', 'Session', 'Store']);
+  assert.deepEqual(p.strings, ['v0', 'v1', 'v2']);
+  assert.deepEqual(p.nodes.map((n) => n.display_id), ['Login', 'Session', 'Store']);
   assert.deepEqual(p.aggregates, []);
   assert.deepEqual(p.relations, ['creates', 'related']);
   assert.deepEqual(p.edges, [[0, 1, 0], [1, 2, 1]]);
   assert.equal(p.nodes[0].label, 'Login form');
+  assert.equal(p.nodes[1].label, 'Session');
   assert.equal(p.files[p.nodes[0].file_idx], 'src/login.ts');
   assert.equal(p.files[p.nodes[1].file_idx], '');
-  // group is shown as kind; kind is used when there is no group
   assert.equal(p.kinds[p.nodes[0].kind_idx], 'ui');
   assert.equal(p.kinds[p.nodes[2].kind_idx], 'Module');
-  assert.deepEqual(p.nodes.map(n => n.degree), [1, 2, 1]);
+  assert.deepEqual(p.nodes.map((n) => n.degree), [1, 2, 1]);
 });
 
 test('catalog entries: pipeline first, invalid entries disabled, text kept literal', () => {
@@ -87,9 +88,10 @@ test('selector is inert on file:// and on a non-catalog body', () => {
 
 test('viewToPayload expands back to the view through the viewer expansion', () => {
   const { g } = loadViewer({ payload: sel.viewToPayload(view) });
-  assert.deepEqual(ids(g), ['Login', 'Session', 'Store']);
+  assert.deepEqual(ids(g), ['v0', 'v1', 'v2']);
+  assert.deepEqual(plain(g.allNodes.map((n) => n.display_id)), ['Login', 'Session', 'Store']);
   assert.deepEqual(plain(g.allEdges.map((e) => [e.from, e.to, e.relation])),
-    [['Login', 'Session', 'creates'], ['Session', 'Store', 'related']]);
+    [['v0', 'v1', 'creates'], ['v1', 'v2', 'related']]);
 });
 
 test('viewToPayload keeps node titles and edge labels', () => {
@@ -102,17 +104,45 @@ test('viewToPayload keeps node titles and edge labels', () => {
   assert.equal(g.allNodes[0].view_title, 'tip');
 });
 
-test('ids named like Object.prototype members are plain keys', () => {
+test('view ids named like Object.prototype members never reach the tables or datasets', () => {
   const v = { id: 'p', nodes: [{ id: 'constructor' }, { id: '__proto__' }, { id: 'toString' }],
               edges: [{ from: 'constructor', to: '__proto__' }, { from: '__proto__', to: 'toString' }] };
   const p = sel.viewToPayload(v);
-  assert.deepEqual(p.strings, ['constructor', '__proto__', 'toString']);
+  assert.deepEqual(p.strings, ['v0', 'v1', 'v2']);
+  assert.deepEqual(p.nodes.map((n) => n.label), ['constructor', '__proto__', 'toString']);
   assert.deepEqual(p.edges.map((e) => [e[0], e[1]]), [[0, 1], [1, 2]]);
   assert.deepEqual(p.nodes.map((n) => n.degree), [1, 2, 1]);
-  const { g } = loadViewer({ payload: p });
+});
+
+// A payload whose own ids, relations and kinds collide with Object.prototype
+// (the pipeline payload is not renamed): every table and lookup must hold.
+const hostile = {
+  strings: ['__proto__', 'constructor', 'toString'],
+  files: ['src/x.js'], kinds: ['constructor'], relations: ['hasOwnProperty', 'toString'],
+  nodes: [0, 1, 2].map((i) => ({ label: ['__proto__', 'constructor', 'toString'][i], file_idx: 0, line: 1,
+                                 community_id: 0, degree: 1, is_bridge: false, kind_idx: 0, file_type: 0 })),
+  edges: [[1, 0, 1], [0, 2, 0]],
+  aggregates: [{ id: 0, label: 'C0', color: '#ffffff', member_count: 3, cohesion: 1 }]
+};
+
+test('ids, relations and kinds named like Object.prototype members are plain keys', () => {
+  const v = loadViewer({ payload: hostile });
+  const g = v.g;
   assert.deepEqual(plain(g.adjMap['__proto__']), ['constructor', 'toString']);
   assert.deepEqual(plain(g.adjMap['constructor']), ['__proto__']);
-  assert.ok(g.nodeById['__proto__']);
+  assert.ok(g.nodeById['__proto__'] && g.nodeById['constructor']);
+  assert.equal(g.edgeStyle('toString'), g.edgeStyle('no-such-relation'));
+  assert.equal(g.edgeStyle('hasOwnProperty'), g.edgeStyle('no-such-relation'));
+  const counts = g.facetCounts(g.allNodes, g.allEdges);
+  assert.equal(counts.kinds['constructor'], 3);
+  assert.equal(counts.relations['toString'], 1);
+  assert.equal(counts.relations['hasOwnProperty'], 1);
+  g.dispatch('SET_DEPTH', 'Full');
+  g.dispatch('SET_NODE', 'constructor');
+  assert.equal(g.viewerState.node, 'constructor');
+  assert.equal(v.el('selectedInfo').style.display, 'block');
+  const shown = v.network().data.nodes.getIds();
+  assert.deepEqual(plain(shown).sort(), ['__proto__', 'constructor', 'toString']);
 });
 
 test('a payload without aggregates starts at Full depth, Overview/Community disabled', () => {
@@ -139,34 +169,110 @@ test('the pipeline payload keeps the Overview default', () => {
   assert.equal(g.window.graphosViewer.embeddedPayload(), pipeline);
 });
 
-test('pipeline -> view -> pipeline switching: graph, depth, session state and history', () => {
+const viewPayload = () => sel.viewToPayload(view);
+const viewMeta = { viewId: 'auth', external: true, title: 'Auth', stats: '3 nodes, 2 edges (view auth)' };
+
+test('pipeline -> view -> pipeline: own history entry, v= in the address, session state untouched', () => {
   const v = loadViewer({ payload: pipeline });
   const api = v.g.window.graphosViewer;
   v.g.dispatch('SET_DEPTH', 'Full');
   const savedPipeline = v.store.get('graphos_viewer_state');
-  assert.ok(v.g.navIndex > 0, 'a navigation step exists before the switch');
+  const pipelineHash = v.window.location.hash;
+  const before = v.window.entries.length;
 
-  api.loadPayload(sel.viewToPayload(view), { external: true, title: 'Auth' });
-  assert.deepEqual(ids(v.g), ['Login', 'Session', 'Store']);
+  api.loadPayload(viewPayload(), viewMeta);
+  assert.deepEqual(ids(v.g), ['v0', 'v1', 'v2']);
   assert.equal(v.g.viewerState.depth, 'Full');
-  assert.equal(v.g.externalPayloadActive, true);
-  assert.equal(v.g.navIndex, 0, 'a new payload starts a new timeline');
-  assert.equal(v.window.history.state.gvNav, 0);
-  assert.equal(v.window.location.hash, '#' + v.g.encodeHash(v.g.viewerState));
+  assert.equal(api.currentView(), 'auth');
+  assert.equal(v.window.entries.length, before + 1, 'the view is a new history entry');
+  assert.ok(v.window.location.hash.startsWith('#v=auth&'), v.window.location.hash);
+  assert.equal(v.window.entries[v.window.index - 1].hash, pipelineHash, 'the pipeline entry is kept');
   assert.equal(v.el('headerTitle').textContent, 'Auth');
   v.g.dispatch('SET_HOPS', 4);
+  assert.ok(v.window.location.hash.startsWith('#v=auth&'), 'a view never writes a pipeline-looking hash');
   assert.equal(v.store.get('graphos_viewer_state'), savedPipeline, 'a view never overwrites the pipeline session state');
 
-  api.loadPayload(api.embeddedPayload(), { external: false });
+  api.loadPayload(api.embeddedPayload(), { viewId: null, external: false });
   assert.deepEqual(ids(v.g), ['a', 'b']);
-  assert.equal(v.g.viewerState.depth, 'Overview');
-  assert.equal(v.g.externalPayloadActive, false);
+  assert.equal(api.currentView(), null);
   assert.equal(api.hasAggregates(), true);
+  assert.ok(!v.window.location.hash.includes('v='));
+});
+
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('Back from a view restores the pipeline graph and position; Forward reloads the view', async () => {
+  const v = loadViewer({ payload: pipeline });
+  const api = v.g.window.graphosViewer;
+  const loaded = [];
+  api.setViewLoader((id) => { loaded.push(id); return Promise.resolve({ payload: viewPayload(), meta: viewMeta }); });
+  v.el('headerTitle').textContent = 'Graphos Knowledge Graph';
+  v.g.dispatch('SET_DEPTH', 'Full');
+  const pipelineHash = v.window.location.hash;
+  api.loadPayload(viewPayload(), viewMeta);
+  v.g.dispatch('SET_NODE', 'v1');
+  const viewHash = v.window.location.hash;
+
+  v.window.history.back();
+  v.window.history.back();
+  assert.equal(v.window.location.hash, pipelineHash);
+  assert.deepEqual(ids(v.g), ['a', 'b']);
+  assert.equal(api.currentView(), null);
+  assert.equal(v.g.viewerState.depth, 'Full', 'the pipeline position comes back');
+  assert.equal(v.el('headerTitle').textContent, 'Graphos Knowledge Graph');
+
+  v.window.history.forward();
+  v.window.history.forward();
+  await tick(); await tick();
+  assert.deepEqual(loaded, ['auth']);
+  assert.equal(v.window.location.hash, viewHash);
+  assert.equal(api.currentView(), 'auth');
+  assert.equal(v.g.viewerState.node, 'v1');
+});
+
+test('reload while a view is shown: pipeline not booted at Full, view restored by the selector', () => {
+  const v = loadViewer({ payload: pipeline, hash: '#v=auth&d=full&n=v1&h=3' });
+  const api = v.g.window.graphosViewer;
+  assert.equal(api.pendingView(), 'auth');
+  assert.equal(v.g.viewerState.depth, 'Overview', 'the pipeline shows its default position, not the view Full');
+  assert.equal(v.window.location.hash, '#v=auth&d=full&n=v1&h=3', 'the view address is kept while pending');
+  const entries = v.window.entries.length;
+  api.resolvePendingView({ payload: viewPayload(), meta: viewMeta });
+  assert.equal(api.currentView(), 'auth');
+  assert.equal(v.g.viewerState.depth, 'Full');
+  assert.equal(v.g.viewerState.node, 'v1');
+  assert.equal(v.g.viewerState.hops, 3);
+  assert.equal(v.window.entries.length, entries, 'the landing entry is replaced, not pushed');
+  assert.equal(api.pendingView(), null);
+});
+
+test('a v= address that cannot be served falls back to the pipeline graph', () => {
+  const v = loadViewer({ payload: pipeline, hash: '#v=gone&d=full&h=2' });
+  const api = v.g.window.graphosViewer;
+  api.resolvePendingView(null);
+  assert.equal(api.pendingView(), null);
+  assert.equal(api.currentView(), null);
+  assert.ok(!v.window.location.hash.includes('v='), v.window.location.hash);
+  assert.equal(v.g.viewerState.depth, 'Overview');
+});
+
+test('a render failure while loading a payload restores the previous graph', () => {
+  const v = loadViewer({ payload: pipeline });
+  const api = v.g.window.graphosViewer;
+  const hashBefore = v.window.location.hash;
+  const RealNetwork = v.g.vis.Network;
+  v.g.vis.Network = function () { throw new Error('renderer failed'); };
+  assert.throws(() => api.loadPayload(viewPayload(), viewMeta), /renderer failed/);
+  v.g.vis.Network = RealNetwork;
+  assert.deepEqual(ids(v.g), ['a', 'b']);
+  assert.equal(api.currentView(), null);
+  assert.equal(v.g.externalPayloadActive, false);
+  assert.equal(v.window.location.hash, hashBefore);
 });
 
 test('a payload that fails to expand keeps the previous graph', () => {
   const v = loadViewer({ payload: pipeline });
-  assert.throws(() => v.g.window.graphosViewer.loadPayload({ strings: [], nodes: 'not an array' }, { external: true }));
+  assert.throws(() => v.g.window.graphosViewer.loadPayload({ strings: [], nodes: 'not an array' }, { viewId: 'x', external: true }));
   assert.deepEqual(ids(v.g), ['a', 'b']);
   assert.equal(v.g.window.graphosViewer.hasAggregates(), true);
   assert.equal(v.g.externalPayloadActive, false);
@@ -238,12 +344,13 @@ test('selector lists views, renders one, and goes back to the pipeline graph', a
   assert.equal(loads.length, 1);
   assert.equal(loads[0].m.title, 'Auth');
   assert.equal(loads[0].m.external, true);
-  assert.deepEqual([...loads[0].p.strings], ['Login', 'Session', 'Store']);
+  assert.deepEqual([...loads[0].p.strings], ['v0', 'v1', 'v2']);
+  assert.equal(loads[0].m.viewId, 'auth');
   select.value = '';
   select.listeners.change();
   assert.equal(loads.length, 2);
   assert.equal(loads[1].p, pipeline);
-  assert.equal(loads[1].m.title, 'Graphos Knowledge Graph');
+  assert.equal(loads[1].m.viewId, null);
   assert.equal(loads[1].m.external, false);
 });
 

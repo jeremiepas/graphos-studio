@@ -53,7 +53,7 @@
    * Convert a canonical view ({id, title, nodes:[{id,label,group?,kind?,
    * source_file?,title?}], edges:[{from,to,relation}]}) into the interned
    * payload viewer.js expands. Aggregates are empty: the viewer renders flat.
-   * A node's group is shown as its kind.
+   * A node's group is shown as its kind; node ids become 'v<index>'.
    */
   function viewToPayload(view) {
     var nodes = (view && view.nodes) || [];
@@ -69,7 +69,10 @@
     fileIdx[''] = 0;
     kindIdx[''] = 0;
 
-    nodes.forEach(function (n, i) { idIdx[n.id] = i; strings.push(n.id); degree[n.id] = 0; });
+    // Internal ids are index-based ('v0', 'v1', ...): a view's own ids never
+    // reach the renderer's datasets or the viewer's tables; the original id
+    // is kept for display (display_id) and is the default label.
+    nodes.forEach(function (n, i) { idIdx[n.id] = i; strings.push('v' + i); degree[n.id] = 0; });
     var outEdges = [];
     edges.forEach(function (e) {
       if (!(e.from in idIdx) || !(e.to in idIdx)) return; // the server never sends these
@@ -90,7 +93,8 @@
         kind_idx: intern(kinds, kindIdx, kind),
         file_type: 0,
         source: null,
-        title: typeof n.title === 'string' ? n.title : undefined
+        title: typeof n.title === 'string' ? n.title : undefined,
+        display_id: String(n.id)
       };
     });
     return { nodes: outNodes, edges: outEdges, strings: strings, files: files,
@@ -134,66 +138,85 @@
     select.value = PIPELINE_VALUE;
   }
 
+  /** Fetch one view and convert it: a promise of {payload, meta}. */
+  function fetchView(id) {
+    return root.fetch('api/view?id=' + encodeURIComponent(id), { headers: { Accept: 'application/json' } })
+      .then(function (r) {
+        return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; },
+                             function () { return { ok: false, status: r.status, body: null }; });
+      })
+      .then(function (res) {
+        if (!res.ok || !res.body || !Array.isArray(res.body.nodes)) {
+          var msg = res.body && typeof res.body.error === 'string' ? res.body.error : ('HTTP ' + res.status);
+          throw new Error(msg);
+        }
+        var view = res.body;
+        return {
+          payload: viewToPayload(view),
+          meta: { viewId: id, external: true, stats: viewStats(view),
+                  title: typeof view.title === 'string' ? view.title : id }
+        };
+      });
+  }
+
   function init() {
     var doc = root.document;
     var container = doc.getElementById('viewSelector');
     var select = doc.getElementById('viewSelect');
     var errorEl = doc.getElementById('viewSelectError');
     var viewer = root.graphosViewer;
-    if (!container || !select || !viewer || typeof root.fetch !== 'function') return;
-    if (!canQueryCatalog(root.location)) return;
+    if (!viewer) return;
+    var dropPending = function () { if (viewer.resolvePendingView) viewer.resolvePendingView(null); };
+    if (!container || !select || typeof root.fetch !== 'function' || !canQueryCatalog(root.location)) {
+      dropPending();   // a `v=` address cannot be served here: show the pipeline graph
+      return;
+    }
 
-    var titleEl = doc.getElementById('headerTitle');
-    var statsEl = doc.querySelector('header .stats');
-    var pipelineMeta = {
-      title: titleEl ? titleEl.textContent : undefined,
-      stats: statsEl ? statsEl.textContent : undefined,
-      external: false
-    };
-    var current = PIPELINE_VALUE;
     var ticket = 0;
+    var shown = function () { return (viewer.currentView && viewer.currentView()) || PIPELINE_VALUE; };
+    if (viewer.setViewLoader) viewer.setViewLoader(fetchView);
+    // Back/Forward and reloads change the payload without the select.
+    if (viewer.onPayloadChange) viewer.onPayloadChange(function (id) { select.value = id || PIPELINE_VALUE; });
 
     root.fetch('api/views', { headers: { Accept: 'application/json' } })
       .then(function (r) { return r.ok ? r.json() : null; })
       .then(function (catalog) {
-        if (!isCatalog(catalog) || catalog.views.length === 0) return;
+        if (!isCatalog(catalog) || catalog.views.length === 0) { dropPending(); return; }
         fillSelect(select, selectorEntries(catalog));
         container.hidden = false;
+        var pending = viewer.pendingView ? viewer.pendingView() : null;
+        if (!pending) return;
+        var listed = catalog.views.some(function (v) { return v && v.id === pending && v.valid !== false; });
+        if (!listed) { dropPending(); return; }
+        var mine = ++ticket;
+        fetchView(pending).then(function (r) {
+          if (mine !== ticket) return;
+          viewer.resolvePendingView(r);
+          select.value = pending;
+        }).catch(function (err) {
+          setError(errorEl, 'Cannot open view "' + pending + '": ' + (err && err.message ? err.message : 'request failed'));
+          dropPending();
+        });
       })
-      .catch(function () { /* no API: stay hidden */ });
+      .catch(function () { dropPending(); });
 
     select.addEventListener('change', function () {
       var chosen = select.value;
       var mine = ++ticket;
       setError(errorEl, '');
       if (chosen === PIPELINE_VALUE) {
-        current = chosen;
-        viewer.loadPayload(viewer.embeddedPayload(), pipelineMeta);
+        viewer.loadPayload(viewer.embeddedPayload(), { viewId: null, external: false });
         return;
       }
-      root.fetch('api/view?id=' + encodeURIComponent(chosen), { headers: { Accept: 'application/json' } })
+      fetchView(chosen)
         .then(function (r) {
-          return r.json().then(function (body) { return { ok: r.ok, status: r.status, body: body }; },
-                               function () { return { ok: false, status: r.status, body: null }; });
-        })
-        .then(function (res) {
           if (mine !== ticket) return;
-          if (!res.ok || !res.body || !Array.isArray(res.body.nodes)) {
-            var msg = res.body && typeof res.body.error === 'string' ? res.body.error : ('HTTP ' + res.status);
-            throw new Error(msg);
-          }
-          var view = res.body;
-          viewer.loadPayload(viewToPayload(view), {
-            title: typeof view.title === 'string' ? view.title : chosen,
-            stats: viewStats(view),
-            external: true
-          });
-          current = chosen;
+          viewer.loadPayload(r.payload, r.meta);
         })
         .catch(function (err) {
           if (mine !== ticket) return;
           setError(errorEl, 'Cannot open view "' + chosen + '": ' + (err && err.message ? err.message : 'request failed'));
-          select.value = current;
+          select.value = shown();
         });
     });
   }

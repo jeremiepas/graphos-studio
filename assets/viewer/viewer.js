@@ -29,19 +29,25 @@ var allEdges = [];
 /** Community aggregates (immutable source; never sort in place). */
 var communityAggregates = [];
 /** nodeId -> communityId */
-var nodeCommMap = {};
+var nodeCommMap = Object.create(null);
 /** communityId -> [node, ...] */
-var commToNodes = {};
+var commToNodes = Object.create(null);
 /** nodeId -> [nodeId, ...] (adjacency for BFS) */
-var adjMap = {};
+var adjMap = Object.create(null);
 /** communityId -> label (from aggregates) */
-var commLabel = {};
+var commLabel = Object.create(null);
 /** communityId -> color */
-var commColor = {};
+var commColor = Object.create(null);
 /** communityId -> composition record (null on legacy graphs) */
 var commComposition = Object.create(null);
 /** nodeId -> node (O(1) existence checks for restore and path search) */
 var nodeById = Object.create(null);
+/** Id of the view file shown (json-graph-web-view), null for the embedded
+    pipeline graph. Encoded in the URL hash as `v=<id>`. */
+var currentView = null;
+/** A `v=` the page was opened with, waiting for the view selector to load it
+    ({id, hash}); null once loaded or dropped. */
+var pendingBootView = null;
 /** True while the rendered payload is not the embedded pipeline payload. */
 var externalPayloadActive = false;
 
@@ -71,7 +77,8 @@ function expandPayload(payload) {
       is_bridge:    n.is_bridge,
       kind:         kindStrings[n.kind_idx],
       file_type:    n.file_type,
-      view_title:   typeof n.title === 'string' ? n.title : undefined
+      view_title:   typeof n.title === 'string' ? n.title : undefined,
+      display_id:   typeof n.display_id === 'string' ? n.display_id : undefined
     };
   });
 
@@ -161,7 +168,8 @@ var RELATION_STYLES = {
 var DEFAULT_EDGE_STYLE = { color: { color: '#3a3a5e', opacity: 0.3 }, dashes: false, width: 1 };
 
 function edgeStyle(relation) {
-  return RELATION_STYLES[relation] || DEFAULT_EDGE_STYLE;
+  // Own keys only: a relation named toString or constructor is not a style.
+  return Object.prototype.hasOwnProperty.call(RELATION_STYLES, relation) ? RELATION_STYLES[relation] : DEFAULT_EDGE_STYLE;
 }
 
 // ---------------------------------------------------------------------------
@@ -181,7 +189,7 @@ var activeEdgesDataset = null;
 var currentHighlightedNodes = null;
 
 function initialState() {
-  return { depth: supportedDepth('Overview'), selection: null, node: null, hops: 2, facets: {}, searchResults: [] };
+  return { depth: supportedDepth('Overview'), selection: null, node: null, hops: 2, facets: {}, searchResults: [], view: currentView };
 }
 
 /* Navigation constants, declared before the first loadState() call below. */
@@ -216,6 +224,14 @@ function loadSessionState() {
 function loadState() {
   var hash = '';
   try { hash = window.location.hash || ''; } catch (e) { /* no location */ }
+  var decoded = decodeHash(hash);
+  if (decoded && decoded.view && decoded.view !== currentView) {
+    // A view's address: the view selector loads it once its catalog is in.
+    // Meanwhile the pipeline graph shows its own saved (or default) position,
+    // never the view's (a view's Full depth would render the whole pipeline).
+    pendingBootView = { id: decoded.view, hash: hash };
+    return restoreState('', loadSessionState());
+  }
   return restoreState(hash, loadSessionState());
 }
 
@@ -314,7 +330,7 @@ function dispatch(action, payload) {
 var FILE_TYPE_NAMES = ['code', 'doc', 'paper', 'image', 'video', 'audio', 'office'];
 
 function fileTypeName(ft) {
-  return FILE_TYPE_NAMES[ft] || ('type' + ft);
+  return (typeof ft === 'number' && FILE_TYPE_NAMES[ft]) || ('type' + ft);
 }
 
 /**
@@ -357,7 +373,7 @@ function applyFacets(nodes, edges) {
     return true;
   });
 
-  var nodeIdSet = {};
+  var nodeIdSet = Object.create(null);
   filteredNodes.forEach(function(n) { nodeIdSet[n.id] = true; });
 
   var filteredEdges = edges.filter(function(e) {
@@ -375,7 +391,7 @@ function applyFacets(nodes, edges) {
  *           bridgeYes: n, bridgeNo: n, relations: {rel: count} }
  */
 function facetCounts(nodes, edges) {
-  var fileTypes = {}, kinds = {}, communities = {}, relations = {};
+  var fileTypes = Object.create(null), kinds = Object.create(null), communities = Object.create(null), relations = Object.create(null);
   var bridgeYes = 0, bridgeNo = 0;
   nodes.forEach(function(n) {
     var ft = fileTypeName(n.file_type);
@@ -515,7 +531,7 @@ function getNetworkOptions() {
  * @returns {{ nodes: Array, edges: Array }}
  */
 function neighborhoodNodeIds(startId, hops) {
-  var visited = {};
+  var visited = Object.create(null);
   visited[startId] = 0;
   var queue = [{ id: startId, dist: 0 }];
 
@@ -800,7 +816,7 @@ function buildOverviewData() {
   });
 
   var edges = [];
-  var seen = {};
+  var seen = Object.create(null);
   allEdges.forEach(function(e) {
     var sc = nodeCommMap[e.from];
     var tc = nodeCommMap[e.to];
@@ -825,7 +841,7 @@ function buildOverviewData() {
 
 function buildDrilldownData(cid) {
   var members = commToNodes[cid] || [];
-  var memberIds = {};
+  var memberIds = Object.create(null);
   members.forEach(function(n) { memberIds[n.id] = true; });
   var edges = allEdges.filter(function(e) { return memberIds[e.from] && memberIds[e.to]; });
   return { nodes: members.slice(), edges: edges };
@@ -857,7 +873,7 @@ function renderLegend() {
 
   // Relation key
   html += '<div class="legend-divider">Edge Relations</div>';
-  var shownRels = {};
+  var shownRels = Object.create(null);
   allEdges.forEach(function(e) { if (e.relation) shownRels[e.relation] = true; });
   Object.keys(shownRels).sort().forEach(function(rel) {
     var st = edgeStyle(rel);
@@ -909,6 +925,9 @@ function showNodeDetail(nodeId) {
       '<div class="detail-row"><span class="detail-key">Degree</span><span class="detail-value">' + (node.degree || 0) + '</span></div>'
       + '<div class="detail-row"><span class="detail-key">Bridge</span><span class="detail-value">' + (node.is_bridge ? 'yes' : 'no') + '</span></div>'
       + '<div class="detail-row"><span class="detail-key">Kind</span><span class="detail-value">' + escHtml(node.kind || '') + '</span></div>'
+      + (node.display_id !== undefined
+          ? '<div class="detail-row"><span class="detail-key">Id</span><span class="detail-value">' + escHtml(node.display_id) + '</span></div>'
+          : '')
       + '<div class="detail-row"><span class="detail-key">Type</span><span class="detail-value">' + fileTypeName(node.file_type) + '</span></div>';
   }
 
@@ -925,7 +944,7 @@ function renderNeighbours(nodeId) {
   var el = document.getElementById('selectedNeighbors');
   if (!el) return;
 
-  var inByRel = {}, outByRel = {};
+  var inByRel = Object.create(null), outByRel = Object.create(null);
   allEdges.forEach(function(e) {
     if (e.to === nodeId) {
       if (!inByRel[e.relation]) inByRel[e.relation] = [];
@@ -1101,7 +1120,7 @@ function renderSubstringResults(query, el, list, countEl) {
   var shown = matches.slice(0, 50);
 
   // Check which are filtered by facets
-  var visibleIds = {};
+  var visibleIds = Object.create(null);
   if (hasFacets) {
     var activeSet = applyFacets(allNodes, allEdges);
     activeSet.nodes.forEach(function(n) { visibleIds[n.id] = true; });
@@ -1132,12 +1151,12 @@ function renderSubstringResults(query, el, list, countEl) {
 function highlightSubgraph(nodeIds) {
   // One highlight at a time: undo the previous one so its colours are not saved as originals.
   resetHighlight();
-  var idSet = {};
+  var idSet = Object.create(null);
   nodeIds.forEach(function(id) { idSet[id] = true; });
   var activeDataset = activeNodesDataset || overviewNodesDataset;
   if (!activeDataset) return;
   var nodes = activeDataset.get();
-  var saved = {};
+  var saved = Object.create(null);
   nodes.forEach(function(n) { saved[n.id] = { color: n.color, size: n.size, borderWidth: n.borderWidth }; });
   var updated = nodes.map(function(n) {
     if (idSet[n.id]) {
@@ -1242,7 +1261,8 @@ function navSubset(state) {
 /** Encode the navigable state (without '#'). Past HASH_MAX_LENGTH the facets
     are dropped and depth + selection + node + hops are kept. */
 function encodeHash(state) {
-  var head = ['d=' + String(state.depth).toLowerCase()];
+  var head = state.view ? ['v=' + hashPart(state.view), 'd=' + String(state.depth).toLowerCase()]
+                        : ['d=' + String(state.depth).toLowerCase()];
   if (state.selection !== null && state.selection !== undefined) head.push('c=' + state.selection);
   if (state.node) head.push('n=' + hashPart(state.node));
   head.push('h=' + clampHops(state.hops));
@@ -1287,6 +1307,12 @@ function decodeHash(hash) {
     if (fields.h !== undefined) {
       if (!/^\d+$/.test(fields.h)) return null;
       state.hops = clampHops(fields.h);
+    }
+    state.view = null;
+    if (fields.v !== undefined) {
+      var v = decodeURIComponent(fields.v);
+      if (!v) return null;
+      state.view = v;
     }
     if (fields.f !== undefined && fields.f !== '') {
       var items = fields.f.split(',');
@@ -1454,6 +1480,8 @@ function onExternalNavigation() {
     try { window.history.replaceState({ gvNav: navIndex }, '', hash || '#'); } catch (e) { /* ignore */ }
   }
   if (hash === '#' + encodeHash(viewerState)) { renderNavControls(); return; }
+  var decoded = decodeHash(hash);
+  if (decoded && decoded.view !== currentView) { switchPayloadFor(hash, decoded.view); return; }
   var target = restoreState(hash, null);
   target.searchResults = viewerState.searchResults;
   applyState(target, 'none');
@@ -1474,8 +1502,9 @@ function initHistory() {
     navMax = 0;
     persistNavMax();
   }
-  // Stamp the landing entry with its index and the canonical hash.
-  var target = '#' + encodeHash(viewerState);
+  // Stamp the landing entry with its index and the canonical hash (a view's
+  // address waiting for the selector keeps its hash until it is resolved).
+  var target = pendingBootView ? pendingBootView.hash : '#' + encodeHash(viewerState);
   try { window.history.replaceState({ gvNav: navIndex }, '', target); }
   catch (e) {
     if (window.location.hash !== target) {
@@ -1816,7 +1845,7 @@ function showPathOverlay(ids) {
   if (!network || !activeNodesDataset || !activeEdgesDataset) return;
   var present = Object.create(null);
   activeNodesDataset.getIds().forEach(function(id) { present[id] = true; });
-  var positions = {};
+  var positions = Object.create(null);
   try { positions = network.getPositions(ids.filter(function(id) { return present[id]; })); } catch (e) { /* ignore */ }
   var added = [];
   var last = null;
@@ -2000,58 +2029,163 @@ function syncDepthOptions() {
   });
 }
 
+/** The tables expandPayload owns, to put back when a load fails. */
+function snapshotPayloadTables() {
+  return { allNodes: allNodes, allEdges: allEdges, communityAggregates: communityAggregates,
+           nodeCommMap: nodeCommMap, commToNodes: commToNodes, adjMap: adjMap,
+           commLabel: commLabel, commColor: commColor, commComposition: commComposition,
+           nodeById: nodeById };
+}
+
+function restorePayloadTables(t) {
+  allNodes = t.allNodes; allEdges = t.allEdges; communityAggregates = t.communityAggregates;
+  nodeCommMap = t.nodeCommMap; commToNodes = t.commToNodes; adjMap = t.adjMap;
+  commLabel = t.commLabel; commColor = t.commColor; commComposition = t.commComposition;
+  nodeById = t.nodeById;
+  knownFacetKeys = null;
+}
+
+function dropNetwork() {
+  if (network) { try { network.destroy(); } catch (e) { /* ignore */ } network = null; }
+  overviewNodesDataset = overviewEdgesDataset = null;
+  drilldownNodesDataset = drilldownEdgesDataset = null;
+  activeNodesDataset = activeEdgesDataset = null;
+  currentHighlightedNodes = null;
+}
+
+/** Header text of the pipeline graph, kept while a view replaces it. */
+var pipelineHeader = null;
+
+function headerEls() {
+  return {
+    title: document.getElementById('headerTitle'),
+    stats: typeof document.querySelector === 'function' ? document.querySelector('header .stats') : null
+  };
+}
+
+function setHeader(title, stats) {
+  var h = headerEls();
+  if (h.title && typeof title === 'string') h.title.textContent = title;
+  if (h.stats && typeof stats === 'string') h.stats.textContent = stats;
+}
+
+/** Listeners told which view is shown after every payload change. */
+var payloadListeners = [];
+
 /**
- * Render another interned payload on the same canvas: reset the state for
- * it (depth, selection, hops, facets), clear the search and the detail panel,
- * update the header, and render. `meta` = { title, stats, external }.
+ * Render another interned payload on the same canvas.
+ * meta: { viewId, external, title, stats, history, hash }
+ *   viewId   the view file shown (null/absent: the embedded pipeline graph)
+ *   history  'push' (default: a new entry), 'replace' or 'none'
+ *   hash     restore this address's position (sanitized against the payload)
+ * The payload is expanded and rendered before anything is committed: a
+ * failure restores the previous payload, position and canvas, and rethrows.
  */
 function loadPayload(payload, meta) {
   var m = meta || {};
-  expandPayload(payload);
-  externalPayloadActive = !!m.external;
-  if (network) { network.destroy(); network = null; }
-  overviewNodesDataset = overviewEdgesDataset = null;
-  drilldownNodesDataset = drilldownEdgesDataset = null;
-  currentHighlightedNodes = null;
+  var before = snapshotPayloadTables();
+  var prev = { view: currentView, external: externalPayloadActive, state: viewerState };
+  expandPayload(payload);   // throws before changing anything
+  knownFacetKeys = null;
+  var nextView = m.viewId ? String(m.viewId) : null;
+  if (currentView === null && nextView !== null) {
+    var h = headerEls();
+    pipelineHeader = { title: h.title ? h.title.textContent : undefined, stats: h.stats ? h.stats.textContent : undefined };
+  }
+  try {
+    currentView = nextView;
+    externalPayloadActive = !!m.external;
+    pendingBootView = null;
+    var target = m.hash ? restoreState(m.hash, null) : initialState();
+    target.view = currentView;
+    viewerState = target;
+    dropNetwork();
+    pathState.from = pathState.to = pathState.ids = pathState.overlay = null;
+    pathState.message = '';
+    lastPanelNode = null;
 
-  var input = document.getElementById('searchInput');
-  if (input) input.value = '';
-  var results = document.getElementById('searchResults');
-  if (results) results.classList.remove('active');
-  var list = document.getElementById('resultsList');
-  if (list) list.innerHTML = '';
-  var info = document.getElementById('selectedInfo');
-  if (info) info.style.display = 'none';
-  var titleEl = document.getElementById('headerTitle');
-  if (titleEl && typeof m.title === 'string') titleEl.textContent = m.title;
-  var statsEl = typeof document.querySelector === 'function' ? document.querySelector('header .stats') : null;
-  if (statsEl && typeof m.stats === 'string') statsEl.textContent = m.stats;
+    var input = document.getElementById('searchInput');
+    if (input) input.value = '';
+    var results = document.getElementById('searchResults');
+    if (results) results.classList.remove('active');
+    var list = document.getElementById('resultsList');
+    if (list) list.innerHTML = '';
+    var info = document.getElementById('selectedInfo');
+    if (info) info.style.display = 'none';
+    if (nextView === null && pipelineHeader) setHeader(pipelineHeader.title, pipelineHeader.stats);
+    setHeader(m.title, m.stats);
 
-  viewerState = initialState();
-  saveState(viewerState);
-  resetNavigationForPayload();
-  render();
+    saveState(viewerState);
+    render();
+  } catch (e) {
+    restorePayloadTables(before);
+    currentView = prev.view;
+    externalPayloadActive = prev.external;
+    viewerState = prev.state;
+    dropNetwork();
+    try { render(); } catch (e2) { /* keep the first error */ }
+    throw e;
+  }
+  writeHash(viewerState, m.history || 'push');
+  payloadListeners.forEach(function(fn) { try { fn(currentView); } catch (e) { /* ignore */ } });
 }
 
-/**
- * A new payload starts a new navigation timeline: positions of the previous
- * payload are not steps back from it. The current entry is restamped as
- * index 0 with the new payload's canonical hash.
- */
-function resetNavigationForPayload() {
-  navIndex = 0;
-  navMax = 0;
-  persistNavMax();
-  if (typeof window === 'undefined' || !window.location) return;
-  var target = '#' + encodeHash(viewerState);
-  try { window.history.replaceState({ gvNav: navIndex }, '', target); }
-  catch (e) {
-    if (window.location.hash !== target) {
-      ownLocationWrite = target;
-      try { window.location.replace(target); } catch (e2) { ownLocationWrite = null; }
-    }
+/** Loads a view by id for Back/Forward and reloads: set by the view selector,
+    returns a promise of {payload, meta}. */
+var viewLoader = null;
+
+/** The view load started by Back/Forward, shared by the popstate and
+    hashchange of one step and by consecutive steps into the same view. */
+var viewSwitch = null;
+
+/** Back/Forward (or an edited address) crossed into another payload. */
+function switchPayloadFor(hash, view) {
+  if (view === null) {
+    viewSwitch = null;
+    loadPayload(_payloadData, { viewId: null, external: false, history: 'none', hash: hash });
+    return;
   }
-  if (typeof renderNavControls === 'function') renderNavControls();
+  var fallback = function() {
+    if (currentView !== null) loadPayload(_payloadData, { viewId: null, external: false, history: 'replace' });
+    else writeHash(viewerState, 'replace');
+  };
+  if (typeof viewLoader !== 'function') { fallback(); return; }
+  if (viewSwitch && viewSwitch.view === view) return;   // already on its way
+  var job = { view: view };
+  viewSwitch = job;
+  Promise.resolve().then(function() { return viewLoader(view); }).then(function(r) {
+    if (viewSwitch !== job) return;   // superseded
+    viewSwitch = null;
+    // Apply the address shown now: further steps may have happened meanwhile.
+    var now = window.location.hash || '';
+    var d = decodeHash(now);
+    if (!d || d.view !== view) return;
+    loadPayload(r.payload, Object.assign({}, r.meta, { viewId: view, external: true, history: 'none', hash: now }));
+  }).catch(function() {
+    if (viewSwitch !== job) return;
+    viewSwitch = null;
+    var d = decodeHash(window.location.hash || '');
+    if (d && d.view === view) fallback();
+  });
+}
+
+/** The view a page was opened with (`v=` in its address), or null. */
+function pendingView() {
+  return pendingBootView ? pendingBootView.id : null;
+}
+
+/** Load the pending view (selector found it) or drop it: the address then
+    shows the pipeline graph's position. */
+function resolvePendingView(result) {
+  var pending = pendingBootView;
+  if (!pending) return;
+  if (result && result.payload) {
+    loadPayload(result.payload, Object.assign({}, result.meta,
+      { viewId: pending.id, external: true, history: 'replace', hash: pending.hash }));
+  } else {
+    pendingBootView = null;
+    writeHash(viewerState, 'replace');
+  }
 }
 
 if (typeof window !== 'undefined') {
@@ -2059,6 +2193,11 @@ if (typeof window !== 'undefined') {
     loadPayload: loadPayload,
     embeddedPayload: function() { return _payloadData; },
     hasAggregates: hasAggregates,
-    supportedDepth: supportedDepth
+    supportedDepth: supportedDepth,
+    currentView: function() { return currentView; },
+    pendingView: pendingView,
+    resolvePendingView: resolvePendingView,
+    setViewLoader: function(fn) { viewLoader = fn; },
+    onPayloadChange: function(fn) { payloadListeners.push(fn); }
   };
 }
