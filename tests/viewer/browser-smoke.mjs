@@ -7,7 +7,14 @@
 // The URL is a `file://` path to a graph.html with viewer.js, viewer.css and
 // vendor/vis-network.min.js beside it, or a `graphos serve` address
 // (http://127.0.0.1:8080/graph.html). The graph needs at least one edge
-// between two communities. Exit status 0 when every step passes.
+// between two communities. Exit status 0 when every step passes. Served by
+// `graphos serve` with tests/viewer/fixtures/views/*.json copied into
+// <dir>/views/, it also runs the view selector steps (json-graph-web-view):
+//
+//   mkdir -p graphos-out/views && cp tests/viewer/fixtures/views/*.json graphos-out/views/
+//   graphos serve --dir graphos-out --frontend-dir <graphos-studio>/public --port 18095
+//   CHROME=$(nix shell nixpkgs#chromium -c which chromium) \
+//     node tests/viewer/browser-smoke.mjs http://127.0.0.1:18095/graph.html
 
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
@@ -214,6 +221,86 @@ try {
   await booted();
   s = await snapshot();
   check('reload restores the position', JSON.stringify(s.nav) === navBefore, s);
+
+  // 8. View selector (json-graph-web-view): only against `graphos serve` with
+  //    view files in <dir>/views/. Expects views `smoke` (any small graph) and
+  //    `proto` (node ids constructor/__proto__/toString, relations toString and
+  //    hasOwnProperty); see tests/viewer/fixtures/views/.
+  if (!url.startsWith('file:')) {
+    const catalog = await evaluate(`fetch('api/views').then(r => r.ok ? r.json() : null)`);
+    const has = (id) => !!(catalog && catalog.views.some((v) => v.id === id && v.valid));
+    if (!has('smoke') || !has('proto')) {
+      console.log('skip view selector steps: views smoke and proto not served');
+    } else {
+      const viewSnap = () => evaluate(`JSON.stringify({
+        view: graphosViewer.currentView(), pending: graphosViewer.pendingView(), hash: location.hash,
+        depth: viewerState.depth, node: viewerState.node, select: document.getElementById('viewSelect').value,
+        hidden: document.getElementById('viewSelector').hidden,
+        nodes: allNodes.length, title: document.getElementById('headerTitle').textContent })`).then(JSON.parse);
+      const choose = async (id) => {
+        await evaluate(`(function(){ const s = document.getElementById('viewSelect'); s.value = ${JSON.stringify(id)}; s.dispatchEvent(new Event('change')); })()`);
+        await sleep(1200);
+      };
+      await evaluate(`navigateTo({ depth: 'Community', selection: ${pick.ca}, node: null })`);
+      await sleep(500);
+      const pipelineNav = JSON.stringify((await snapshot()).nav);
+      const pipelineHash = (await snapshot()).hash;
+      let v = await viewSnap();
+      check('selector visible with views served', v.hidden === false, v);
+
+      await choose('smoke');
+      v = await viewSnap();
+      check('choosing a view renders it with v= in the address', v.view === 'smoke' && v.hash.startsWith('#v=smoke&') && v.depth === 'Full', v);
+      await evaluate(`dispatch('SET_HOPS', 4)`);
+      await sleep(300);
+      v = await viewSnap();
+      check('a view never writes a pipeline-looking hash', v.hash.startsWith('#v=smoke&'), v);
+
+      await evaluate('history.back()');
+      await sleep(1000);
+      v = await viewSnap();
+      check('Back from the view restores the pipeline graph and position',
+            v.view === null && v.hash === pipelineHash && JSON.stringify((await snapshot()).nav) === pipelineNav && v.select === '', v);
+      await evaluate('history.forward()');
+      await sleep(1500);
+      v = await viewSnap();
+      check('Forward returns to the view', v.view === 'smoke' && v.hash.startsWith('#v=smoke&') && v.select === 'smoke', v);
+
+      // Reload while the view is shown: the pipeline must not boot at Full,
+      // and the view comes back at its own position.
+      const viewHash = v.hash;
+      await send('Page.reload');
+      let early = null;
+      for (let i = 0; i < 100 && !early; i++) {
+        const r = await send('Runtime.evaluate', { expression:
+          "typeof viewerState !== 'undefined' && typeof graphosViewer !== 'undefined' ? JSON.stringify({ depth: viewerState.depth, view: graphosViewer.currentView(), pending: graphosViewer.pendingView() }) : null",
+          returnByValue: true }).catch(() => null);
+        if (r && r.result && r.result.value) early = JSON.parse(r.result.value);
+        else await sleep(20);
+      }
+      check('reload while a view is shown does not boot the pipeline at Full',
+            !!early && (early.view === 'smoke' || (early.pending === 'smoke' && early.depth !== 'Full')), early);
+      await booted();
+      await sleep(1500);
+      v = await viewSnap();
+      check('reload restores the view at its position', v.view === 'smoke' && v.hash === viewHash && v.select === 'smoke', v);
+
+      // Ids and relations named like Object.prototype members.
+      await choose('proto');
+      v = await viewSnap();
+      check('a view with constructor/__proto__/toString ids renders all its nodes', v.view === 'proto' && v.nodes === 3, v);
+      await evaluate(`dispatch('SET_NODE', 'v0')`);
+      await sleep(400);
+      const detail = await evaluate(`document.getElementById('selectedDetail').textContent`);
+      check('the detail panel shows the original id', /constructor/.test(detail), detail);
+      const styles = await evaluate(`edgeStyle('toString') === edgeStyle('nope') && edgeStyle('hasOwnProperty') === edgeStyle('nope')`);
+      check('relations toString/hasOwnProperty get the default style', styles === true, styles);
+
+      await choose('');
+      v = await viewSnap();
+      check('choosing the pipeline graph brings it back', v.view === null && !v.hash.includes('v='), v);
+    }
+  }
 
   check('no uncaught exception', exceptions.length === 0, exceptions.map((e) => e.exception && e.exception.description));
 } catch (e) {
