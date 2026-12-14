@@ -35,19 +35,19 @@ COPIED=(
   "inbox.json:merged"
   "provisional/step-run-proposal.json:written-here"
   # console-delivery (merged as poc-graphos #68, pinned by console-delivery-pin).
-  # deliveries.json, delivery.json and delivery-approve.json are copied from
-  # console-delivery-links-spaces (poc-graphos #70, not merged yet), which adds
-  # pull_requests and the summary fields: provisional until #70 lands.
-  "deliveries.json:provisional"
-  "delivery.json:provisional"
-  "delivery-approve.json:provisional"
+  # deliveries.json, delivery.json and delivery-approve.json are the files of
+  # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4), which
+  # adds pull_requests and the summary fields.
+  "deliveries.json:merged"
+  "delivery.json:merged"
+  "delivery-approve.json:merged"
   "delivery-approve-given.json:merged"
   "delivery-approve-unknown.json:merged"
-  # console-delivery-links-spaces (poc-graphos #70, not merged yet): the
-  # pull request links, the board an approval summary reads, and every space.
-  # The third column is the source file when it is named otherwise.
-  "provisional/delivery-links/delivery-pending.json:provisional:delivery-pending.json"
-  "provisional/spaces/spaces.json:provisional:spaces.json"
+  # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4): the
+  # board an approval summary reads, and every space. A third column, when
+  # given, names the source file when it is named otherwise.
+  "delivery-pending.json:merged"
+  "spaces.json:merged"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

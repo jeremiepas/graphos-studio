@@ -22,3 +22,8 @@
 
 - [x] 5.1 `tests/Mnemo/DeliveryLinksTest.elm`, the thread summary in `AppTest`
 - [x] 5.2 README: the Deliveries view and the Spaces panel
+
+## 6. After poc-graphos #70 merged
+
+- [x] 6.1 Promote the copied fixtures to merged (`deliveries.json`, `delivery.json`, `delivery-approve.json`, `delivery-pending.json`, `spaces.json`), byte-checked against poc-graphos `7b100d4`
+- [x] 6.2 Move the Mnemo pin in `dev-stack/pins.json` to `7b100d40aa1fa829de4226e1098fc4d33c2a285b` and the README lines that name it

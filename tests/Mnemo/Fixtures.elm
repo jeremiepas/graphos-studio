@@ -849,7 +849,7 @@ proposalJson =
 
 
 {-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/deliveries.json`
-at `11a0709` (mnemo 0.1.0.24), in `tests/Mnemo/fixtures/deliveries.json`: two
+at `7b100d4`, in `tests/Mnemo/fixtures/deliveries.json`: two
 deliveries, `SOL-1` at `lc` with `w3` given by `ana`, and `SOL-2` at `wt` with
 `w3` pending and its blocker. The JSON escapes `\u003c`/`\u003e` of the
 blocker are written as `<`/`>` here, the same string once decoded.
@@ -860,7 +860,7 @@ deliveriesJson =
 
 
 {-| Copy of the merged `poc-graphos` file `mnemo/test/fixtures/console-api/delivery.json`
-at `11a0709`, in `tests/Mnemo/fixtures/delivery.json`: the board of `SOL-1`,
+at `7b100d4`, in `tests/Mnemo/fixtures/delivery.json`: the board of `SOL-1`,
 current step `lc`, a `g_x` gate, `w3` given by `ana` and three events.
 -}
 deliveryJson : String
@@ -869,7 +869,7 @@ deliveryJson =
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve.json`: the board a `200` answers, `SOL-2`
 at `wt` with `w3` given by `ana` at 10:12.
 -}
@@ -879,7 +879,7 @@ deliveryApproveJson =
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve-given.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve-given.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve-given.json`: the `409` of an approval
 `ana` gave first.
 -}
@@ -890,7 +890,7 @@ deliveryApproveGivenJson =
 
 
 {-| Copy of the merged `poc-graphos` file
-`mnemo/test/fixtures/console-api/delivery-approve-unknown.json` at `11a0709`, in
+`mnemo/test/fixtures/console-api/delivery-approve-unknown.json` at `7b100d4`, in
 `tests/Mnemo/fixtures/delivery-approve-unknown.json`: the `404` of an approval
 the catalogue does not declare, naming the declared approvals.
 -}
@@ -900,10 +900,10 @@ deliveryApproveUnknownJson =
 """
 
 
-{-| Provisional copy of `delivery-pending.json` of the `poc-graphos` change
-`console-delivery-links-spaces` (#70, not merged yet), in
-`tests/Mnemo/fixtures/provisional/delivery-links/delivery-pending.json`: the
-board of `SOL-2` waiting for `w3`, with `done`, `total`, `pull_requests`,
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/delivery-pending.json` at `7b100d4`
+(`console-delivery-links-spaces`, #70), in `tests/Mnemo/fixtures/delivery-pending.json`:
+the board of `SOL-2` waiting for `w3`, with `done`, `total`, `pull_requests`,
 `changes` and each event's `evidence` and `pr`.
 -}
 deliveryPendingJson : String
@@ -911,9 +911,10 @@ deliveryPendingJson =
     """{"approvals":[{"gates":"wt","given":null,"id":"w3","label":"W.3. Approbation","reached":true}],"blockers":["W.3. Approbation is not given: from step wt on, a person approves first with `mnemo delivery approve SOL-2 w3 --by <name>`"],"changes":[],"current":"wt","digest":"0099995c488a51ff7e1a1566ffcae238","done":1,"events":[{"at":"2026-12-01T10:00:04Z","by":"walker","evidence":[],"kind":"record","pr":null,"step":"s0","summary":"recorded s0"}],"pull_requests":[{"merged":false,"number":7,"repo":"acme/repo","state":"OPEN","title":"Worktree of the delivery","url":"https://github.com/acme/repo/pull/7"}],"steps":[{"current":false,"gate":false,"id":"s0","state":"done","title":"0. Triage"},{"current":true,"gate":false,"id":"wt","state":"current","title":"1. Worktree"},{"current":false,"gate":false,"id":"lc","state":"todo","title":"2. Linear comment"},{"current":false,"gate":false,"id":"s6","state":"todo","title":"3. Code and tests"},{"current":false,"gate":true,"id":"g_x","state":"confirm","title":"Check"}],"total":4,"workflow":"SOL-2"}"""
 
 
-{-| Provisional copy of `spaces.json` of the same change, in
-`tests/Mnemo/fixtures/provisional/spaces/spaces.json`: `GET /api/spaces` with
-the served `console` (selected) and `graphos-studio`, and `homelab`, not served.
+{-| Copy of the merged `poc-graphos` file
+`mnemo/test/fixtures/console-api/spaces.json` at `7b100d4`, in
+`tests/Mnemo/fixtures/spaces.json`: `GET /api/spaces` with the served `console`
+(selected) and `graphos-studio`, and `homelab`, not served.
 -}
 spacesJson : String
 spacesJson =

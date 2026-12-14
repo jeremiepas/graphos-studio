@@ -57,7 +57,8 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `11a0709cd8b527320f69c2214eda78433269a8eb` (mnemo 0.1.0.24), built once from `mnemo/` with the
+  `7b100d40aa1fa829de4226e1098fc4d33c2a285b` (mnemo 0.1.0.24, with
+  `console-delivery-links-spaces` and `console-step-run-links`), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
 
 Bump a pin by editing `dev-stack/pins.json` and running
@@ -366,7 +367,7 @@ console serves the route.
 
 ### Every space
 
-The Spaces panel reads `GET /api/spaces` (`mnemo-delivery-links-spaces`, served by poc-graphos #70)
+The Spaces panel reads `GET /api/spaces` (`mnemo-delivery-links-spaces`, served by the pinned console)
 with the session and after each selection. It lists the spaces the console serves first. Each one
 is still a button that selects it through `POST /api/session/space`, with its runs, waiting and
 failed runs, deliveries and last activity. Under "Not served by this console" it lists every other
@@ -448,14 +449,14 @@ keeps the last rows and the last board, names the route and offers a retry. A
 `404` of a board says the space no longer holds that delivery and clears the
 selection. The view never records a step, raises or resolves a problem, changes
 a gate, resumes a run, or reads the delivery canvas. The pinned console
-(`11a0709`, mnemo 0.1.0.24) serves the delivery routes. Their fixtures
+(`7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
 (`deliveries.json`, `delivery.json`, `delivery-approve.json`,
 `delivery-approve-given.json`, `delivery-approve-unknown.json` in
 `tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits
 in `poc-graphos` `mnemo/test/fixtures/console-api/`. `deliveries.json`,
-`delivery.json` and `delivery-approve.json` are copied from
-`console-delivery-links-spaces` (poc-graphos #70) and listed as provisional by
-`.scripts/mnemo-fixture-check.sh` until it merges. The emitted samples hold no human step and no
+`delivery.json` and `delivery-approve.json`, with `delivery-pending.json` and
+`spaces.json`, are the files of `console-delivery-links-spaces` (merged as
+poc-graphos #70), listed as merged by `.scripts/mnemo-fixture-check.sh`. The emitted samples hold no human step and no
 synced or done delivery, so the tests of the waiting rule, the row order, the
 filter counts and the human-step board also read hand-written scenario data in
 `tests/Mnemo/DeliveryScenarios.elm`, which is not a contract fixture.
