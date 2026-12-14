@@ -165,7 +165,13 @@
     var select = doc.getElementById('viewSelect');
     var errorEl = doc.getElementById('viewSelectError');
     var viewer = root.graphosViewer;
-    if (!viewer) return;
+    if (!viewer) {
+      // viewer.js has not run yet (loaded after this file, or still pending
+      // when this one was injected): it starts the queued init once it has.
+      if (!Array.isArray(root.graphosViewerQueue)) root.graphosViewerQueue = [];
+      root.graphosViewerQueue.push(init);
+      return;
+    }
     var dropPending = function () { if (viewer.resolvePendingView) viewer.resolvePendingView(null); };
     if (!container || !select || typeof root.fetch !== 'function' || !canQueryCatalog(root.location)) {
       dropPending();   // a `v=` address cannot be served here: show the pipeline graph

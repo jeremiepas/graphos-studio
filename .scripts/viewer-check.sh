@@ -4,7 +4,8 @@
 # `vm` against a fake DOM, history and vis-network stub (no browser, no
 # network): hash codec, restore precedence, history push/replace, breadcrumb,
 # keyboard map, shortest path, CSS class coverage, and the view selector with
-# the viewer's payload replacement (json-graph-web-view).
+# the viewer's payload replacement (json-graph-web-view), and the boot retry
+# and script-order independence (viewer-boot-retry).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
