@@ -496,6 +496,7 @@ until it can reach them.**
 | `public/mnemo/` | the Mnemo page's `index.html`, `boot.js` and built `mnemo.js` |
 | `assets/viewer/` | static HTML viewer assets (`viewer.css`, `viewer.js`, vendored vis-network) served by `graphos serve` |
 | `tests/` | 377 elm-tests: navigation invariants, codecs, editing, groups, scope, the Mnemo page |
+| `tests/viewer/` | node tests of the static viewer (`viewer.js`): hash codec, history, breadcrumb, keyboard map, shortest path, CSS coverage — `.scripts/viewer-check.sh` |
 | `review/` | `elm-review` configuration (`NoUnused.Variables`, `Simplify`), run by CI |
 | `.scripts/fixture-drift-check.sh` | fails when `tests/fixtures/graph.json` and `Fixtures.fixtureJson` diverge |
 | `openspec-view/` | base-only Haskell package behind `graphos view` (change list, artifacts, spec diff, dashboard) |

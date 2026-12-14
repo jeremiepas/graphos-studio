@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Checks of the static HTML viewer (assets/viewer/): the script parses, and the
+# node test suite in tests/viewer/ passes. The suite runs viewer.js in a node
+# `vm` against a fake DOM, history and vis-network stub (no browser, no
+# network): hash codec, restore precedence, history push/replace, breadcrumb,
+# keyboard map, shortest path, and CSS class coverage.
+set -euo pipefail
+
+REPO="$(cd "$(dirname "$0")/.." && pwd)"
+cd "${REPO}"
+
+node --check assets/viewer/viewer.js
+node --test tests/viewer/*.test.mjs
