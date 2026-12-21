@@ -45,6 +45,12 @@ module Mnemo.Fixtures exposing
     , deliveryApproveGivenJson
     , deliveryApproveUnknownJson
     , controlRerunJson
+    , controlCancelJson
+    , controlResumeJson
+    , runHeldJson
+    , runGraphJson
+    , stepRunTraceJson
+    , stepRunTraceSizesJson
     , stepRunLinksJson
     , deliveryPendingJson
     , spacesJson
@@ -1026,4 +1032,72 @@ transcriptNoneJson =
   "truncated": false,
   "unavailable": "this step run started before transcripts existed"
 }
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main`
+`2e80df9` `mnemo/test/fixtures/console-api/run-graph.json`: the graph of the
+fixed space (a branch, a join, a fan-out and an implied dependency).
+`.scripts/mnemo-fixture-check.sh` compares the copy.
+-}
+runGraphJson : String
+runGraphJson =
+    """
+{"digest":"6205c25b15fa532684ecad187202c971","edges":[{"from":"plan","implied":false,"to":"left"},{"from":"plan","implied":false,"to":"right"},{"from":"left","implied":false,"to":"join"},{"from":"right","implied":false,"to":"join"},{"from":"join","implied":false,"to":"fan"},{"from":"plan","implied":true,"to":"after"},{"from":"join","implied":false,"to":"after"}],"nodes":[{"executor":"command","foreach":false,"id":"plan","layer":0},{"executor":"command","foreach":false,"id":"left","layer":1},{"executor":"command","foreach":false,"id":"right","layer":1},{"executor":"command","foreach":false,"id":"join","layer":2},{"executor":"command","foreach":true,"id":"fan","layer":3},{"executor":"command","foreach":false,"id":"after","layer":3}],"run":"run|poc|graph-1","workflow":"w-graph"}
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main` `2e80df9`
+`mnemo/test/fixtures/console-api/step-run-trace.json` (the step-run trace route
+of `step-run-trace-route`, poc-graphos #105): two model calls in the mode
+`content`, the first with a tool call.
+-}
+stepRunTraceJson : String
+stepRunTraceJson =
+    """
+{"calls":[{"completion_tokens":9,"finish_reason":"tool_calls","head":null,"index":1,"messages":[{"content":"You answer in one line.","role":"system"},{"content":"Which file holds the rules?","role":"user"}],"prompt_tokens":64,"reasoning":null,"response":"{\"content\":\"Let me look.\"}","seconds":0.5,"tool_calls":[{"arguments":"{\"path\":\"rules.md\"}","id":"call-1","name":"read_file","output":"ok"}],"truncated":false},{"completion_tokens":9,"finish_reason":"stop","head":null,"index":2,"messages":[{"content":"You answer in one line.","role":"system"},{"content":"Which file holds the rules?","role":"user"},{"content":"","role":"assistant","tool_calls":[{"arguments":"{\"path\":\"rules.md\"}","id":"call-1","name":"read_file"}]},{"content":"ok","role":"tool","tool_call_id":"call-1"}],"prompt_tokens":64,"reasoning":"The tool returned the file.","response":"{\"content\":\"rules.md\"}","seconds":0.5,"tool_calls":[],"truncated":false}],"digest":"acaa3cea5e04c2f5a4b05b81ba697fba","key":"steprun|poc|passed-1/b/-/1","mode":"content","tool_calls":[{"name":"read_file","outcome":"ran"}],"truncated":false,"unavailable":null}
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main` `2e80df9`
+`mnemo/test/fixtures/console-api/step-run-trace-sizes.json`: a trace in the
+mode `sizes`, no call and the reason.
+-}
+stepRunTraceSizesJson : String
+stepRunTraceSizesJson =
+    """
+{"calls":[],"digest":"b540ea97077bb429c92ff02f16a035d2","key":"steprun|poc|failed-1/a/-/2","mode":"sizes","tool_calls":[{"name":"read_file","outcome":"ran"}],"truncated":false,"unavailable":"trace content was not recorded: the mode was sizes, so only the metadata is kept"}
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main` `2e80df9`
+`mnemo/test/fixtures/console-api/control-cancel.json`: the answer of
+`POST /api/runs/<run>/cancel`.
+-}
+controlCancelJson : String
+controlCancelJson =
+    """
+{"digest":"88be9b4791e283aa45cbfe4b32c74aa9","run":{"ended":"2026-11-22T00:00:00Z","key":"run|poc|w-ctl","pause":null,"started":"2026-11-22T00:00:00Z","status":"cancelled","step_runs":1,"stopped_by":null,"tokens":{"card":0,"prompt":0},"waiting":1,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"waiting","step_runs":[{"attempt":1,"ended":null,"item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"waiting"}]},{"id":"b","reason":null,"status":"pending","step_runs":[]},{"id":"c","reason":null,"status":"pending","step_runs":[]},{"id":"d","reason":null,"status":"pending","step_runs":[]}]}
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main` `2e80df9`
+`mnemo/test/fixtures/console-api/control-resume.json`: the answer of
+`POST /api/runs/<run>/resume`.
+-}
+controlResumeJson : String
+controlResumeJson =
+    """
+{"digest":"5678baad0df2a0f21f0f2601945d7ec9","launch":{"log":"/state/mnemo/orchestrator/poc/w-ctl.log","pid":4242},"run":{"ended":"2026-11-22T00:00:00Z","key":"run|poc|w-ctl","pause":null,"process":{"held":false},"started":"2026-11-22T00:00:00Z","status":"stopped","step_runs":1,"stopped_by":"paused","tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"pending","step_runs":[]},{"id":"c","reason":null,"status":"pending","step_runs":[]},{"id":"d","reason":null,"status":"pending","step_runs":[]}]}
+"""
+
+
+{-| Copied byte for byte from poc-graphos `origin/main` `2e80df9`
+`mnemo/test/fixtures/console-api/run-held.json`: a run a process holds, with its
+record.
+-}
+runHeldJson : String
+runHeldJson =
+    """
+{"digest":"8d9521fc86f3d1fbde765eb108c2443c","run":{"ended":null,"key":"run|poc|w-ctl","pause":{"at":"2026-11-22T00:00:00Z","by":"ana","reason":"lunch"},"process":{"held":true,"host":"desk","pid":4242,"since":"2026-11-22T01:00:00Z","what":"start"},"started":"2026-11-22T00:00:00Z","status":"running","step_runs":2,"stopped_by":null,"tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"running","step_runs":[{"attempt":1,"ended":null,"item":null,"key":"steprun|poc|w-ctl/b/-/1","reason":null,"started":"2026-11-22T00:02:00Z","status":"running"}]},{"id":"c","reason":null,"status":"pending","step_runs":[]},{"id":"d","reason":null,"status":"pending","step_runs":[]}]}
 """

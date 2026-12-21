@@ -46,6 +46,12 @@ COPIED=(
   # mnemo-step-run-actions. A third field names the source file when the copy
   # is kept under another name.
   "control-rerun.json:merged"
+  "control-cancel.json:merged"
+  "control-resume.json:merged"
+  "run-held.json:merged"
+  "run-graph.json:merged"
+  "step-run-trace.json:merged"
+  "step-run-trace-sizes.json:merged"
   "step-run-links.json:merged:step-run.json"
   # console-delivery-links-spaces (merged as poc-graphos #70, 7b100d4): the
   # board an approval summary reads, and every space. A third column, when

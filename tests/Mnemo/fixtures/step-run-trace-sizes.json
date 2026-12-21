@@ -1,0 +1,1 @@
+{"calls":[],"digest":"b540ea97077bb429c92ff02f16a035d2","key":"steprun|poc|failed-1/a/-/2","mode":"sizes","tool_calls":[{"name":"read_file","outcome":"ran"}],"truncated":false,"unavailable":"trace content was not recorded: the mode was sizes, so only the metadata is kept"}
