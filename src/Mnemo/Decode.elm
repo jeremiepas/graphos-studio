@@ -31,6 +31,11 @@ module Mnemo.Decode exposing
     , Step
     , StepRun
     , StepRunDetail
+    , StepRunLog
+    , Transcript
+    , Turn
+    , TurnKind(..)
+    , transcriptDecoder
     , TraceSummary
     , Tokens
     , WorkflowEntry
@@ -329,6 +334,18 @@ type alias StepRunDetail =
     , outputText : Maybe String
     , page : Maybe String
     , trace : Maybe TraceSummary
+    , log : Maybe StepRunLog
+    }
+
+
+{-| The raw output the step run recorded (`log` of `/api/step-runs/<step-run>`):
+standard output and standard error, and whether each was cut.
+-}
+type alias StepRunLog =
+    { stdout : String
+    , stderr : String
+    , stdoutTruncated : Bool
+    , stderrTruncated : Bool
     }
 
 
@@ -786,9 +803,9 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map5
-        (\detail outputText page trace ( started, ended ) ->
-            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended }
+    D.map6
+        (\detail outputText page trace ( started, ended ) log ->
+            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log }
         )
         (D.map7
             (\key status attempt reason cardTokens promptTokens output ->
@@ -804,6 +821,7 @@ stepRunDetailDecoder =
                 , outputText = Nothing
                 , page = Nothing
                 , trace = Nothing
+                , log = Nothing
                 }
             )
             (D.field "key" D.string)
@@ -821,6 +839,137 @@ stepRunDetailDecoder =
             (D.oneOf [ D.field "started" (D.nullable D.string), D.succeed Nothing ])
             (D.oneOf [ D.field "ended" (D.nullable D.string), D.succeed Nothing ])
         )
+        (D.oneOf [ D.field "log" (D.nullable stepRunLogDecoder), D.succeed Nothing ])
+
+
+stepRunLogDecoder : Decoder StepRunLog
+stepRunLogDecoder =
+    let
+        text name =
+            D.oneOf [ D.field name D.string, D.succeed "" ]
+
+        cut name =
+            D.oneOf [ D.at [ "truncated", name ] D.bool, D.succeed False ]
+    in
+    D.map4 StepRunLog (text "stdout") (text "stderr") (cut "stdout") (cut "stderr")
+
+
+{-| One turn of a step run's transcript, as `/api/step-runs/<step-run>/transcript`
+answers it. `index` is the turn's order; a turn of a kind this page does not
+know is kept as `Generic`, with its kind and its `text` when it has one.
+-}
+type alias Turn =
+    { index : Int
+    , kind : TurnKind
+    }
+
+
+type TurnKind
+    = UserTurn String
+    | AssistantTurn String
+    | ReasoningTurn String
+    | ToolCallTurn { id : String, name : String, arguments : String }
+    | ToolResultTurn { id : String, output : String, error : Bool }
+    | StepTurn { phase : String, tokens : Maybe Int, cost : Maybe Float }
+    | OutputTurn String
+    | TruncatedTurn
+    | Generic String String
+
+
+{-| An answer of the transcript route. `live` is true while the step run runs;
+`next` is the `after` to ask with to get only newer turns; `source` is
+`delegate`, `trace` or `none`, with `unavailable` saying why for `none`.
+-}
+type alias Transcript =
+    { key : String
+    , status : String
+    , live : Bool
+    , source : String
+    , turns : List Turn
+    , next : Int
+    , truncated : Bool
+    , unavailable : Maybe String
+    }
+
+
+transcriptDecoder : Decoder Transcript
+transcriptDecoder =
+    D.map8 Transcript
+        (D.field "key" D.string)
+        (D.oneOf [ D.field "status" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "live" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "source" D.string, D.succeed "none" ])
+        (D.oneOf [ D.field "turns" (D.list turnDecoder), D.succeed [] ])
+        (D.field "next" D.int)
+        (D.oneOf [ D.field "truncated" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "unavailable" (D.nullable D.string), D.succeed Nothing ])
+
+
+turnDecoder : Decoder Turn
+turnDecoder =
+    D.map2 Turn
+        (D.field "index" D.int)
+        (D.field "kind" D.string |> D.andThen turnKindDecoder)
+
+
+turnKindDecoder : String -> Decoder TurnKind
+turnKindDecoder kind =
+    let
+        text =
+            D.oneOf [ D.field "text" D.string, D.succeed "" ]
+    in
+    case kind of
+        "user" ->
+            D.map UserTurn text
+
+        "assistant" ->
+            D.map AssistantTurn text
+
+        "reasoning" ->
+            D.map ReasoningTurn text
+
+        "tool_call" ->
+            D.map3 (\id name arguments -> ToolCallTurn { id = id, name = name, arguments = arguments })
+                (D.oneOf [ D.field "id" D.string, D.succeed "" ])
+                (D.oneOf [ D.field "name" D.string, D.succeed "" ])
+                (D.oneOf [ D.field "arguments" jsonText, D.succeed "" ])
+
+        "tool_result" ->
+            D.map3 (\id output error -> ToolResultTurn { id = id, output = output, error = error })
+                (D.oneOf [ D.field "id" D.string, D.succeed "" ])
+                (D.oneOf [ D.field "output" jsonText, D.succeed "" ])
+                (D.oneOf
+                    [ D.field "error" (D.oneOf [ D.bool, D.null False, D.map (\_ -> True) D.string ])
+                    , D.succeed False
+                    ]
+                )
+
+        "step" ->
+            D.map3 (\phase tokens cost -> StepTurn { phase = phase, tokens = tokens, cost = cost })
+                (D.oneOf [ D.field "phase" D.string, D.succeed "" ])
+                (D.oneOf [ D.field "tokens" (D.nullable D.int), D.succeed Nothing ])
+                (D.oneOf [ D.field "cost" (D.nullable D.float), D.succeed Nothing ])
+
+        "output" ->
+            D.map OutputTurn text
+
+        "truncated" ->
+            D.succeed TruncatedTurn
+
+        other ->
+            D.map (Generic other) text
+
+
+{-| A value that is text when it is a string and its compact JSON otherwise
+(tool arguments and results are objects as often as strings).
+-}
+jsonText : Decoder String
+jsonText =
+    D.oneOf
+        [ D.string
+        , D.null ""
+        , D.map (E.encode 0) D.value
+        ]
 
 
 {-| The output of a step run as the panel shows it: `null` is no output, a

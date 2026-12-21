@@ -1,6 +1,6 @@
 ## 1. Pure chat model (no mnemo dependency)
 
-- [ ] 1.1 Write failing tests for `Mnemo.Chat`:
+- [x] 1.1 Write failing tests for `Mnemo.Chat`:
       - `merge` appends only new turns and ignores repeated indexes;
       - `merge` sets `next` and `live`;
       - `group` puts a `tool_result` into the card of its `tool_call` by id, even when it arrives in
@@ -8,25 +8,25 @@
       - `group` joins consecutive `output` turns;
       - `group` keeps an orphan result as its own item.
       Verify: they fail.
-- [ ] 1.2 Write a hand-made decoder fixture that follows the route's shape from the
+- [x] 1.2 Write a hand-made decoder fixture that follows the route's shape from the
       `delegate-live-transcript` spec, then the turn decoder (`Decode.transcript`): every kind,
       unknown fields ignored, an unknown kind decoded as a generic text turn. Verify: tests pass.
-- [ ] 1.3 Implement `merge` and `group`. Verify: 1.1 passes.
+- [x] 1.3 Implement `merge` and `group`. Verify: 1.1 passes.
 
 ## 2. State and polling
 
-- [ ] 2.1 Write failing tests in `State`:
+- [x] 2.1 Write failing tests in `State`:
       - `OpenStepRun` requests `after=0`;
       - a live answer turns the 2 s subscription on, and `live: false` turns it off;
       - `CloseInspector`, `CloseRun` and opening another node stop it and drop late answers;
       - a failed read shows a notice with a retry and stops polling.
       Verify: they fail.
-- [ ] 2.2 Implement `Api.getStepRunTranscript`, the chat state and the subscription gate.
+- [x] 2.2 Implement `Api.getStepRunTranscript`, the chat state and the subscription gate.
       Verify: 2.1 passes, and the inspector tests stay green.
 
 ## 3. View
 
-- [ ] 3.1 Write failing app tests:
+- [x] 3.1 Write failing app tests:
       - the finished-agent scenario;
       - markup shown as text;
       - the `live` badge;
@@ -34,7 +34,7 @@
       - the `source: none` fallback to the log with its note;
       - a human gate saying it has no agent.
       Verify: they fail.
-- [ ] 3.2 Implement `Chat.view` in the section under the graph:
+- [x] 3.2 Implement `Chat.view` in the section under the graph:
       - message bubbles;
       - "Thinking" folded;
       - tool cards with pretty-printed JSON arguments and the folded result, errors marked;

@@ -28,6 +28,7 @@ prStep key status output =
     , outputText = Nothing
     , page = Nothing
     , trace = Nothing
+    , log = Nothing
     }
 
 

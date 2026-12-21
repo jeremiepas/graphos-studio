@@ -190,6 +190,7 @@ proposalStepRun =
             , outputText = Nothing
             , page = Nothing
             , trace = Nothing
+            , log = Nothing
             }
 
 
@@ -1326,6 +1327,7 @@ suite =
                             , outputText = Nothing
                             , page = Nothing
                             , trace = Nothing
+                            , log = Nothing
                             }
 
                         baseThread =

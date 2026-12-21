@@ -1,0 +1,19 @@
+{
+  "key": "steprun|poc|w-ins/s4/-/1",
+  "status": "passed",
+  "live": false,
+  "source": "delegate",
+  "turns": [
+    { "index": 0, "kind": "user", "text": "Read a.md and summarize it." },
+    { "index": 1, "kind": "step", "phase": "start", "tokens": null, "cost": null },
+    { "index": 2, "kind": "reasoning", "text": "I should read the file first." },
+    { "index": 3, "kind": "tool_call", "id": "call_1", "name": "read", "arguments": { "filePath": "a.md" } },
+    { "index": 4, "kind": "tool_result", "id": "call_1", "output": "# A\nsome <b>text</b>", "error": false },
+    { "index": 5, "kind": "assistant", "text": "a.md is a short note." },
+    { "index": 6, "kind": "step", "phase": "finish", "tokens": 1840, "cost": 0.0123 },
+    { "index": 7, "kind": "assistant", "text": "{\"summary\":\"done\"}" }
+  ],
+  "next": 8,
+  "truncated": false,
+  "unavailable": null
+}

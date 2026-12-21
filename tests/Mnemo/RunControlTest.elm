@@ -99,6 +99,7 @@ stepRunWith key status =
     , outputText = Nothing
     , page = Nothing
     , trace = Nothing
+    , log = Nothing
     }
 
 

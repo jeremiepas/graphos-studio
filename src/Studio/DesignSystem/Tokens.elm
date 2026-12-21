@@ -592,6 +592,32 @@ stylesheet theme =
 
         -- mnemo-node-inspector: the inspector, its rows and the progress bar
         , rule ".mnemo-inspector" "min-width:0"
+        -- mnemo-node-chat: the chat of the open node, under the graph
+        , rule ".mnemo-chat" ("margin-top:" ++ px t.s3 ++ ";min-width:0")
+        , rule ".mnemo-chat-head" ("display:flex;align-items:center;flex-wrap:wrap;gap:" ++ px t.s2 ++ ";margin-bottom:" ++ px t.s2)
+        , rule ".mnemo-chat-title" "margin:0"
+        , rule ".mnemo-chat-count" "margin-left:auto"
+        , rule ".mnemo-chat-wrap" "position:relative"
+        , rule ".mnemo-chat-scroll"
+            ("max-height:70vh;overflow:auto;display:flex;flex-direction:column;gap:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".mnemo-chat-scroll:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-chat-note" ("margin:" ++ px t.s1 ++ " 0;font-size:" ++ px t.fontSm)
+        , rule ".mnemo-chat-notice" ("display:flex;align-items:center;gap:" ++ px t.s2)
+        , rule ".mnemo-chat-bubble" ("max-width:80%;padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";border-radius:" ++ px t.radiusMd ++ ";border:1px solid " ++ t.border)
+        , rule ".mnemo-chat-user" ("align-self:flex-end;background:" ++ t.surfaceAlt)
+        , rule ".mnemo-chat-assistant" ("align-self:flex-start;background:" ++ t.surface)
+        , rule ".mnemo-chat-who" ("display:flex;align-items:center;gap:" ++ px t.s1 ++ ";font-size:" ++ px t.fontXs)
+        , rule ".mnemo-chat-text" ("white-space:pre-wrap;overflow-wrap:anywhere;font-size:" ++ px t.fontSm)
+        , rule ".mnemo-chat-thinking" ("align-self:flex-start;max-width:80%;font-size:" ++ px t.fontSm ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-chat-card" ("border:1px solid " ++ t.border ++ ";border-left:3px solid " ++ t.accent ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surface ++ ";padding:" ++ px t.s2)
+        , rule ".mnemo-chat-tool" "font-family:monospace;font-weight:600"
+        , rule ".mnemo-chat-pre"
+            ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:16rem;margin:" ++ px t.s1 ++ " 0 0;padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".mnemo-chat-result" ("margin-top:" ++ px t.s1 ++ ";font-size:" ++ px t.fontSm)
+        , rule ".mnemo-chat-result-error" ("color:" ++ t.danger)
+        , rule ".mnemo-chat-marker" ("text-align:center;font-size:" ++ px t.fontXs)
+        , rule ".mnemo-chat-cut" "text-align:center"
+        , rule ".mnemo-chat-new" ("position:absolute;right:" ++ px t.s3 ++ ";bottom:" ++ px t.s3 ++ ";box-shadow:" ++ t.shadow)
         , rule ".mnemo-inspector-title" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;margin:0 0 " ++ px t.s1)
         , rule ".mnemo-inspector-row" ("display:flex;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm ++ ";overflow-wrap:anywhere")
         , rule ".mnemo-inspector-row > .muted" "min-width:6.5rem;flex:none"

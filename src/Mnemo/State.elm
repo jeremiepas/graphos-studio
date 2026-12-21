@@ -3,6 +3,7 @@ module Mnemo.State exposing
     , Msg(..)
     , Notice
     , canWrite
+    , chatPolling
     , chosenEntryFor
     , graphViewportId
     , init
@@ -25,6 +26,7 @@ import Browser.Events
 import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
+import Mnemo.Chat as Chat exposing (Chat)
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.Spaces as Spaces
@@ -66,6 +68,7 @@ type alias Model =
     , stepRun : Maybe StepRunDetail
     , stepRunKey : Maybe String
     , stepRunNotice : Maybe Notice
+    , chat : Maybe Chat
     , runFilter : String
     , listView : String
     , deliveryFilter : String
@@ -132,6 +135,7 @@ initialModel =
     , graphNotice = Nothing
     , stepRun = Nothing
     , stepRunKey = Nothing
+    , chat = Nothing
     , stepRunNotice = Nothing
     , runFilter = "all"
     , listView = "runs"
@@ -181,6 +185,12 @@ type Msg
     | GotGraph (Result Api.Error Graph)
     | OpenStepRun String
     | GotStepRun (Result Api.Error StepRunDetail)
+    | GotTranscript String (Result Api.Error Decode.Transcript)
+    | PollChat Time.Posix
+    | RetryChat
+    | ChatScrolled Bool
+    | ChatToEnd
+    | ChatScrolledTo (Result Browser.Dom.Error ())
     | CopyKey String
     | SelectFilter String
     | Retry
@@ -350,6 +360,7 @@ update msg model =
                         , graphNotice = Nothing
                         , stepRun = Nothing
                         , stepRunKey = Nothing
+                        , chat = Nothing
                         , stepRunNotice = Nothing
                         , orchestrator = Orchestrator.Loading
                         , proposal = NewProposal.initial
@@ -1282,8 +1293,22 @@ update msg model =
                 )
 
         OpenStepRun key ->
+            let
+                chat =
+                    case model.chat of
+                        Just existing ->
+                            if existing.key == key then
+                                { existing | loading = True, error = Nothing }
+
+                            else
+                                Chat.empty key
+
+                        Nothing ->
+                            Chat.empty key
+            in
             ( { model
-                | stepRunKey = Just key
+                | chat = Just chat
+                , stepRunKey = Just key
                 , stepRunNotice = Nothing
                 , stepRun =
                     if Maybe.map .key model.stepRun == Just key then
@@ -1294,9 +1319,132 @@ update msg model =
               }
             , Cmd.batch
                 [ Api.getStepRun key GotStepRun
+                , Api.getStepRunTranscript key chat.next (GotTranscript key)
                 , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
                 ]
             )
+
+        GotTranscript key (Ok page) ->
+            case model.chat of
+                Just chat ->
+                    if chat.key == key && model.stepRunKey == Just key then
+                        let
+                            before =
+                                List.length chat.turns
+
+                            merged =
+                                Chat.merge page chat
+
+                            added =
+                                List.length merged.turns - before
+
+                            next =
+                                { merged
+                                    | loading = False
+                                    , error = Nothing
+                                    , unseen =
+                                        if chat.atEnd then
+                                            0
+
+                                        else
+                                            chat.unseen + added
+                                }
+                        in
+                        ( { model | chat = Just next }
+                        , if chat.atEnd && added > 0 then
+                            scrollChatToEnd
+
+                          else
+                            Cmd.none
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        GotTranscript key (Err err) ->
+            case model.chat of
+                Just chat ->
+                    if chat.key == key && model.stepRunKey == Just key then
+                        let
+                            notice =
+                                noticeFor "/api/step-runs/<step-run>/transcript" err ""
+                        in
+                        ( { model
+                            | chat = Just { chat | loading = False, live = False, error = Just (notice.title ++ ". " ++ notice.detail) }
+                            , sessionExpired = model.sessionExpired || err == Api.Unauthorized
+                          }
+                        , Cmd.none
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        PollChat _ ->
+            case ( model.chat, model.stepRunKey ) of
+                ( Just chat, Just key ) ->
+                    if chatPolling model then
+                        ( { model | chat = Just { chat | loading = True } }
+                        , Api.getStepRunTranscript key chat.next (GotTranscript key)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        RetryChat ->
+            case ( model.chat, model.stepRunKey ) of
+                ( Just chat, Just key ) ->
+                    if chat.key == key && chat.error /= Nothing then
+                        ( { model | chat = Just { chat | loading = True, error = Nothing } }
+                        , Api.getStepRunTranscript key chat.next (GotTranscript key)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        ChatScrolled atEnd ->
+            case model.chat of
+                Just chat ->
+                    ( { model
+                        | chat =
+                            Just
+                                { chat
+                                    | atEnd = atEnd
+                                    , unseen =
+                                        if atEnd then
+                                            0
+
+                                        else
+                                            chat.unseen
+                                }
+                      }
+                    , Cmd.none
+                    )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ChatToEnd ->
+            case model.chat of
+                Just chat ->
+                    ( { model | chat = Just { chat | atEnd = True, unseen = 0 } }, scrollChatToEnd )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        ChatScrolledTo _ ->
+            ( model, Cmd.none )
 
         GotStepRun (Ok detail) ->
             if model.stepRunKey == Just detail.key then
@@ -1672,7 +1820,7 @@ Nothing is written, and a late answer for the closed key is dropped by
 -}
 closeInspector : Model -> ( Model, Cmd Msg )
 closeInspector model =
-    ( { model | stepRun = Nothing, stepRunKey = Nothing, stepRunNotice = Nothing }
+    ( { model | stepRun = Nothing, stepRunKey = Nothing, stepRunNotice = Nothing, chat = Nothing }
     , Cmd.batch
         (Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
             :: (case stepOfOpenStepRun model of
@@ -1710,6 +1858,7 @@ closeRun model =
                 , graphNotice = Nothing
                 , stepRun = Nothing
                 , stepRunKey = Nothing
+                , chat = Nothing
                 , stepRunNotice = Nothing
                 , graphViewport = Nothing
                 , graphDrag = Nothing
@@ -1764,6 +1913,7 @@ selectRun key model =
             , graphNotice = Nothing
             , stepRun = Nothing
             , stepRunKey = Nothing
+            , chat = Nothing
             , stepRunNotice = Nothing
             , graphViewport = Nothing
             , graphDrag = Nothing
@@ -2130,10 +2280,40 @@ runsLeft model =
         "The last runs stay below."
 
 
+{-| Scroll the chat to its end once the page has drawn the new turns:
+`Browser.Dom` tasks wait for the next frame.
+-}
+scrollChatToEnd : Cmd Msg
+scrollChatToEnd =
+    Browser.Dom.getViewportOf Chat.chatId
+        |> Task.andThen (\viewport -> Browser.Dom.setViewportOf Chat.chatId 0 viewport.scene.height)
+        |> Task.attempt ChatScrolledTo
+
+
+{-| The chat is asked again every 2 seconds while it is live, no request is in
+flight, no read failed, and it is the chat of the open step run. Closing the
+inspector or the run, or opening another node, clears or replaces the chat, so
+the subscription ends by construction.
+-}
+chatPolling : Model -> Bool
+chatPolling model =
+    case model.chat of
+        Just chat ->
+            chat.live && not chat.loading && chat.error == Nothing && Just chat.key == model.stepRunKey
+
+        Nothing ->
+            False
+
+
 subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Browser.Events.onResize WindowResized
+        , if chatPolling model then
+            Time.every 2000 PollChat
+
+          else
+            Sub.none
         , if model.sessionExpired then
             Sub.none
 
