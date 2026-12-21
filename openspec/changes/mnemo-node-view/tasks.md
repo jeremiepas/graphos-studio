@@ -4,12 +4,26 @@
   real run of the `graphos-studio` space, the clicks and the tools (page, Haskell console,
   terminal) it takes today to rerun the node, to approve the gate and to read what the model
   answered. Verify: the three counts are in the pull request description.
+
+  Not done in this run: it needs a real run of the `graphos-studio` space and a person at the
+  page of `origin/main`. The proposal records what those three acts take today (`mnemo-run-controls`
+  unmerged, so no way to stop a run from a node; the trace read only in the Haskell console).
 - [ ] 1.2 Check the two prerequisites. `mnemo-run-controls` is merged on `origin/main` of this
   repository (`git log origin/main --oneline | grep mnemo-run-controls`), and `poc-graphos`
   `origin/main` serves the trace of a step run under `/api` with a fixture in
   `mnemo/test/fixtures/console-api/` (`git -C ~/Documents/perso/poc-graphos fetch`, then read
   `git show origin/main:mnemo/test/fixtures/console-api/README.md`). Verify: both are true; if one
   is not, stop and say which, without writing a fixture by hand.
+
+  Outcome, read on 2026-12-22: the second holds — `poc-graphos` `origin/main` documents
+  `GET /api/step-runs/<step-run>/trace` and serves `step-run-trace.json` and
+  `step-run-trace-sizes.json`, which `tests/Mnemo/fixtures/` holds byte for byte
+  (`.scripts/mnemo-fixture-check.sh` with `POC_GRAPHOS_DIR` matches both). The first does not:
+  `mnemo-run-controls` was never merged on `origin/main` (no commit, no archive entry). Its Elm
+  side is therefore carried by this change — `Mnemo.RunControl` gains `CancelRun`, `ResumeRun`,
+  `NegotiateStep` and `controlRoute`, `Mnemo.NodeActions` holds the rail's rules and
+  `Mnemo.State` one pending control per run — over the console routes mnemo `main` already serves
+  (`POST /api/runs/<run>/{cancel,resume}`). No fixture of this change was written by hand.
 
 ## 2. The selection of a node
 
@@ -107,6 +121,12 @@
   delegate step and read its dialog, debug a command step. Verify: each shows the console's
   answer, the next poll shows the new status, and a dialog of the largest trace of the space
   scrolls without the page freezing (else cut each text with a *Show all*, design risks).
+
+  Not done in this run: no console built from mnemo `main` with the trace route was reachable here.
+  What stands for it: the trace fixtures are byte-identical to `poc-graphos` `origin/main`
+  (checked with `POC_GRAPHOS_DIR`), `DecoderTest` and `DebugViewTest` decode and draw both trace
+  shapes and the `404`, and every control's request is asserted in `NodeViewTest`. The walkthrough
+  against a real space stays for a person.
 - [x] 8.3 Before the archive, copy again the block of *The page stays usable when the API fails*
   from `openspec/specs/mnemo-workbench/spec.md` into the delta and re-apply the sentence on the
   controls of a run and its scenario, so a change archived in between is kept. Update `README.md`
