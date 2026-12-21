@@ -787,7 +787,11 @@ update msg model =
 
         GotAnswer stepRun (Ok write) ->
             ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
-            , Cmd.none
+            , if write.status == 200 then
+                refreshAfterDecision model
+
+              else
+                Cmd.none
             )
 
         GotAnswer stepRun (Err Api.Unauthorized) ->
@@ -813,7 +817,11 @@ update msg model =
 
         GotApprove stepRun (Ok write) ->
             ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
-            , Cmd.none
+            , if write.status == 200 then
+                refreshAfterDecision model
+
+              else
+                Cmd.none
             )
 
         GotApprove stepRun (Err Api.Unauthorized) ->
@@ -2248,6 +2256,31 @@ sends one write, so a control in flight cannot send again.
 canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
 canWrite model fields draft =
     not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| After a recorded decision the run, its graph, the inbox and the open step
+run are read again, so the board and the inspector follow the console.
+-}
+refreshAfterDecision : Model -> Cmd Msg
+refreshAfterDecision model =
+    case model.selectedRun of
+        Nothing ->
+            Cmd.none
+
+        Just run ->
+            Cmd.batch
+                ([ Api.getRun run GotRun
+                 , Api.getGraph run GotGraph
+                 , Api.getInbox GotInbox
+                 ]
+                    ++ (case model.stepRunKey of
+                            Just key ->
+                                [ Api.getStepRun key GotStepRun ]
+
+                            Nothing ->
+                                []
+                       )
+                )
 
 
 {-| The state of a write after the console answered: done only on `200`, a

@@ -11,15 +11,20 @@ the "Put back in queue" control of the graph header, which lives in
 
 -}
 
+import Dict
 import Html exposing (Html, a, div, h3, pre, section, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
+import Mnemo.Api as Api
 import Mnemo.Decode as Decode
 import Mnemo.Format as Format
-import Mnemo.Parts exposing (statusBadge, viewNotice)
-import Mnemo.State exposing (Model, Msg(..), stepOfOpenStepRun)
+import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
+import Mnemo.Proposal as Proposal
+import Mnemo.State exposing (Model, Msg(..), canWrite, stepOfOpenStepRun)
 import Mnemo.Status as Status
+import Mnemo.Summary as Summary
+import Mnemo.Thread as Thread
 import Studio.DesignSystem.Components as UI
 
 
@@ -94,7 +99,8 @@ view model rerun =
                                 [ div [ A.class "muted" ] [ text "Loading the step run…" ] ]
 
                             Just detail ->
-                                [ viewStatus model detail
+                                [ viewDecisionSection model
+                                , viewStatus model detail
                                 , viewProgress model step
                                 , rerun
                                 , viewOutput detail
@@ -137,6 +143,200 @@ viewHeader model step =
                 }
             ]
         ]
+
+
+{-| The Decision section: shown only when the open step run has a pending
+decision in the run's inbox (`mnemo-inspector-decisions`). An approval shows what
+is approved, then the name field and Approve; a question shows the form of its
+answer schema, then the name field and the answer control.
+-}
+viewDecisionSection : Model -> Html Msg
+viewDecisionSection model =
+    case model.stepRunKey |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
+        Nothing ->
+            text ""
+
+        Just decision ->
+            sectionOf "Decision"
+                [ div [ A.class "mnemo-thread-ask" ]
+                    [ div [ A.class "mnemo-run-meta" ] [ text (Thread.decisionKindText decision.kind) ]
+                    , div [ A.class "mnemo-thread-ask-text" ] [ text decision.prompt ]
+                    ]
+                , viewDecision model decision
+                ]
+
+
+viewDecision : Model -> Decode.Decision -> Html Msg
+viewDecision model decision =
+    let
+        state =
+            Thread.writeFor decision.stepRun model.thread
+    in
+    div [ A.class "mnemo-thread-controls" ]
+        (viewWriteState decision state
+            ++ (case state of
+                    Thread.WriteDone _ ->
+                        []
+
+                    Thread.WriteRefused _ ->
+                        []
+
+                    _ ->
+                        viewDecisionForm model decision state
+               )
+        )
+
+
+viewWriteState : Decode.Decision -> Thread.WriteState -> List (Html Msg)
+viewWriteState decision state =
+    case state of
+        Thread.WriteIdle ->
+            []
+
+        Thread.WriteSending ->
+            [ div [ A.class "mnemo-notice" ]
+                [ text
+                    (if decision.kind == Decode.Question then
+                        "Sending the answer…"
+
+                     else
+                        "Sending the approval…"
+                    )
+                ]
+            ]
+
+        Thread.WriteDone write ->
+            [ div [ A.class "mnemo-notice" ] [ text (recordedText decision.kind write) ] ]
+
+        Thread.WriteRefused write ->
+            [ noticeText "mnemo-notice-error" (wonText write) ]
+
+        Thread.WriteFailed message ->
+            [ noticeText "mnemo-notice-error" message ]
+
+
+recordedText : Decode.DecisionKind -> Api.WriteResult -> String
+recordedText kind write =
+    (case kind of
+        Decode.Question ->
+            "The console recorded the answer"
+
+        Decode.Approval ->
+            "The console recorded the approval"
+    )
+        ++ (case write.author of
+                Nothing ->
+                    "."
+
+                Just author ->
+                    " of " ++ author
+           )
+        ++ (case write.time of
+                Nothing ->
+                    "."
+
+                Just time ->
+                    " at " ++ time ++ "."
+           )
+
+
+wonText : Api.WriteResult -> String
+wonText write =
+    "Another decision won (HTTP 409)"
+        ++ (case write.author of
+                Nothing ->
+                    "."
+
+                Just author ->
+                    ", of " ++ author ++ "."
+           )
+        ++ (if String.isEmpty write.message then
+                ""
+
+            else
+                " " ++ write.message
+           )
+
+
+viewDecisionForm : Model -> Decode.Decision -> Thread.WriteState -> List (Html Msg)
+viewDecisionForm model decision state =
+    let
+        fields =
+            Thread.answerFields decision
+
+        draft =
+            Thread.draftFor decision.stepRun model.thread
+
+        ready =
+            canWrite model fields draft && state /= Thread.WriteSending
+
+        nameField =
+            UI.field "Your name"
+                (UI.textInput
+                    { value = model.proposal.by
+                    , placeholder = "who decides"
+                    , onInput = SetBy
+                    }
+                )
+    in
+    case decision.kind of
+        Decode.Question ->
+            List.map
+                (\field ->
+                    UI.field
+                        (field.label
+                            ++ (if field.required then
+                                    " *"
+
+                                else
+                                    ""
+                               )
+                        )
+                        (UI.textInput
+                            { value = Maybe.withDefault "" (Dict.get field.name draft)
+                            , placeholder = field.name
+                            , onInput = SetAnswer decision.stepRun field.name
+                            }
+                        )
+                )
+                fields
+                ++ [ nameField
+                   , div [ A.class "mnemo-thread-action" ]
+                        [ UI.btnPrimary
+                            { label = "Send the answer"
+                            , enabled = ready
+                            , onPress = Answer decision.stepRun
+                            }
+                        ]
+                   ]
+
+        Decode.Approval ->
+            -- The Approve control is drawn only after the summary of what is
+            -- approved (graphos-studio #23).
+            [ Summary.viewSummary
+                (Summary.gateSummary decision
+                    (if Maybe.map (.run >> .key) model.runDetail == Just decision.run then
+                        model.runDetail
+
+                     else
+                        Nothing
+                    )
+                    (if model.selectedRun == Just decision.run then
+                        Proposal.proposal model.runProposal
+
+                     else
+                        Nothing
+                    )
+                )
+            , nameField
+            , div [ A.class "mnemo-thread-action" ]
+                [ UI.btnPrimary
+                    { label = "Approve"
+                    , enabled = ready
+                    , onPress = Approve decision.stepRun
+                    }
+                ]
+            ]
 
 
 sectionOf : String -> List (Html Msg) -> Html Msg
