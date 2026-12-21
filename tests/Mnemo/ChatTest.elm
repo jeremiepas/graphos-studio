@@ -96,6 +96,7 @@ detail step status log =
     , trace = Nothing
     , log = log
     , logPruned = False
+    , grants = []
     }
 
 

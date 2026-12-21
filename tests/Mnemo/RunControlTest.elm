@@ -101,6 +101,7 @@ stepRunWith key status =
     , trace = Nothing
     , log = Nothing
     , logPruned = False
+    , grants = []
     }
 
 

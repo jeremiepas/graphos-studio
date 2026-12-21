@@ -105,6 +105,7 @@ detailOf key =
     , page = Nothing
     , log = Nothing
     , logPruned = False
+    , grants = []
     , trace = Nothing
     }
 

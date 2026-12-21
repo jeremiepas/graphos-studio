@@ -254,6 +254,7 @@ viewBody model =
                             Just detail ->
                                 [ viewDecisionSection model
                                 , viewStatus model detail
+                                , viewGrants detail
                                 , viewProgress model model.selectedStep
                                 , viewOutput detail
                                 , viewTrace detail
@@ -836,6 +837,35 @@ row name value =
         [ span [ A.class "muted" ] [ text name ]
         , span [] [ text value ]
         ]
+
+
+{-| The grants the step run lists: who asked for it, when, and the note. A
+step run with no grant says nothing. -}
+viewGrants : Decode.StepRunDetail -> Html Msg
+viewGrants detail =
+    case detail.grants of
+        [] ->
+            text ""
+
+        grants ->
+            sectionOf "Grants"
+                (List.map
+                    (\grant ->
+                        row "asked by"
+                            (grant.by
+                                ++ " at "
+                                ++ grant.at
+                                ++ (case grant.note of
+                                        Just note ->
+                                            " · " ++ note
+
+                                        Nothing ->
+                                            ""
+                                   )
+                            )
+                    )
+                    grants
+                )
 
 
 viewStatus : Model -> Decode.StepRunDetail -> Html Msg

@@ -850,4 +850,30 @@ suite =
                         Ok _ ->
                             Expect.fail "a renamed workflow field still decoded"
             ]
+        , describe "a grant of a step run (mnemo-node-view)"
+            [ test "a grant with a note decodes its author, its time and its note" <|
+                \_ ->
+                    case decode Decode.grantDecoder """{"by":"ana","at":"2026-12-01T10:00:00Z","note":"split the page in two"}""" of
+                        Ok grant ->
+                            Expect.equal grant { by = "ana", at = "2026-12-01T10:00:00Z", note = Just "split the page in two" }
+
+                        Err err ->
+                            Expect.fail err
+            , test "a grant without a note decodes to Nothing" <|
+                \_ ->
+                    case decode Decode.grantDecoder """{"by":"ana","at":"2026-12-01T10:00:00Z","note":null}""" of
+                        Ok grant ->
+                            Expect.equal grant.note Nothing
+
+                        Err err ->
+                            Expect.fail err
+            , test "a step run with no grants lists none" <|
+                \_ ->
+                    case decode Decode.stepRunDetailDecoder Fixtures.stepRunJson of
+                        Ok detail ->
+                            Expect.equal detail.grants []
+
+                        Err err ->
+                            Expect.fail err
+            ]
         ]

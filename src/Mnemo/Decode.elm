@@ -64,6 +64,8 @@ module Mnemo.Decode exposing
     , sessionDecoder
     , stepDecoder
     , stepRunDetailDecoder
+    , Grant
+    , grantDecoder
     , workflowDecoder
     , workflowsDecoder
     , writeDecoder
@@ -336,6 +338,16 @@ type alias StepRunDetail =
     , trace : Maybe TraceSummary
     , log : Maybe StepRunLog
     , logPruned : Bool
+    , grants : List Grant
+    }
+
+
+{-| A grant the step run lists: who asked for the new attempt, when, and the
+note that said what to do differently. -}
+type alias Grant =
+    { by : String
+    , at : String
+    , note : Maybe String
     }
 
 
@@ -804,9 +816,9 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map7
-        (\detail outputText page trace ( started, ended ) log pruned ->
-            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log, logPruned = pruned }
+    D.map8
+        (\detail outputText page trace ( started, ended ) log pruned grants ->
+            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log, logPruned = pruned, grants = grants }
         )
         (D.map7
             (\key status attempt reason cardTokens promptTokens output ->
@@ -824,6 +836,7 @@ stepRunDetailDecoder =
                 , trace = Nothing
                 , log = Nothing
                 , logPruned = False
+                , grants = []
                 }
             )
             (D.field "key" D.string)
@@ -843,6 +856,15 @@ stepRunDetailDecoder =
         )
         (D.oneOf [ D.field "log" (D.nullable stepRunLogDecoder), D.succeed Nothing ])
         (D.oneOf [ D.field "log_pruned" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "grants" (D.list grantDecoder), D.succeed [] ])
+
+
+grantDecoder : Decoder Grant
+grantDecoder =
+    D.map3 Grant
+        (D.field "by" D.string)
+        (D.field "at" D.string)
+        (D.oneOf [ D.field "note" (D.nullable D.string), D.succeed Nothing ])
 
 
 stepRunLogDecoder : Decoder StepRunLog

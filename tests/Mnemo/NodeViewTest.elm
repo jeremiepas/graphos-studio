@@ -157,6 +157,26 @@ runOf status held =
     runWith status held
 
 
+detailWith : List Decode.Grant -> Decode.StepRunDetail
+detailWith grants =
+    { key = stepRunKey "join"
+    , status = "passed"
+    , attempt = 2
+    , reason = Nothing
+    , started = Just "2026-11-22T00:00:00Z"
+    , ended = Just "2026-11-22T00:01:00Z"
+    , cardTokens = 0
+    , promptTokens = 0
+    , output = Nothing
+    , outputText = Nothing
+    , page = Nothing
+    , trace = Nothing
+    , log = Nothing
+    , logPruned = False
+    , grants = grants
+    }
+
+
 suite : Test
 suite =
     describe "mnemo-node-view: the node view"
@@ -394,6 +414,42 @@ suite =
                                 RunControl.Sending
                         ]
                         ()
+            ]
+        , describe "the grants of a step run"
+            [ test "a grant shows who asked, when and the note" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+
+                        shown =
+                            { state
+                                | stepRun =
+                                    Just
+                                        (detailWith
+                                            [ { by = "ana", at = "2026-11-22T00:02:00Z", note = Just "split the page in two" } ]
+                                        )
+                            }
+                    in
+                    App.view shown
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Grants" ]
+                            , Query.has [ Selector.text "asked by" ]
+                            , Query.has [ Selector.text "ana at 2026-11-22T00:02:00Z · split the page in two" ]
+                            ]
+            , test "a step run without a grant shows no Grants section" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+
+                        shown =
+                            { state | stepRun = Just (detailWith []) }
+                    in
+                    App.view shown
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.text "Grants" ]
             ]
         , describe "Accept decides from the rail"
             [ test "Accept posts the approval and shows it in the thread" <|
