@@ -6,7 +6,9 @@ decision the rail records.
 -}
 
 import Expect
+import Html.Attributes as A
 import Json.Decode as D
+import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.Decode as Decode
 import Mnemo.Fixtures as Fixtures
@@ -289,6 +291,66 @@ suite =
                             State.update (State.PickStepRun (stepRunKey "join")) state
                     in
                     Expect.equal picked.pickedStepRun (Just (stepRunKey "join"))
+            , test "a second attempt appears as the shown one until another is picked" <|
+                \_ ->
+                    let
+                        firstKey =
+                            stepRunKey "join"
+
+                        secondKey =
+                            "steprun|poc|graph-1/join/-/2"
+
+                        second =
+                            let
+                                attemptTwo =
+                                    secondAttempt "join" "running"
+                            in
+                            { attemptTwo | key = secondKey }
+
+                        before =
+                            modelOn "join" (runOf "running" False) "running" [ stepRunWith "join" "passed" ] []
+
+                        polled =
+                            { before
+                                | runDetail =
+                                    Just
+                                        { run = runOf "running" False
+                                        , steps =
+                                            stepsWith "join" "running"
+                                                [ stepRunWith "join" "passed", second ]
+                                        }
+                            }
+
+                        ( picked, _ ) =
+                            State.update (State.PickStepRun firstKey) polled
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (State.shownStepRunKey before) (Just firstKey)
+                        , \_ -> Expect.equal (State.shownStepRunKey polled) (Just secondKey)
+                        , \_ -> Expect.equal (State.shownStepRunKey picked) (Just firstKey)
+                        ]
+                        ()
+            ]
+        , describe "a failed read of the step run"
+            [ test "keeps the node's status and its rail, and shows the notice with its retry" <|
+                \_ ->
+                    let
+                        passed =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+
+                        ( failed, _ ) =
+                            State.update (State.GotStepRun (Err (Api.BadStatus 500))) passed
+                    in
+                    App.view failed
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "join" ]
+                            , Query.has [ Selector.text "passed" ]
+                            , Query.has [ Selector.text "/api/step-runs/<step-run> answered HTTP 500" ]
+                            , Query.has [ Selector.attribute (A.attribute "aria-label" "Retry") ]
+                            , Query.has [ Selector.tag "button", Selector.text "Rerun" ]
+                            , Query.has [ Selector.tag "button", Selector.text "Debug" ]
+                            ]
             ]
         , describe "the controls"
             [ test "Stop opens a confirmation that names the run and asks a reason" <|
@@ -365,6 +427,26 @@ suite =
                     App.view opened
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "Reopens: join, fan, after." ]
+            , test "a control already pending disables every action but Debug" <|
+                \_ ->
+                    let
+                        running =
+                            modelOn "join" (runOf "running" False) "running" [ stepRunWith "join" "running" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Stop) running
+
+                        ( typed, _ ) =
+                            State.update (State.SetStopReason "wrong branch") opened
+
+                        ( sent, _ ) =
+                            State.update State.ConfirmStop typed
+                    in
+                    rail sent
+                        |> Expect.all
+                            [ Query.has [ Selector.tag "button", Selector.disabled True, Selector.text "Stop" ]
+                            , Query.has [ Selector.tag "button", Selector.disabled False, Selector.text "Debug" ]
+                            ]
             , test "Negotiate is disabled until the note says something" <|
                 \_ ->
                     let
