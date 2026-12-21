@@ -423,6 +423,10 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
+The transcript fixtures of `mnemo-node-chat` in
+`tests/Mnemo/fixtures/provisional/step-run-transcript/` are provisional too: written by hand from the
+`delegate-live-transcript` contract of poc-graphos, until part 2 of the change copies the files mnemo emits.
+
 ### Every space
 
 The Spaces panel reads `GET /api/spaces` (`mnemo-delivery-links-spaces`, served by the pinned console)

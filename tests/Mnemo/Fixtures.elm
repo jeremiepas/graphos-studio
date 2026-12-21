@@ -1,5 +1,9 @@
 module Mnemo.Fixtures exposing
     ( graphJson
+    , transcriptFinishedJson
+    , transcriptLiveFirstJson
+    , transcriptLiveSecondJson
+    , transcriptNoneJson
     , orchestratorsLiveAndDeadJson
     , orchestratorsNoneConfiguredJson
     , writeStartSuccessJson
@@ -942,3 +946,84 @@ deliveryPendingJson =
 spacesJson : String
 spacesJson =
     """{"digest":"bdcf96759c40e24dda5d5a7461e9ae92","error":null,"spaces":[{"counts":{"deliveries":0,"failed":0,"last_activity":"2026-12-01T09:00:00Z","nodes":2,"runs":2,"waiting":1},"hint":null,"selected":true,"served":true,"space":"console"},{"counts":{"deliveries":0,"failed":0,"last_activity":null,"nodes":0,"runs":0,"waiting":0},"hint":null,"selected":false,"served":true,"space":"graphos-studio"},{"counts":{"deliveries":0,"failed":1,"last_activity":"2026-11-29T08:00:00Z","nodes":1,"runs":1,"waiting":0},"hint":"not served by this console: add homelab to console.spaces in the configuration","selected":false,"served":false,"space":"homelab"}]}"""
+
+
+transcriptFinishedJson : String
+transcriptFinishedJson =
+    """
+{
+  "key": "steprun|poc|w-ins/s4/-/1",
+  "status": "passed",
+  "live": false,
+  "source": "delegate",
+  "turns": [
+    { "index": 0, "kind": "user", "text": "Read a.md and summarize it." },
+    { "index": 1, "kind": "step", "phase": "start", "tokens": null, "cost": null },
+    { "index": 2, "kind": "reasoning", "text": "I should read the file first." },
+    { "index": 3, "kind": "tool_call", "id": "call_1", "name": "read", "arguments": { "filePath": "a.md" } },
+    { "index": 4, "kind": "tool_result", "id": "call_1", "output": "# A\\nsome <b>text</b>", "error": false },
+    { "index": 5, "kind": "assistant", "text": "a.md is a short note." },
+    { "index": 6, "kind": "step", "phase": "finish", "tokens": 1840, "cost": 0.0123 },
+    { "index": 7, "kind": "assistant", "text": "{\\"summary\\":\\"done\\"}" }
+  ],
+  "next": 8,
+  "truncated": false,
+  "unavailable": null
+}
+"""
+
+
+transcriptLiveFirstJson : String
+transcriptLiveFirstJson =
+    """
+{
+  "key": "steprun|poc|w-ins/s5/-/1",
+  "status": "running",
+  "live": true,
+  "source": "delegate",
+  "turns": [
+    { "index": 0, "kind": "user", "text": "Run the checks." },
+    { "index": 1, "kind": "tool_call", "id": "call_9", "name": "bash", "arguments": { "command": "just check" } }
+  ],
+  "next": 2,
+  "truncated": false,
+  "unavailable": null
+}
+"""
+
+
+transcriptLiveSecondJson : String
+transcriptLiveSecondJson =
+    """
+{
+  "key": "steprun|poc|w-ins/s5/-/1",
+  "status": "running",
+  "live": true,
+  "source": "delegate",
+  "turns": [
+    { "index": 2, "kind": "tool_result", "id": "call_9", "output": "ok", "error": false },
+    { "index": 3, "kind": "output", "text": "line one" },
+    { "index": 4, "kind": "output", "text": "line two" },
+    { "index": 5, "kind": "assistant", "text": "Checks pass." }
+  ],
+  "next": 6,
+  "truncated": false,
+  "unavailable": null
+}
+"""
+
+
+transcriptNoneJson : String
+transcriptNoneJson =
+    """
+{
+  "key": "steprun|poc|w-ins/s4/-/1",
+  "status": "passed",
+  "live": false,
+  "source": "none",
+  "turns": [],
+  "next": 0,
+  "truncated": false,
+  "unavailable": "this step run started before transcripts existed"
+}
+"""

@@ -1,0 +1,15 @@
+{
+  "key": "steprun|poc|w-ins/s5/-/1",
+  "status": "running",
+  "live": true,
+  "source": "delegate",
+  "turns": [
+    { "index": 2, "kind": "tool_result", "id": "call_9", "output": "ok", "error": false },
+    { "index": 3, "kind": "output", "text": "line one" },
+    { "index": 4, "kind": "output", "text": "line two" },
+    { "index": 5, "kind": "assistant", "text": "Checks pass." }
+  ],
+  "next": 6,
+  "truncated": false,
+  "unavailable": null
+}

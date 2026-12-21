@@ -10,6 +10,7 @@ import Html exposing (Html, a, code, div, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
+import Mnemo.Chat as Chat
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
 import Mnemo.Inspector as Inspector
@@ -266,7 +267,47 @@ viewGraph model graph =
                         []
                    )
             )
+        , if inspectorOpen then
+            viewChat model graph
+
+          else
+            text ""
         ]
+
+
+{-| The chat of the open node, full width under the graph and its legend. The
+step is `human` when the graph says its executor is.
+-}
+viewChat : Model -> Graph -> Html Msg
+viewChat model graph =
+    let
+        step =
+            stepOfOpenStepRun model
+
+        stepName =
+            Maybe.withDefault (Maybe.withDefault "step run" model.stepRunKey) step
+
+        human =
+            case step of
+                Just id ->
+                    List.any (\node -> node.id == id && node.executor == "human") graph.nodes
+
+                Nothing ->
+                    False
+    in
+    Chat.view
+        { copy = CopyDetail
+        , scrolled = ChatScrolled
+        , toEnd = ChatToEnd
+        , retry = RetryChat
+        }
+        { step = stepName
+        , human = human
+        , status = Maybe.withDefault "" (Maybe.map .status model.stepRun)
+        , log = model.stepRun |> Maybe.andThen .log
+        , logPruned = Maybe.withDefault False (Maybe.map .logPruned model.stepRun)
+        }
+        model.chat
 
 
 {-| The selected run's title in the graph header: its name, with the workflow

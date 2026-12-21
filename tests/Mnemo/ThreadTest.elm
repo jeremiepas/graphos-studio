@@ -47,6 +47,8 @@ proposalStepRun =
             , outputText = Nothing
             , page = Nothing
             , trace = Nothing
+            , log = Nothing
+            , logPruned = False
             }
 
 

@@ -106,6 +106,8 @@ detailOf step status ended =
     , output = Nothing
     , outputText = Nothing
     , page = Just "/step-runs/x"
+    , log = Nothing
+    , logPruned = False
     , trace = Just { mode = "content", modelCalls = 3, toolCalls = 5, content = True, unavailable = Nothing }
     }
 
