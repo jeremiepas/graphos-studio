@@ -35,6 +35,10 @@ without the console tab. Nothing here is measured.
   full width. A ✕ on the graph view (or Escape on the graph with no inspector open) clears the
   selected run, so the run list takes the page again. Closing writes nothing and stops the
   inspector's fetches.
+- **BREAKING (UI): the run's conversation is removed from the run view for now.** On 2026-12-21 the
+  person found the thread under the graph unusable and asked to remove it. Its inline answer and
+  approve controls go with it; questions and gates are answered from the console's inbox or the CLI
+  until the action rail of `mnemo-node-view` returns them in the inspector.
 - **Fixtures from mnemo.** `step-run-trace.json` and `step-run-trace-sizes.json` are copied byte for
   byte from `poc-graphos` `mnemo/test/fixtures/console-api/` and checked by
   `.scripts/mnemo-fixture-check.sh`. The dev-stack mnemo pin moves to the merge commit.
@@ -53,6 +57,9 @@ editing anything.
 
 ### Modified Capabilities
 
+- `mnemo-new-proposal`: removes *The thread follows the run as it passes*, *The thread shows the
+  brainstorm and the proposal texts* and *A question or a gate is shown with an inline answer or
+  approve control*.
 - `mnemo-workbench`: *The graph of a run is drawn read-only from its route* (a node with a step run
   opens the node inspector instead of showing three fields) and *The run graph can be zoomed and
   panned* (the side panel is the inspector, it can be closed, and the graph view can be closed).

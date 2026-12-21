@@ -13,15 +13,15 @@ import Json.Decode as D
 import Json.Encode as E
 import Mnemo.Api as Api
 import Mnemo.App as App
-import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Run, Session)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.DeliveryScenarios as Scenarios
 import Mnemo.Fixtures as Fixtures
-import Mnemo.RunList as RunList
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Proposal as RunProposal
+import Mnemo.RunList as RunList
+import Mnemo.State as State
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
@@ -238,18 +238,6 @@ questionStepRun =
     "steprun|poc|waiting-1/ask/-/1"
 
 
-approvalStepRun : String
-approvalStepRun =
-    "steprun|poc|waiting-1/gate/-/1"
-
-
-approvalModel : App.Model
-approvalModel =
-    { threadModel
-        | runDetail = Just { threadDetail | steps = [ threadStep "gate" "waiting" ] }
-    }
-
-
 proposalFixture : Decode.Proposal
 proposalFixture =
     D.decodeString Decode.proposalDecoder Fixtures.proposalJson
@@ -313,15 +301,6 @@ gateModel step =
         | runDetail = Just { threadDetail | steps = [ threadStep step "waiting" ] }
         , thread = { thread | inbox = gateFor step }
         , runProposal = RunProposal.Loaded { proposal = fullProposal, readAt = now }
-    }
-
-
-recordedWrite : Int -> String -> Maybe String -> Api.WriteResult
-recordedWrite status message author =
-    { status = status
-    , message = message
-    , author = author
-    , time = Just "2026-11-22T04:00:00Z"
     }
 
 
@@ -500,12 +479,12 @@ suite =
                 \_ ->
                     let
                         updated =
-                            App.update (State.SelectNote "A note for the space." ["review", "draft"]) modelWithSession
+                            App.update (State.SelectNote "A note for the space." [ "review", "draft" ]) modelWithSession
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just "A note for the space.") updated.note
-                        , \_ -> Expect.equal ["review", "draft"] updated.tags
+                        , \_ -> Expect.equal [ "review", "draft" ] updated.tags
                         , \_ -> Expect.equal (Just "Saving the note…") updated.noteNotice
                         ]
                         ()
@@ -514,7 +493,7 @@ suite =
                     let
                         saved =
                             { note = Just "A note for the space."
-                            , tags = ["review", "draft"]
+                            , tags = [ "review", "draft" ]
                             }
 
                         updated =
@@ -523,7 +502,7 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just "A note for the space.") updated.note
-                        , \_ -> Expect.equal ["review", "draft"] updated.tags
+                        , \_ -> Expect.equal [ "review", "draft" ] updated.tags
                         , \_ -> Expect.equal Nothing updated.noteNotice
                         ]
                         ()
@@ -532,12 +511,12 @@ suite =
                     let
                         updated =
                             App.update (State.GotSaveNote (Err (Api.BadStatus 403)))
-                                ({ modelWithSession | note = Just "A note.", tags = ["review", "draft"] })
+                                { modelWithSession | note = Just "A note.", tags = [ "review", "draft" ] }
                                 |> Tuple.first
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just "A note.") updated.note
-                        , \_ -> Expect.equal ["review", "draft"] updated.tags
+                        , \_ -> Expect.equal [ "review", "draft" ] updated.tags
                         , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "/api/session/space") updated.noteNotice)
                         , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "403") updated.noteNotice)
                         ]
@@ -567,7 +546,8 @@ suite =
                     let
                         updated =
                             App.update
-                                (State.GotOrchestratorWrite "console" Heartbeats.Stop
+                                (State.GotOrchestratorWrite "console"
+                                    Heartbeats.Stop
                                     (Ok (Decode.Refused "the console refuses to stop this orchestrator"))
                                 )
                                 modelWithHeartbeats
@@ -589,7 +569,8 @@ suite =
                     let
                         updated =
                             App.update
-                                (State.GotOrchestratorWrite "graphos-studio" Heartbeats.Start
+                                (State.GotOrchestratorWrite "graphos-studio"
+                                    Heartbeats.Start
                                     (Ok (Decode.Refused "the orchestrator is already running"))
                                 )
                                 modelWithHeartbeats
@@ -817,114 +798,6 @@ suite =
                                 |> Tuple.first
                     in
                     Expect.equal Thread.WriteIdle (Thread.writeFor questionStepRun updated.thread)
-            , test "a 200 answer is shown only after the console recorded it" <|
-                \_ ->
-                    let
-                        updated =
-                            App.update
-                                (State.GotAnswer questionStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
-                                threadModel
-                                |> Tuple.first
-                    in
-                    Expect.all
-                        [ \_ ->
-                            case Thread.writeFor questionStepRun updated.thread of
-                                Thread.WriteDone write ->
-                                    Expect.equal 200 write.status
-
-                                _ ->
-                                    Expect.fail "the answer is not shown as recorded"
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.has [ Selector.text "The console recorded the answer of ana at 2026-11-22T04:00:00Z." ]
-                        ]
-                        ()
-            , test "a 409 answer shows the decision that won and offers no action again" <|
-                \_ ->
-                    let
-                        updated =
-                            App.update
-                                (State.GotAnswer questionStepRun (Ok (recordedWrite 409 "ana answered first" (Just "ana"))))
-                                threadModel
-                                |> Tuple.first
-                    in
-                    Expect.all
-                        [ \_ ->
-                            case Thread.writeFor questionStepRun updated.thread of
-                                Thread.WriteRefused write ->
-                                    Expect.equal 409 write.status
-
-                                _ ->
-                                    Expect.fail "the conflict is not shown as a refusal"
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.has [ Selector.text "Another decision won (HTTP 409), of ana. ana answered first" ]
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.hasNot [ Selector.text "Send the answer" ]
-                        ]
-                        ()
-            , test "a 422 answer keeps the typed answer and shows the message next to the form" <|
-                \_ ->
-                    let
-                        typed =
-                            App.update (State.SetAnswer questionStepRun "files" "rules.md") threadModel
-                                |> Tuple.first
-
-                        updated =
-                            App.update
-                                (State.GotAnswer questionStepRun (Ok (recordedWrite 422 "files must be an array" Nothing)))
-                                typed
-                                |> Tuple.first
-                    in
-                    Expect.all
-                        [ \_ -> Expect.equal (Dict.fromList [ ( "files", "rules.md" ) ]) (Thread.draftFor questionStepRun updated.thread)
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.has [ Selector.text "files must be an array" ]
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.has [ Selector.text "Send the answer" ]
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
-                                |> Query.index 0
-                                |> Query.has [ Selector.text "files must be an array" ]
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.findAll [ Selector.class "mnemo-thread-controls" ]
-                                |> Query.index 0
-                                |> Query.has [ Selector.text "Send the answer" ]
-                        ]
-                        ()
-            , test "an approval sends one write and is shown after the console recorded it" <|
-                \_ ->
-                    let
-                        sending =
-                            App.update (State.Approve approvalStepRun) threadModel
-                                |> Tuple.first
-
-                        updated =
-                            App.update
-                                (State.GotApprove approvalStepRun (Ok (recordedWrite 200 "" (Just "ana"))))
-                                sending
-                                |> Tuple.first
-                    in
-                    Expect.all
-                        [ \_ -> Expect.equal Thread.WriteSending (Thread.writeFor approvalStepRun sending.thread)
-                        , \_ ->
-                            App.view updated
-                                |> Query.fromHtml
-                                |> Query.has [ Selector.text "The console recorded the approval of ana at 2026-11-22T04:00:00Z." ]
-                        ]
-                        ()
             ]
         , describe "theme"
             [ test "nothing stored and a dark system opens dark" <|
@@ -1074,7 +947,7 @@ suite =
 
                         different =
                             App.update
-                                (State.GotRuns (Err (Api.BadBody "another")) )
+                                (State.GotRuns (Err (Api.BadBody "another")))
                                 dismissed
                                 |> Tuple.first
                     in
@@ -1202,7 +1075,7 @@ suite =
                 \_ ->
                     let
                         model =
-                            { modelWithSession | note = Just "A note for the space.", tags = ["review", "draft"] }
+                            { modelWithSession | note = Just "A note for the space.", tags = [ "review", "draft" ] }
 
                         html =
                             App.view model |> Query.fromHtml
@@ -1222,101 +1095,6 @@ suite =
                     App.view { modelWithSession | note = Just "A note.", noteNotice = Just "Saving the note…" }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "Saving the note…" ]
-            , test "the thread shows its steps in order with their statuses" <|
-                \_ ->
-                    let
-                        html =
-                            App.view threadModel |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ ->
-                            html
-                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
-                                |> Query.index 0
-                                |> Query.has [ Selector.text "ask", Selector.text "waiting" ]
-                        , \_ ->
-                            html
-                                |> Query.findAll [ Selector.class "mnemo-thread-step" ]
-                                |> Query.index 1
-                                |> Query.has [ Selector.text "gate", Selector.text "waiting" ]
-                        ]
-                        ()
-            , test "a waiting step says so in words and shows its question" <|
-                \_ ->
-                    App.view threadModel
-                        |> Query.fromHtml
-                        |> Query.has
-                            [ Selector.text "waiting for a person"
-                            , Selector.text "Which files hold the rules?"
-                            ]
-            , test "the thread shows the proposal text with its path" <|
-                \_ ->
-                    App.view threadModel
-                        |> Query.fromHtml
-                        |> Query.has
-                            [ Selector.text "openspec/changes/fixture-change/proposal.md"
-                            , Selector.text "A person at an approval gate cannot see what a run proposes."
-                            ]
-            , test "the thread says the brainstorm is not written yet" <|
-                \_ ->
-                    App.view threadModel
-                        |> Query.fromHtml
-                        |> Query.has [ Selector.text "The brainstorm is not written yet." ]
-            , test "a question draws the field of its answer schema and an answer control" <|
-                \_ ->
-                    App.view threadModel
-                        |> Query.fromHtml
-                        |> Query.has
-                            [ Selector.text "Files *"
-                            , Selector.text "Send the answer"
-                            ]
-            , test "an approval draws an approve control and no answer field" <|
-                \_ ->
-                    let
-                        html =
-                            App.view approvalModel |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ -> html |> Query.has [ Selector.text "Approve" ]
-                        , \_ -> html |> Query.hasNot [ Selector.text "Files *" ]
-                        ]
-                        ()
-            , test "an approval of the thread shows the summary of what is approved before its control" <|
-                \_ ->
-                    let
-                        html =
-                            App.view approvalModel |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ ->
-                            html
-                                |> Query.find [ Selector.class "mnemo-approval-summary" ]
-                                |> Expect.all
-                                    [ Query.has [ Selector.text approvalStepRun ]
-                                    , Query.has [ Selector.text "Sign the report." ]
-                                    , Query.has [ Selector.text " · waiting" ]
-                                    , Query.has [ Selector.text "not available" ]
-                                    ]
-                        , \_ ->
-                            html
-                                |> Query.find [ Selector.class "mnemo-thread-controls" ]
-                                |> Query.children []
-                                |> Query.first
-                                |> Query.has [ Selector.class "mnemo-approval-summary" ]
-                        ]
-                        ()
-            , test "the thread's fields and controls are labelled and reachable by keyboard" <|
-                \_ ->
-                    let
-                        html =
-                            App.view threadModel |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ -> html |> Query.has [ Selector.tag "label", Selector.text "Files *" ]
-                        , \_ -> html |> Query.has [ Selector.tag "input" ]
-                        , \_ -> html |> Query.has [ Selector.tag "button", Selector.text "Send the answer" ]
-                        ]
-                        ()
             , test "the panel lists an available and an unavailable workflow with its reason" <|
                 \_ ->
                     let
@@ -1578,25 +1356,6 @@ suite =
                         , \_ -> html |> Query.has [ Selector.text "#18" ]
                         ]
                         ()
-            , test "the conversation names the selected run like its pull request" <|
-                \_ ->
-                    let
-                        html =
-                            App.view threadModel |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ ->
-                            html
-                                |> Query.has
-                                    [ Selector.class "mnemo-run-title", Selector.text "plan" ]
-                        , \_ ->
-                            html
-                                |> Query.has
-                                    [ Selector.class "mnemo-run-subtitle"
-                                    , Selector.text "dev-plan · waiting-1"
-                                    ]
-                        ]
-                        ()
             , test "a run with no pull request step run shows no link" <|
                 \_ ->
                     App.view { threadModel | graph = Just graphFixture }
@@ -1730,23 +1489,6 @@ suite =
                         , \_ -> html |> Query.hasNot [ Selector.class "mnemo-proposal-section" ]
                         ]
                         ()
-            , test "a run waiting at an accept-proposal gate shows the proposal at the gate" <|
-                \_ ->
-                    let
-                        html =
-                            App.view (gateModel "accept-proposal") |> Query.fromHtml
-                    in
-                    Expect.all
-                        [ \_ ->
-                            html
-                                |> Query.findAll [ Selector.class "mnemo-gate-proposal" ]
-                                |> Query.count (\count -> Expect.equal 1 count)
-                        , \_ ->
-                            html
-                                |> Query.find [ Selector.class "mnemo-gate-proposal" ]
-                                |> Query.has [ Selector.text "Adds a proposal section to the run view." ]
-                        ]
-                        ()
             , test "a run waiting at another gate shows no proposal at the gate" <|
                 \_ ->
                     App.view (gateModel "gate")
@@ -1849,7 +1591,6 @@ suite =
                         ]
                         ()
             ]
-
         , describe "the Runs and Deliveries switch"
             [ test "the page opens on Runs and offers Deliveries beside it" <|
                 \_ ->
