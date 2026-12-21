@@ -82,6 +82,12 @@ an agent that prints JSON events.
   whose step run has a log
 - **THEN** the chat shows the reason, the note, and the log's output
 
+#### Scenario: A console without the route
+
+- **WHEN** the person opens a failed delegate node and the transcript route answers `404`
+- **THEN** the chat shows the note that the console serves no transcript yet, the log's standard
+  output and standard error, no Retry, and sends no further request
+
 #### Scenario: A human gate
 
 - **WHEN** the person opens a waiting `human` node

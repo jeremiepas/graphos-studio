@@ -305,6 +305,7 @@ viewChat model graph =
         , human = human
         , status = Maybe.withDefault "" (Maybe.map .status model.stepRun)
         , log = model.stepRun |> Maybe.andThen .log
+        , logPruned = Maybe.withDefault False (Maybe.map .logPruned model.stepRun)
         }
         model.chat
 

@@ -1364,6 +1364,31 @@ update msg model =
                 Nothing ->
                     ( model, Cmd.none )
 
+        GotTranscript key (Err Api.NotFound) ->
+            -- an older console has no transcript route: like `source: none`
+            case model.chat of
+                Just chat ->
+                    if chat.key == key && model.stepRunKey == Just key then
+                        ( { model
+                            | chat =
+                                Just
+                                    { chat
+                                        | loading = False
+                                        , live = False
+                                        , error = Nothing
+                                        , source = "none"
+                                        , unserved = True
+                                    }
+                          }
+                        , Cmd.none
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
         GotTranscript key (Err err) ->
             case model.chat of
                 Just chat ->

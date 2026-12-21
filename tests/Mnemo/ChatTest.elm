@@ -95,6 +95,7 @@ detail step status log =
     , page = Nothing
     , trace = Nothing
     , log = log
+    , logPruned = False
     }
 
 
@@ -591,6 +592,23 @@ views =
                         [ Query.has [ Selector.text "unreachable" ]
                         , Query.find [ Selector.tag "button" ] >> Event.simulate Event.click >> Event.expect State.RetryChat
                         ]
+        , test "a 404 from the route is like source none: note, raw log, no Retry, no polling" <|
+            \_ ->
+                let
+                    log =
+                        Just { stdout = "short out", stderr = "long err", stdoutTruncated = False, stderrTruncated = True }
+
+                    model =
+                        open "s4" base
+                            |> withDetail "s4" "failed" log
+                            |> (\m -> State.update (State.GotTranscript (stepRunKey "s4") (Err Api.NotFound)) m |> Tuple.first)
+                in
+                Expect.all
+                    [ \m -> html m |> Query.find [ Selector.class "mnemo-chat" ] |> Query.has [ Selector.text "This console serves no transcript yet; showing the step run's raw output", Selector.text "short out", Selector.text "long err" ]
+                    , \m -> html m |> Query.hasNot [ Selector.class "mnemo-chat-notice" ]
+                    , \m -> Expect.equal (State.chatPolling m) False
+                    ]
+                    model
         , test "a truncated answer says the transcript was cut" <|
             \_ ->
                 let

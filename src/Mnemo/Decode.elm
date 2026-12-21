@@ -335,6 +335,7 @@ type alias StepRunDetail =
     , page : Maybe String
     , trace : Maybe TraceSummary
     , log : Maybe StepRunLog
+    , logPruned : Bool
     }
 
 
@@ -803,9 +804,9 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map6
-        (\detail outputText page trace ( started, ended ) log ->
-            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log }
+    D.map7
+        (\detail outputText page trace ( started, ended ) log pruned ->
+            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log, logPruned = pruned }
         )
         (D.map7
             (\key status attempt reason cardTokens promptTokens output ->
@@ -822,6 +823,7 @@ stepRunDetailDecoder =
                 , page = Nothing
                 , trace = Nothing
                 , log = Nothing
+                , logPruned = False
                 }
             )
             (D.field "key" D.string)
@@ -840,6 +842,7 @@ stepRunDetailDecoder =
             (D.oneOf [ D.field "ended" (D.nullable D.string), D.succeed Nothing ])
         )
         (D.oneOf [ D.field "log" (D.nullable stepRunLogDecoder), D.succeed Nothing ])
+        (D.oneOf [ D.field "log_pruned" D.bool, D.succeed False ])
 
 
 stepRunLogDecoder : Decoder StepRunLog

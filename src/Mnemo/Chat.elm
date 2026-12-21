@@ -53,6 +53,7 @@ type alias Chat =
     , atEnd : Bool
     , unseen : Int
     , error : Maybe String
+    , unserved : Bool
     }
 
 
@@ -72,6 +73,7 @@ empty key =
     , atEnd = True
     , unseen = 0
     , error = Nothing
+    , unserved = False
     }
 
 
@@ -257,6 +259,7 @@ type alias Context =
     , human : Bool
     , status : String
     , log : Maybe Decode.StepRunLog
+    , logPruned : Bool
     }
 
 
@@ -348,11 +351,18 @@ when it has one, with what a structured chat needs.
 -}
 viewNone : Context -> Chat -> List (Html msg)
 viewNone context chat =
-    [ div [ A.class "mnemo-chat-note", A.attribute "role" "status" ]
-        [ text ("No transcript: " ++ Maybe.withDefault "the console gave no reason." chat.unavailable) ]
-    , div [ A.class "muted mnemo-chat-note" ]
-        [ text "A structured chat needs trace.mode: content and an agent that prints JSON events." ]
-    ]
+    (if chat.unserved then
+        [ div [ A.class "mnemo-chat-note", A.attribute "role" "status" ]
+            [ text "This console serves no transcript yet; showing the step run's raw output" ]
+        ]
+
+     else
+        [ div [ A.class "mnemo-chat-note", A.attribute "role" "status" ]
+            [ text ("No transcript: " ++ Maybe.withDefault "the console gave no reason." chat.unavailable) ]
+        , div [ A.class "muted mnemo-chat-note" ]
+            [ text "A structured chat needs trace.mode: content and an agent that prints JSON events." ]
+        ]
+    )
         ++ (case context.log of
                 Just log ->
                     [ div [ A.class "mnemo-chat-note" ]
@@ -362,7 +372,11 @@ viewNone context chat =
                     ]
 
                 Nothing ->
-                    []
+                    if context.logPruned then
+                        [ div [ A.class "muted mnemo-chat-note" ] [ text "The log was pruned." ] ]
+
+                    else
+                        []
            )
 
 
