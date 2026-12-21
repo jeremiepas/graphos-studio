@@ -15,7 +15,7 @@ import Mnemo.App as App
 import Mnemo.Decode as Decode
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Format as Format
-import Mnemo.Inspector as Inspector
+import Mnemo.NodeView as Inspector
 import Mnemo.State as State
 import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
@@ -304,7 +304,7 @@ suite =
                     Expect.all
                         [ \_ -> Query.has [ Selector.class "mnemo-graph-side", Selector.id "mnemo-inspector" ] html
                         , \_ -> Query.has [ Selector.class "mnemo-graph-layout-split" ] html
-                        , \_ -> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-label" "Close the node inspector") ] html
+                        , \_ -> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-label" "Close the node view") ] html
                         ]
                         ()
             , test "a passed node: status, attempt, duration, tokens and call counts" <|

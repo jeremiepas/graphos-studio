@@ -35,7 +35,9 @@ import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Proposal as Proposal
+import Mnemo.NodeActions as NodeActions
 import Mnemo.RunControl as RunControl
+import Set exposing (Set)
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
@@ -69,6 +71,10 @@ type alias Model =
     , selectedStep : Maybe String
     , pickedStepRun : Maybe String
     , stepRunNotice : Maybe Notice
+    , railOpen : Maybe NodeActions.Action
+    , stopReason : String
+    , decidedSteps : Set String
+    , debugOf : Maybe String
     , chat : Maybe Chat
     , runFilter : String
     , listView : String
@@ -139,6 +145,10 @@ initialModel =
     , pickedStepRun = Nothing
     , chat = Nothing
     , stepRunNotice = Nothing
+    , railOpen = Nothing
+    , stopReason = ""
+    , decidedSteps = Set.empty
+    , debugOf = Nothing
     , runFilter = "all"
     , listView = "runs"
     , deliveryFilter = "all"
@@ -233,7 +243,12 @@ type Msg
     | GotApprove String (Result Api.Error Api.WriteResult)
     | SetRerunNote String
     | RerunStep String
+    | NegotiateStep String
     | RequeueRun
+    | RailAction NodeActions.Action
+    | SetStopReason String
+    | ConfirmStop
+    | DismissRail
     | GotRerun String RunControl.Target (Result Api.Error RunControl.Outcome)
 
 
@@ -790,9 +805,17 @@ update msg model =
                     ( model, Cmd.none )
 
         GotAnswer stepRun (Ok write) ->
-            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            let
+                updated =
+                    if write.status == 200 then
+                        markDecided stepRun model
+
+                    else
+                        model
+            in
+            ( { updated | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
             , if write.status == 200 then
-                refreshAfterDecision model
+                refreshAfterDecision updated
 
               else
                 Cmd.none
@@ -820,9 +843,17 @@ update msg model =
             )
 
         GotApprove stepRun (Ok write) ->
-            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            let
+                updated =
+                    if write.status == 200 then
+                        markDecided stepRun model
+
+                    else
+                        model
+            in
+            ( { updated | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
             , if write.status == 200 then
-                refreshAfterDecision model
+                refreshAfterDecision updated
 
               else
                 Cmd.none
@@ -1532,8 +1563,27 @@ update msg model =
         RerunStep step ->
             sendRerun (RunControl.RerunStep step) model
 
+        NegotiateStep step ->
+            sendControl (RunControl.NegotiateStep step) model.runControl.note model
+
         RequeueRun ->
             sendRerun RunControl.RerunLastFailed model
+
+        RailAction action ->
+            railAction action model
+
+        SetStopReason value ->
+            ( { model | stopReason = value }, Cmd.none )
+
+        ConfirmStop ->
+            if String.isEmpty (String.trim model.stopReason) then
+                ( model, Cmd.none )
+
+            else
+                sendControl RunControl.CancelRun (String.trim model.stopReason) model
+
+        DismissRail ->
+            ( { model | railOpen = Nothing, stopReason = "" }, Cmd.none )
 
         GotRerun run target result ->
             gotRerun run target result model
@@ -1855,6 +1905,9 @@ closeInspector model =
         , selectedStep = Nothing
         , pickedStepRun = Nothing
         , stepRunNotice = Nothing
+        , railOpen = Nothing
+        , stopReason = ""
+        , debugOf = Nothing
         , chat = Nothing
       }
     , Cmd.batch
@@ -1897,6 +1950,9 @@ closeRun model =
                 , pickedStepRun = Nothing
                 , chat = Nothing
                 , stepRunNotice = Nothing
+                , railOpen = Nothing
+                , stopReason = ""
+                , debugOf = Nothing
                 , graphViewport = Nothing
                 , graphDrag = Nothing
                 , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -1953,6 +2009,9 @@ selectRun key model =
             , pickedStepRun = Nothing
             , chat = Nothing
             , stepRunNotice = Nothing
+            , railOpen = Nothing
+            , stopReason = ""
+            , debugOf = Nothing
             , graphViewport = Nothing
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -1999,12 +2058,38 @@ rerunAvailability target model =
                                 , by = model.proposal.by
                                 }
 
+                RunControl.NegotiateStep _ ->
+                    rerunAvailability (RunControl.RerunStep (Maybe.withDefault "" model.selectedStep)) model
+
                 RunControl.RerunLastFailed ->
                     RunControl.requeueAvailability
                         { runStatus = detail.run.status
                         , held = detail.run.held
                         , by = model.proposal.by
                         }
+
+                RunControl.CancelRun ->
+                    if List.member detail.run.status [ "passed", "failed", "cancelled" ] then
+                        RunControl.Absent
+
+                    else if detail.run.held then
+                        RunControl.Disabled "A process holds this run: wait for it to stop, then cancel."
+
+                    else if String.isEmpty (String.trim model.proposal.by) then
+                        RunControl.Disabled "Type your name to cancel: every write names who made it."
+
+                    else
+                        RunControl.Offered
+
+                RunControl.ResumeRun ->
+                    if not (List.member detail.run.status [ "stopped", "abandoned" ]) then
+                        RunControl.Absent
+
+                    else if detail.run.held then
+                        RunControl.Disabled "A process holds this run: wait for it to stop, then resume."
+
+                    else
+                        RunControl.Offered
 
 
 {-| The step run the node view shows: the attempt the person picked, or the
@@ -2098,6 +2183,8 @@ openNode stepId model =
                             else
                                 Nothing
                         , stepRunNotice = Nothing
+                        , railOpen = Nothing
+                        , stopReason = ""
                         , chat = Maybe.map Chat.empty key
                       }
                     , Cmd.batch
@@ -2148,16 +2235,83 @@ pickStepRun key model =
 
 sendRerun : RunControl.Target -> Model -> ( Model, Cmd Msg )
 sendRerun target model =
+    sendControl target model.runControl.note model
+
+
+{-| What a rail action does at once: Stop, Rerun and Negotiate open their
+confirmation, Run resumes the run, Accept and Answer post the thread's own
+write, and Debug opens the Debug view of the step. -}
+railAction : NodeActions.Action -> Model -> ( Model, Cmd Msg )
+railAction action model =
+    case action of
+        NodeActions.Stop ->
+            ( { model | railOpen = Just NodeActions.Stop, stopReason = "" }, Cmd.none )
+
+        NodeActions.Run ->
+            sendControl RunControl.ResumeRun "" model
+
+        NodeActions.Rerun ->
+            ( { model | railOpen = Just NodeActions.Rerun }, Cmd.none )
+
+        NodeActions.Negotiate ->
+            ( { model | railOpen = Just NodeActions.Negotiate }, Cmd.none )
+
+        NodeActions.Accept ->
+            decideFromRail Decode.Approval model
+
+        NodeActions.Answer ->
+            decideFromRail Decode.Question model
+
+        NodeActions.Debug ->
+            case model.selectedStep of
+                Just step ->
+                    ( { model | debugOf = Just step, railOpen = Nothing }, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
+{-| Accept and Answer from the rail use the form the node view already draws:
+the same decision, the same name and the same write as the thread. The write is
+sent only when the form the person sees is ready. -}
+decideFromRail : Decode.DecisionKind -> Model -> ( Model, Cmd Msg )
+decideFromRail kind model =
+    case shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
+        Just decision ->
+            if decision.kind /= kind then
+                ( model, Cmd.none )
+
+            else
+                case kind of
+                    Decode.Approval ->
+                        update (Approve decision.stepRun) model
+
+                    Decode.Question ->
+                        update (Answer decision.stepRun) model
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| Send one control of the run, with the note the form gave. Cancel calls its
+note the reason; resume sends only the name. One pending control per run: a
+control already sending blocks every other control of that run. -}
+sendControl : RunControl.Target -> String -> Model -> ( Model, Cmd Msg )
+sendControl target note model =
     case ( model.session, model.selectedRun ) of
         ( Just session, Just run ) ->
-            if RunControl.isSending model.runControl || rerunAvailability target model /= RunControl.Offered then
+            if RunControl.isSending model.runControl
+                || rerunAvailability target model
+                /= RunControl.Offered
+                || (isNegotiate target && String.isEmpty (String.trim note))
+            then
                 ( model, Cmd.none )
 
             else
                 ( { model | runControl = RunControl.begin run target model.runControl }
                 , Api.rerun run
                     target
-                    { csrf = session.csrf, by = model.proposal.by, note = model.runControl.note }
+                    { csrf = session.csrf, by = model.proposal.by, note = note }
                     (GotRerun run target)
                 )
 
@@ -2165,11 +2319,21 @@ sendRerun target model =
             ( model, Cmd.none )
 
 
+isNegotiate : RunControl.Target -> Bool
+isNegotiate target =
+    case target of
+        RunControl.NegotiateStep _ ->
+            True
+
+        _ ->
+            False
+
+
 {-| The console's answer to a rerun. A `200` is shown and the run, its graph,
 the run list and the open step run are read again from the console; a refusal
 is shown beside the control and changes nothing else. -}
 gotRerun : String -> RunControl.Target -> Result Api.Error RunControl.Outcome -> Model -> ( Model, Cmd Msg )
-gotRerun run _ result model =
+gotRerun run target result model =
     case result of
         Ok ((RunControl.Accepted answer) as outcome) ->
             let
@@ -2192,6 +2356,8 @@ gotRerun run _ result model =
             ( { model
                 | runControl = RunControl.finish (RunControl.Answered outcome) { control | note = "" }
                 , runDetail = runDetail
+                , railOpen = Nothing
+                , stopReason = ""
               }
             , if model.selectedRun == Just run then
                 Cmd.batch
@@ -2220,13 +2386,13 @@ gotRerun run _ result model =
         Err Api.Unauthorized ->
             ( { model
                 | sessionExpired = True
-                , runControl = RunControl.finish (RunControl.Failed "The session expired: sign in again to rerun.") model.runControl
+                , runControl = RunControl.finish (RunControl.Failed "The session expired: sign in again to send the control.") model.runControl
               }
             , Cmd.none
             )
 
         Err err ->
-            ( { model | runControl = RunControl.finish (RunControl.Failed (describeError "/api/runs/<run>/rerun" err)) model.runControl }
+            ( { model | runControl = RunControl.finish (RunControl.Failed (describeError (RunControl.controlRoute target run) err)) model.runControl }
             , Cmd.none
             )
 
@@ -2385,6 +2551,31 @@ sends one write, so a control in flight cannot send again.
 canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
 canWrite model fields draft =
     not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| A decision the console recorded in this session: the rail offers Run once
+for the step, until a poll shows the run held or the step no longer waiting. -}
+markDecided : String -> Model -> Model
+markDecided stepRun model =
+    case stepIdOfStepRun stepRun model of
+        Just step ->
+            { model | decidedSteps = Set.insert step model.decidedSteps }
+
+        Nothing ->
+            model
+
+
+stepIdOfStepRun : String -> Model -> Maybe String
+stepIdOfStepRun stepRun model =
+    case model.runDetail of
+        Just detail ->
+            detail.steps
+                |> List.filter (\step -> List.any (\record -> record.key == stepRun) step.stepRuns)
+                |> List.head
+                |> Maybe.map .id
+
+        Nothing ->
+            Nothing
 
 
 {-| After a recorded decision the run, its graph, the inbox and the open step

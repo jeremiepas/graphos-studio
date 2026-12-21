@@ -541,6 +541,8 @@ suite =
                         , "POST /api/orchestrators/<name>/beat"
                         , "POST /api/deliveries/<issue>/approvals/<approval>"
                         , "POST /api/runs/<run>/rerun"
+                        , "POST /api/runs/<run>/cancel"
+                        , "POST /api/runs/<run>/resume"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|

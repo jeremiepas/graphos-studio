@@ -92,6 +92,8 @@ writes =
     , "POST /api/orchestrators/<name>/beat"
     , "POST /api/deliveries/<issue>/approvals/<approval>"
     , "POST /api/runs/<run>/rerun"
+    , "POST /api/runs/<run>/cancel"
+    , "POST /api/runs/<run>/resume"
     ]
 
 

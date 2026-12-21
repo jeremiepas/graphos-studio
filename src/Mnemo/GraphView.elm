@@ -13,7 +13,7 @@ import Json.Decode as D
 import Mnemo.Chat as Chat
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
-import Mnemo.Inspector as Inspector
+import Mnemo.NodeView as NodeView
 import Mnemo.Layout as Layout
 import Mnemo.Parts exposing (noticeText, viewNotice)
 import Mnemo.Proposal as Proposal
@@ -250,7 +250,7 @@ viewGraph model graph =
                 , viewLegend model.theme
                 ]
                 :: (if inspectorOpen then
-                        [ div [ A.class "mnemo-graph-side" ] [ Inspector.view model (viewStepRerun model) ] ]
+                        [ div [ A.class "mnemo-graph-side" ] [ NodeView.view model ] ]
 
                     else
                         []
@@ -640,31 +640,6 @@ viewLegend theme =
                     [ span [] [ text "· fans out" ] ]
                ]
         )
-
-
-{-| Rerun step, for the step run open in the panel: absent for a step that never
-ran, runs or waits; disabled with the reason for a cancelled or held run or a
-missing name.
--}
-viewStepRerun : Model -> Html Msg
-viewStepRerun model =
-    case ( model.selectedRun, model.selectedStep ) of
-        ( Just run, Just step ) ->
-            let
-                target =
-                    RunControl.RerunStep step
-            in
-            viewRerunControl model
-                run
-                target
-                { label = "Rerun step"
-                , inputs = rerunAvailability RunControl.RerunLastFailed model == RunControl.Absent
-                , explain = "Reopens " ++ step ++ " and the steps after it, then launches the run."
-                , onPress = RerunStep step
-                }
-
-        _ ->
-            text ""
 
 
 {-| Put back in queue, in the header of a failed run, with what it does said
