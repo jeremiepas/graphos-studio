@@ -65,6 +65,11 @@ module Mnemo.Decode exposing
     , stepDecoder
     , stepRunDetailDecoder
     , Grant
+    , Trace
+    , TraceCall
+    , TraceMessage
+    , TraceToolCall
+    , traceDecoder
     , grantDecoder
     , workflowDecoder
     , workflowsDecoder
@@ -371,6 +376,40 @@ type alias TraceSummary =
     , toolCalls : Int
     , content : Bool
     , unavailable : Maybe String
+    }
+
+
+{-| The dialog a step run had with the model, read from the trace route: the
+mode the console recorded, why the content is unavailable when it is, and the
+model calls in order. -}
+type alias Trace =
+    { key : String
+    , mode : Maybe String
+    , unavailable : Maybe String
+    , calls : List TraceCall
+    }
+
+
+type alias TraceCall =
+    { index : Int
+    , messages : List TraceMessage
+    , response : Maybe String
+    , reasoning : Maybe String
+    , toolCalls : List TraceToolCall
+    }
+
+
+type alias TraceMessage =
+    { role : String
+    , content : String
+    }
+
+
+type alias TraceToolCall =
+    { id : Maybe String
+    , name : String
+    , arguments : Maybe String
+    , output : Maybe String
     }
 
 
@@ -865,6 +904,43 @@ grantDecoder =
         (D.field "by" D.string)
         (D.field "at" D.string)
         (D.oneOf [ D.field "note" (D.nullable D.string), D.succeed Nothing ])
+
+
+{-| The trace route's answer. Fields the page does not know are ignored and a
+missing optional field is absent; the calls keep the console's order. -}
+traceDecoder : Decoder Trace
+traceDecoder =
+    D.map4 Trace
+        (D.field "key" D.string)
+        (D.oneOf [ D.field "mode" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "unavailable" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "calls" (D.list traceCallDecoder), D.succeed [] ])
+
+
+traceCallDecoder : Decoder TraceCall
+traceCallDecoder =
+    D.map5 TraceCall
+        (D.oneOf [ D.field "index" D.int, D.succeed 0 ])
+        (D.oneOf [ D.field "messages" (D.list traceMessageDecoder), D.succeed [] ])
+        (D.oneOf [ D.field "response" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "reasoning" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "tool_calls" (D.list traceToolCallDecoder), D.succeed [] ])
+
+
+traceMessageDecoder : Decoder TraceMessage
+traceMessageDecoder =
+    D.map2 TraceMessage
+        (D.oneOf [ D.field "role" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "content" D.string, D.succeed "" ])
+
+
+traceToolCallDecoder : Decoder TraceToolCall
+traceToolCallDecoder =
+    D.map4 TraceToolCall
+        (D.oneOf [ D.field "id" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "name" D.string, D.succeed "" ])
+        (D.oneOf [ D.field "arguments" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "output" (D.nullable D.string), D.succeed Nothing ])
 
 
 stepRunLogDecoder : Decoder StepRunLog

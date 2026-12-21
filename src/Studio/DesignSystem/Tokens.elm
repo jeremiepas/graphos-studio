@@ -630,4 +630,49 @@ stylesheet theme =
         , rule ".mnemo-progress-not-started" ("background:" ++ t.surfaceAlt ++ ";color:" ++ t.text ++ ";border-style:solid")
         , rule ".mnemo-rerun" ("margin-top:" ++ px t.s2 ++ ";display:flex;flex-direction:column;gap:" ++ px t.s1)
         , rule ".mnemo-run-controls" ("margin-bottom:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surfaceAlt)
+
+        -- mnemo-node-view: the node view, its attempts and its action rail
+        , rule ".mnemo-node-view" "min-width:0"
+        , rule ".mnemo-node-layout"
+            ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
+        , rule "@media (min-width: 1100px)" ".mnemo-node-layout{grid-template-columns:minmax(0,1fr) 11rem}"
+        , rule ".mnemo-node-main" "min-width:0"
+        , rule ".mnemo-run-subtitle" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)
+        , rule ".mnemo-attempts" ("display:flex;flex-wrap:wrap;gap:" ++ px t.s1 ++ ";margin:" ++ px t.s2 ++ " 0")
+        , rule ".mnemo-attempt"
+            ("display:inline-flex;align-items:center;gap:" ++ px t.s1 ++ ";padding:0 " ++ px t.s1 ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surfaceAlt ++ ";color:" ++ t.text ++ ";cursor:pointer;font-size:" ++ px t.fontXs)
+        , rule ".mnemo-attempt:hover" ("border-color:" ++ t.accent)
+        , rule ".mnemo-attempt:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-attempt-shown" ("border-color:" ++ t.accent ++ ";background:" ++ t.accent ++ ";color:" ++ t.accentText)
+        , rule ".mnemo-attempt-shown:hover" ("border-color:" ++ t.accent)
+        , rule ".mnemo-attempt-marker" "font-weight:600"
+        , rule ".mnemo-rail" ("display:flex;flex-direction:column;gap:" ++ px t.s2 ++ ";min-width:0")
+        , rule ".mnemo-rail-actions" ("display:flex;flex-direction:column;gap:" ++ px t.s1)
+        , rule ".mnemo-rail-action" ("display:flex;flex-direction:column;gap:2px;padding:" ++ px t.s1 ++ " 0")
+        , rule ".mnemo-rail-help" ("font-size:" ++ px t.fontXs)
+        , rule ".mnemo-rail-panel"
+            ("display:flex;flex-direction:column;gap:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surfaceAlt)
+        , rule ".mnemo-rail-panel-title" ("font-weight:600;font-size:" ++ px t.fontSm)
+
+        -- mnemo-node-view: the Debug view and its dialog with the model
+        , rule ".mnemo-debug" ("display:flex;flex-direction:column;gap:" ++ px t.s3)
+        , rule ".mnemo-debug:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
+        , rule ".mnemo-debug-head" ("display:flex;flex-wrap:wrap;align-items:center;gap:" ++ px t.s2)
+        , rule ".mnemo-debug-body" ("display:flex;flex-direction:column;gap:" ++ px t.s2)
+        , rule ".mnemo-debug-graph"
+            ("overflow:auto;max-width:100%;background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
+        , rule ".mnemo-debug-blocking"
+            ("display:flex;flex-direction:column;gap:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-left:3px solid " ++ t.warning ++ ";border-radius:" ++ px t.radiusSm ++ ";font-size:" ++ px t.fontSm)
+        , rule ".mnemo-debug-blocker" ("color:" ++ t.text ++ ";overflow-wrap:anywhere")
+        , rule ".mnemo-debug-dialog" ("margin-top:" ++ px t.s3)
+        , rule ".mnemo-debug-dialog-head" ("display:flex;align-items:center;justify-content:space-between;gap:" ++ px t.s2)
+        , rule ".mnemo-debug-calls" ("display:flex;flex-direction:column;gap:" ++ px t.s2)
+        , rule ".mnemo-debug-call"
+            ("border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:" ++ px t.s2)
+        , rule ".mnemo-debug-call > summary" ("cursor:pointer;font-weight:600;font-size:" ++ px t.fontSm)
+        , rule ".mnemo-debug-call > summary:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".mnemo-debug-message,.mnemo-debug-block,.mnemo-debug-tool" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-debug-role" ("font-size:" ++ px t.fontXs ++ ";font-weight:600;color:" ++ t.textMuted)
+        , rule ".mnemo-debug-text"
+            ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:16rem;margin:" ++ px t.s1 ++ " 0 0;padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
         ]

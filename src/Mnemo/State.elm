@@ -2,6 +2,7 @@ module Mnemo.State exposing
     ( Model
     , Msg(..)
     , Notice
+    , TraceState(..)
     , canWrite
     , chatPolling
     , chosenEntryFor
@@ -75,6 +76,7 @@ type alias Model =
     , stopReason : String
     , decidedSteps : Set String
     , debugOf : Maybe String
+    , trace : TraceState
     , chat : Maybe Chat
     , runFilter : String
     , listView : String
@@ -149,6 +151,7 @@ initialModel =
     , stopReason = ""
     , decidedSteps = Set.empty
     , debugOf = Nothing
+    , trace = TraceIdle
     , runFilter = "all"
     , listView = "runs"
     , deliveryFilter = "all"
@@ -164,6 +167,16 @@ initialModel =
 
 
 -- MESSAGES
+
+
+{-| The dialog of the shown step run: not read until Debug opens, kept for the
+step run it belongs to, and dropped when Debug closes. -}
+type TraceState
+    = TraceIdle
+    | TraceLoading String
+    | TraceLoaded String Decode.Trace
+    | TraceMissing String
+    | TraceFailed String String
 
 
 type Msg
@@ -249,6 +262,10 @@ type Msg
     | SetStopReason String
     | ConfirmStop
     | DismissRail
+    | DebugSelect String
+    | GotTrace String (Result Api.Error Decode.Trace)
+    | ReloadTrace
+    | CloseDebug
     | GotRerun String RunControl.Target (Result Api.Error RunControl.Outcome)
 
 
@@ -1290,16 +1307,25 @@ update msg model =
                         shownStepRunKey updated
                 in
                 if before == after then
-                    ( updated, threadStepRunsCommand model detail.steps )
+                    let
+                        ( final, traceCmd ) =
+                            maybeReloadTrace updated
+                    in
+                    ( final, Cmd.batch [ threadStepRunsCommand model detail.steps, traceCmd ] )
 
                 else
-                    ( { updated
-                        | stepRun = Nothing
-                        , stepRunNotice = Nothing
-                        , chat = Maybe.map Chat.empty after
-                      }
+                    let
+                        ( final, traceCmd ) =
+                            maybeReloadTrace
+                                { updated
+                                    | stepRun = Nothing
+                                    , stepRunNotice = Nothing
+                                    , chat = Maybe.map Chat.empty after
+                                }
+                    in
+                    ( final
                     , Cmd.batch
-                        (threadStepRunsCommand model detail.steps :: stepRunReads after)
+                        (threadStepRunsCommand model detail.steps :: stepRunReads after ++ [ traceCmd ])
                     )
 
         GotRun (Err Api.Unauthorized) ->
@@ -1358,7 +1384,14 @@ update msg model =
             openNode step model
 
         PickStepRun key ->
-            pickStepRun key model
+            let
+                ( picked, pickCmd ) =
+                    pickStepRun key model
+
+                ( final, traceCmd ) =
+                    maybeReloadTrace picked
+            in
+            ( final, Cmd.batch [ pickCmd, traceCmd ] )
 
         GotTranscript key (Ok page) ->
             case model.chat of
@@ -1544,7 +1577,10 @@ update msg model =
             closeRun model
 
         GraphEscape ->
-            if model.selectedStep /= Nothing then
+            if model.debugOf /= Nothing then
+                ( { model | debugOf = Nothing, trace = TraceIdle }, Cmd.none )
+
+            else if model.selectedStep /= Nothing then
                 closeInspector model
 
             else
@@ -1587,6 +1623,18 @@ update msg model =
 
         GotRerun run target result ->
             gotRerun run target result model
+
+        DebugSelect step ->
+            debugSelect step model
+
+        GotTrace key result ->
+            gotTrace key result model
+
+        ReloadTrace ->
+            readTrace model
+
+        CloseDebug ->
+            ( { model | debugOf = Nothing, trace = TraceIdle }, Cmd.none )
 
         CopyKey key ->
             ( model, Api.copyString key )
@@ -1908,6 +1956,7 @@ closeInspector model =
         , railOpen = Nothing
         , stopReason = ""
         , debugOf = Nothing
+        , trace = TraceIdle
         , chat = Nothing
       }
     , Cmd.batch
@@ -1953,6 +2002,7 @@ closeRun model =
                 , railOpen = Nothing
                 , stopReason = ""
                 , debugOf = Nothing
+                , trace = TraceIdle
                 , graphViewport = Nothing
                 , graphDrag = Nothing
                 , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -2012,6 +2062,7 @@ selectRun key model =
             , railOpen = Nothing
             , stopReason = ""
             , debugOf = Nothing
+            , trace = TraceIdle
             , graphViewport = Nothing
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -2233,6 +2284,98 @@ pickStepRun key model =
             ( model, Cmd.none )
 
 
+{-| Open the Debug view of a step: the node view follows it and the dialog is
+read at once. Selecting a step in the Debug view goes through here too, so the
+debugged node and the node view stay the same step. -}
+openDebug : String -> Model -> ( Model, Cmd Msg )
+openDebug step model =
+    let
+        ( opened, openCmd ) =
+            openNode step model
+
+        ( traced, traceCmd ) =
+            readTrace { opened | debugOf = Just step, railOpen = Nothing }
+    in
+    ( traced, Cmd.batch [ openCmd, traceCmd ] )
+
+
+debugSelect : String -> Model -> ( Model, Cmd Msg )
+debugSelect step model =
+    openDebug step model
+
+
+{-| Read the dialog of the shown step run. No step run means no request: the
+Debug view says the step has none. -}
+readTrace : Model -> ( Model, Cmd Msg )
+readTrace model =
+    case shownStepRunKey model of
+        Nothing ->
+            ( { model | trace = TraceIdle }, Cmd.none )
+
+        Just key ->
+            ( { model | trace = TraceLoading key }
+            , Api.getTrace key (GotTrace key)
+            )
+
+
+gotTrace : String -> Result Api.Error Decode.Trace -> Model -> ( Model, Cmd Msg )
+gotTrace key result model =
+    if model.debugOf == Nothing || shownStepRunKey model /= Just key then
+        ( model, Cmd.none )
+
+    else
+        case result of
+            Ok trace ->
+                ( { model | trace = TraceLoaded key trace }, Cmd.none )
+
+            Err Api.NotFound ->
+                ( { model | trace = TraceMissing key }, Cmd.none )
+
+            Err Api.Unauthorized ->
+                ( { model | trace = TraceFailed key "The session expired: sign in again to read the dialog." }, Cmd.none )
+
+            Err err ->
+                ( { model | trace = TraceFailed key (describeError "/api/step-runs/<step-run>/trace" err) }, Cmd.none )
+
+
+{-| Read the dialog again when Debug is open and the shown step run is not the
+one the trace state holds. A failed or missing read is kept until Reload. -}
+maybeReloadTrace : Model -> ( Model, Cmd Msg )
+maybeReloadTrace model =
+    if model.debugOf == Nothing then
+        ( model, Cmd.none )
+
+    else
+        case shownStepRunKey model of
+            Nothing ->
+                ( { model | trace = TraceIdle }, Cmd.none )
+
+            Just key ->
+                let
+                    holds key_ =
+                        case model.trace of
+                            TraceLoading current ->
+                                current == key_
+
+                            TraceLoaded current _ ->
+                                current == key_
+
+                            TraceMissing current ->
+                                current == key_
+
+                            TraceFailed current _ ->
+                                current == key_
+
+                            TraceIdle ->
+                                False
+                in
+                if holds key then
+                    ( model, Cmd.none )
+
+                else
+                    readTrace model
+
+
 sendRerun : RunControl.Target -> Model -> ( Model, Cmd Msg )
 sendRerun target model =
     sendControl target model.runControl.note model
@@ -2265,7 +2408,7 @@ railAction action model =
         NodeActions.Debug ->
             case model.selectedStep of
                 Just step ->
-                    ( { model | debugOf = Just step, railOpen = Nothing }, Cmd.none )
+                    openDebug step model
 
                 Nothing ->
                     ( model, Cmd.none )

@@ -11,6 +11,7 @@ import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.Chat as Chat
+import Mnemo.DebugView as DebugView
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
 import Mnemo.NodeView as NodeView
@@ -238,17 +239,26 @@ viewGraph model graph =
                 )
             ]
             (div [ A.class "mnemo-graph-main" ]
-                [ viewGraphToolbar viewport
-                , div [ A.class "mnemo-graph-scroll" ]
-                    [ div
-                        [ A.id graphViewportId
-                        , A.class "mnemo-graph-viewport"
-                        , A.style "height" ("min(" ++ String.fromInt (ceiling (Layout.viewportHeight size.width result)) ++ "px, 70vh)")
+                (case model.debugOf of
+                    Just step ->
+                        -- The Debug view takes the place of the run graph; the
+                        -- node view beside it and the graph viewport stay as they
+                        -- were.
+                        [ DebugView.view model graph step ]
+
+                    Nothing ->
+                        [ viewGraphToolbar viewport
+                        , div [ A.class "mnemo-graph-scroll" ]
+                            [ div
+                                [ A.id graphViewportId
+                                , A.class "mnemo-graph-viewport"
+                                , A.style "height" ("min(" ++ String.fromInt (ceiling (Layout.viewportHeight size.width result)) ++ "px, 70vh)")
+                                ]
+                                [ viewSvg model graph result viewport size positionById statusById ]
+                            ]
+                        , viewLegend model.theme
                         ]
-                        [ viewSvg model graph result viewport size positionById statusById ]
-                    ]
-                , viewLegend model.theme
-                ]
+                )
                 :: (if inspectorOpen then
                         [ div [ A.class "mnemo-graph-side" ] [ NodeView.view model ] ]
 

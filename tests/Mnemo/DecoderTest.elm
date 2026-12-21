@@ -876,4 +876,85 @@ suite =
                         Err err ->
                             Expect.fail err
             ]
+        , describe "the trace of a step run (mnemo-node-view)"
+            [ test "two calls in mode content: messages, response, reasoning and tool output" <|
+                \_ ->
+                    case decode Decode.traceDecoder Fixtures.stepRunTraceJson of
+                        Ok value ->
+                            Expect.all
+                                [ \_ -> Expect.equal value.mode (Just "content")
+                                , \_ -> Expect.equal value.unavailable Nothing
+                                , \_ -> Expect.equal (List.length value.calls) 2
+                                , \_ -> Expect.equal (List.map .index value.calls) [ 1, 2 ]
+                                , \_ ->
+                                    Expect.equal
+                                        (List.map .role (Maybe.withDefault [] (List.head value.calls |> Maybe.map .messages)))
+                                        [ "system", "user" ]
+                                , \_ ->
+                                    Expect.equal
+                                        (List.head value.calls |> Maybe.andThen .response)
+                                        (Just "{\"content\":\"Let me look.\"}")
+                                , \_ ->
+                                    Expect.equal
+                                        (List.head value.calls
+                                            |> Maybe.andThen (List.head << .toolCalls)
+                                            |> Maybe.map .name
+                                        )
+                                        (Just "read_file")
+                                , \_ ->
+                                    Expect.equal
+                                        (List.head value.calls
+                                            |> Maybe.andThen (List.head << .toolCalls)
+                                            |> Maybe.andThen .output
+                                        )
+                                        (Just "ok")
+                                , \_ ->
+                                    Expect.equal
+                                        (value.calls
+                                            |> List.drop 1
+                                            |> List.head
+                                            |> Maybe.andThen .reasoning
+                                        )
+                                        (Just "The tool returned the file.")
+                                ]
+                                ()
+                        Err err ->
+                            Expect.fail err
+            , test "a mode without content: no call and the console's reason" <|
+                \_ ->
+                    case decode Decode.traceDecoder Fixtures.stepRunTraceSizesJson of
+                        Ok value ->
+                            Expect.all
+                                [ \_ -> Expect.equal value.mode (Just "sizes")
+                                , \_ -> Expect.equal value.calls []
+                                , \_ -> Expect.equal (value.unavailable /= Nothing) True
+                                ]
+                                ()
+                        Err err ->
+                            Expect.fail err
+            , test "a trace with no call decodes to an empty list" <|
+                \_ ->
+                    case decode Decode.traceDecoder """{"key":"steprun|x","calls":[]}""" of
+                        Ok value ->
+                            Expect.all
+                                [ \_ -> Expect.equal value.calls []
+                                , \_ -> Expect.equal value.mode Nothing
+                                , \_ -> Expect.equal value.unavailable Nothing
+                                ]
+                                ()
+                        Err err ->
+                            Expect.fail err
+            , test "a renamed key field fails the decoder" <|
+                \_ ->
+                    let
+                        renamed =
+                            String.replace "\"key\"" "\"trace_key\"" Fixtures.stepRunTraceJson
+                    in
+                    case decode Decode.traceDecoder renamed of
+                        Err _ ->
+                            Expect.pass
+
+                        Ok _ ->
+                            Expect.fail "a renamed key field still decoded"
+            ]
         ]

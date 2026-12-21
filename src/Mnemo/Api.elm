@@ -33,6 +33,7 @@ port module Mnemo.Api exposing
     , getSpaces
     , getStepRun
     , getStepRunTranscript
+    , getTrace
     , transcriptUrl
     , getWorkflows
     , rerun
@@ -304,6 +305,17 @@ getProposal key toMsg =
     Http.get
         { url = "/api/runs/" ++ Url.percentEncode key ++ "/proposal"
         , expect = expectJson Decode.proposalDecoder toMsg
+        }
+
+
+{-| The dialog of a step run, read on demand when Debug opens or the shown step
+run changes (`GET /api/step-runs/<step-run>/trace`). A read: it is not in
+`writes`. A console that does not serve the route answers `404`. -}
+getTrace : String -> (Result Error Decode.Trace -> msg) -> Cmd msg
+getTrace key toMsg =
+    Http.get
+        { url = "/api/step-runs/" ++ Url.percentEncode key ++ "/trace"
+        , expect = expectJson Decode.traceDecoder toMsg
         }
 
 
