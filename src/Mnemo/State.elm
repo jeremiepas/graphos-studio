@@ -7,7 +7,9 @@ module Mnemo.State exposing
     , graphViewportId
     , init
     , initialModel
+    , nodeElementId
     , rerunAvailability
+    , runRowId
     , stepOfOpenStepRun
     , subscriptions
     , update
@@ -196,6 +198,10 @@ type Msg
     | DragTo Float Float
     | EndDrag
     | GraphKey String
+    | CloseInspector
+    | CloseRun
+    | GraphEscape
+    | Focused (Result Browser.Dom.Error ())
     | SelectNote String (List String)
     | GotSaveNote (Result Api.Error Decode.SavedNote)
     | GotWorkflows (Result Api.Error (List Decode.WorkflowEntry))
@@ -1215,9 +1221,13 @@ update msg model =
                     ( updated, Cmd.none )
 
         GotRun (Ok detail) ->
-            ( { model | runDetail = Just detail, runDetailNotice = Nothing }
-            , threadStepRunsCommand model detail.steps
-            )
+            if model.selectedRun /= Just detail.run.key then
+                ( model, Cmd.none )
+
+            else
+                ( { model | runDetail = Just detail, runDetailNotice = Nothing }
+                , threadStepRunsCommand model detail.steps
+                )
 
         GotRun (Err Api.Unauthorized) ->
             ( { model
@@ -1228,19 +1238,27 @@ update msg model =
             )
 
         GotRun (Err err) ->
-            ( { model | runDetailNotice = Just (noticeFor "/api/runs/<run>" err "") }
-            , Cmd.none
-            )
+            if model.selectedRun == Nothing then
+                ( model, Cmd.none )
+
+            else
+                ( { model | runDetailNotice = Just (noticeFor "/api/runs/<run>" err "") }
+                , Cmd.none
+                )
 
         GotGraph (Ok graph) ->
-            ( { model
-                | graph = Just graph
-                , graphNotice = Nothing
-                , graphViewport = Nothing
-                , graphDrag = Nothing
-              }
-            , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
-            )
+            if model.selectedRun /= Just graph.run then
+                ( model, Cmd.none )
+
+            else
+                ( { model
+                    | graph = Just graph
+                    , graphNotice = Nothing
+                    , graphViewport = Nothing
+                    , graphDrag = Nothing
+                  }
+                , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
+                )
 
         GotGraph (Err Api.Unauthorized) ->
             ( { model
@@ -1252,35 +1270,76 @@ update msg model =
             )
 
         GotGraph (Err err) ->
-            ( { model
-                | graph = Nothing
-                , graphNotice = Just (noticeFor "/api/runs/<run>/graph" err "")
-              }
-            , Cmd.none
-            )
+            if model.selectedRun == Nothing then
+                ( model, Cmd.none )
+
+            else
+                ( { model
+                    | graph = Nothing
+                    , graphNotice = Just (noticeFor "/api/runs/<run>/graph" err "")
+                  }
+                , Cmd.none
+                )
 
         OpenStepRun key ->
-            ( { model | stepRunKey = Just key, stepRunNotice = Nothing }
+            ( { model
+                | stepRunKey = Just key
+                , stepRunNotice = Nothing
+                , stepRun =
+                    if Maybe.map .key model.stepRun == Just key then
+                        model.stepRun
+
+                    else
+                        Nothing
+              }
             , Api.getStepRun key GotStepRun
             )
 
         GotStepRun (Ok detail) ->
-            ( { model | stepRun = Just detail, stepRunNotice = Nothing }
-            , Cmd.none
-            )
+            if model.stepRunKey == Just detail.key then
+                ( { model | stepRun = Just detail, stepRunNotice = Nothing }
+                , Cmd.none
+                )
+
+            else
+                ( model, Cmd.none )
 
         GotStepRun (Err Api.Unauthorized) ->
-            ( { model
-                | sessionExpired = True
-                , stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" Api.Unauthorized "")
-              }
-            , Cmd.none
-            )
+            if model.stepRunKey == Nothing then
+                ( model, Cmd.none )
+
+            else
+                ( { model
+                    | sessionExpired = True
+                    , stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" Api.Unauthorized "")
+                  }
+                , Cmd.none
+                )
 
         GotStepRun (Err err) ->
-            ( { model | stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" err "") }
-            , Cmd.none
-            )
+            if model.stepRunKey == Nothing then
+                ( model, Cmd.none )
+
+            else
+                ( { model | stepRunNotice = Just (noticeFor "/api/step-runs/<step-run>" err "") }
+                , Cmd.none
+                )
+
+        CloseInspector ->
+            closeInspector model
+
+        CloseRun ->
+            closeRun model
+
+        GraphEscape ->
+            if model.stepRunKey /= Nothing then
+                closeInspector model
+
+            else
+                closeRun model
+
+        Focused _ ->
+            ( model, Cmd.none )
 
         SetRerunNote value ->
             let
@@ -1587,6 +1646,72 @@ sendOrchestratorWrite action name model =
                 ( { model | heartbeats = Heartbeats.begin name action model.heartbeats }
                 , command
                 )
+
+
+{-| Close the node inspector: forget the step run, its notice and its key, keep
+the graph and its zoom and pan, and give focus back to the node that was open.
+Nothing is written, and a late answer for the closed key is dropped by
+`GotStepRun`.
+-}
+closeInspector : Model -> ( Model, Cmd Msg )
+closeInspector model =
+    ( { model | stepRun = Nothing, stepRunKey = Nothing, stepRunNotice = Nothing }
+    , case stepOfOpenStepRun model of
+        Just step ->
+            Task.attempt Focused (Browser.Dom.focus (nodeElementId step))
+
+        Nothing ->
+            Cmd.none
+    )
+
+
+{-| Close the selected run: clear the selection and what `selectRun` resets, so
+the run list takes the page, and give focus back to the run's row. Nothing is
+written, and the answers still in flight are dropped because they no longer
+match `selectedRun`.
+-}
+closeRun : Model -> ( Model, Cmd Msg )
+closeRun model =
+    case model.selectedRun of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just key ->
+            let
+                thread =
+                    model.thread
+            in
+            ( { model
+                | selectedRun = Nothing
+                , runDetail = Nothing
+                , runDetailNotice = Nothing
+                , graph = Nothing
+                , graphNotice = Nothing
+                , stepRun = Nothing
+                , stepRunKey = Nothing
+                , stepRunNotice = Nothing
+                , graphViewport = Nothing
+                , graphDrag = Nothing
+                , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
+                , runProposal = Proposal.Loading
+                , runControl = RunControl.initial
+              }
+            , Task.attempt Focused (Browser.Dom.focus (runRowId key))
+            )
+
+
+{-| The id of a node of the graph, so closing the inspector can focus it.
+-}
+nodeElementId : String -> String
+nodeElementId step =
+    "mnemo-node-" ++ step
+
+
+{-| The id of a run's row in the list, so closing the run can focus it.
+-}
+runRowId : String -> String
+runRowId key =
+    "mnemo-run-" ++ key
 
 
 {-| Select a run in the runs view and fetch what the detail needs. A graph the

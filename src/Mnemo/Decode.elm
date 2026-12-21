@@ -321,6 +321,8 @@ type alias StepRunDetail =
     , status : String
     , attempt : Int
     , reason : Maybe String
+    , started : Maybe String
+    , ended : Maybe String
     , cardTokens : Int
     , promptTokens : Int
     , output : Maybe String
@@ -784,9 +786,9 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map4
-        (\detail outputText page trace ->
-            { detail | outputText = outputText, page = page, trace = trace }
+    D.map5
+        (\detail outputText page trace ( started, ended ) ->
+            { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended }
         )
         (D.map7
             (\key status attempt reason cardTokens promptTokens output ->
@@ -794,6 +796,8 @@ stepRunDetailDecoder =
                 , status = status
                 , attempt = attempt
                 , reason = reason
+                , started = Nothing
+                , ended = Nothing
                 , cardTokens = cardTokens
                 , promptTokens = promptTokens
                 , output = output
@@ -813,6 +817,10 @@ stepRunDetailDecoder =
         (D.oneOf [ D.field "output" outputTextDecoder, D.succeed Nothing ])
         (D.oneOf [ D.field "page" (D.nullable D.string), D.succeed Nothing ])
         (D.oneOf [ D.field "trace" (D.nullable traceSummaryDecoder), D.succeed Nothing ])
+        (D.map2 Tuple.pair
+            (D.oneOf [ D.field "started" (D.nullable D.string), D.succeed Nothing ])
+            (D.oneOf [ D.field "ended" (D.nullable D.string), D.succeed Nothing ])
+        )
 
 
 {-| The output of a step run as the panel shows it: `null` is no output, a

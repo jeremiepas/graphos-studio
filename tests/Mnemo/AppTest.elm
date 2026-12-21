@@ -182,6 +182,8 @@ proposalStepRun =
             , status = "passed"
             , attempt = 1
             , reason = Nothing
+            , started = Nothing
+            , ended = Nothing
             , cardTokens = 0
             , promptTokens = 0
             , output = Nothing
@@ -1177,7 +1179,7 @@ suite =
                         , \_ -> html |> Query.has [ Selector.text "Fit" ]
                         ]
                         ()
-            , test "the step panel sits beside the graph beside a complete legend" <|
+            , test "no side column with no node open, and a complete legend" <|
                 \_ ->
                     let
                         model =
@@ -1190,7 +1192,7 @@ suite =
                             App.view model |> Query.fromHtml
                     in
                     Expect.all
-                        [ \_ -> html |> Query.has [ Selector.class "mnemo-graph-side" ]
+                        [ \_ -> html |> Query.hasNot [ Selector.class "mnemo-graph-side" ]
                         , \_ -> html |> Query.has [ Selector.text "dependency" ]
                         , \_ -> html |> Query.has [ Selector.text "implied dependency" ]
                         , \_ -> html |> Query.has [ Selector.text "· fans out" ]
@@ -1537,6 +1539,8 @@ suite =
                             , status = "passed"
                             , attempt = 1
                             , reason = Nothing
+                            , started = Nothing
+                            , ended = Nothing
                             , cardTokens = 0
                             , promptTokens = 0
                             , output =

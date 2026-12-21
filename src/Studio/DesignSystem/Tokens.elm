@@ -519,7 +519,7 @@ stylesheet theme =
             ("width:18px;height:0;border:0;border-top:2px solid " ++ t.textMuted ++ ";border-radius:0")
         , rule ".mnemo-graph-layout"
             ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
-        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout{grid-template-columns:minmax(0,1fr) 300px}"
+        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout-split{grid-template-columns:minmax(0,1fr) minmax(360px,40%)}"
         , rule ".mnemo-graph-main" "min-width:0"
         , rule ".mnemo-graph-side" "min-width:0"
         , rule ".mnemo-graph-scroll" "overflow:hidden"
@@ -589,6 +589,19 @@ stylesheet theme =
         , rule ".mnemo-step-output:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-step-trace" ("display:flex;flex-wrap:wrap;align-items:baseline;gap:" ++ px t.s1)
         , rule ".mnemo-step-trace a:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+
+        -- mnemo-node-inspector: the inspector, its rows and the progress bar
+        , rule ".mnemo-inspector" "min-width:0"
+        , rule ".mnemo-inspector-title" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;margin:0 0 " ++ px t.s1)
+        , rule ".mnemo-inspector-row" ("display:flex;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm ++ ";overflow-wrap:anywhere")
+        , rule ".mnemo-inspector-row > .muted" "min-width:6.5rem;flex:none"
+        , rule ".mnemo-progress-bar" ("display:flex;gap:2px;height:1.25rem;margin-bottom:" ++ px t.s1)
+        , rule ".mnemo-progress-seg" ("display:flex;align-items:center;justify-content:center;min-width:1.5rem;font-size:" ++ px t.fontXs ++ ";color:" ++ t.accentText ++ ";border:2px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".mnemo-progress-passed" ("background:" ++ t.success ++ ";border-style:solid")
+        , rule ".mnemo-progress-failed" ("background:repeating-linear-gradient(45deg," ++ t.danger ++ " 0 4px," ++ t.surface ++ " 4px 6px);color:" ++ t.text ++ ";border-style:double")
+        , rule ".mnemo-progress-running" ("background:" ++ t.accent ++ ";border-style:dashed")
+        , rule ".mnemo-progress-waiting" ("background:" ++ t.warning ++ ";border-style:dotted")
+        , rule ".mnemo-progress-not-started" ("background:" ++ t.surfaceAlt ++ ";color:" ++ t.text ++ ";border-style:solid")
         , rule ".mnemo-rerun" ("margin-top:" ++ px t.s2 ++ ";display:flex;flex-direction:column;gap:" ++ px t.s1)
         , rule ".mnemo-run-controls" ("margin-bottom:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";background:" ++ t.surfaceAlt)
         ]

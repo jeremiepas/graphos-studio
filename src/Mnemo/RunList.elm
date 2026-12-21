@@ -18,7 +18,7 @@ import Mnemo.Heartbeats as Heartbeats
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (inlineNotice, noticeText, statusBadge, viewNotice)
-import Mnemo.State exposing (Model, Msg(..))
+import Mnemo.State exposing (Model, Msg(..), runRowId)
 import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Studio.DesignSystem.Components as UI
@@ -1416,6 +1416,7 @@ viewRun now selectedRun word run =
                    )
             )
         , A.type_ "button"
+        , A.id (runRowId run.key)
         , A.attribute "aria-pressed"
             (if selectedRun == Just run.key then
                 "true"

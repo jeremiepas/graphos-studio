@@ -6,18 +6,19 @@ render, the state and messages live in `Mnemo.State`.
 -}
 
 import Dict
-import Html exposing (Html, a, code, div, pre, span, text)
+import Html exposing (Html, a, code, div, span, text)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
+import Mnemo.Inspector as Inspector
 import Mnemo.Layout as Layout
-import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
+import Mnemo.Parts exposing (noticeText, viewNotice)
 import Mnemo.Proposal as Proposal
 import Mnemo.RunControl as RunControl
-import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId, rerunAvailability, stepOfOpenStepRun)
+import Mnemo.State exposing (Model, Msg(..), canWrite, graphViewportId, nodeElementId, rerunAvailability, stepOfOpenStepRun)
 import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Mnemo.Thread as Thread
@@ -532,6 +533,9 @@ viewGraph model graph =
                 Nothing ->
                     Dict.empty
 
+        inspectorOpen =
+            model.stepRunKey /= Nothing
+
         stepRunByStep =
             case model.runDetail of
                 Just detail ->
@@ -546,10 +550,28 @@ viewGraph model graph =
     in
     div []
         [ div [ A.class "mnemo-detail-title" ]
-            (viewRunTitle model graph)
+            (viewRunTitle model graph
+                ++ [ UI.iconButton
+                        { icon = "✕"
+                        , label = "Close the run"
+                        , enabled = True
+                        , onPress = CloseRun
+                        }
+                   ]
+            )
         , viewRequeue model
-        , div [ A.class "mnemo-graph-layout" ]
-            [ div [ A.class "mnemo-graph-main" ]
+        , div
+            [ A.class
+                ("mnemo-graph-layout"
+                    ++ (if inspectorOpen then
+                            " mnemo-graph-layout-split"
+
+                        else
+                            ""
+                       )
+                )
+            ]
+            (div [ A.class "mnemo-graph-main" ]
                 [ viewGraphToolbar viewport
                 , div [ A.class "mnemo-graph-scroll" ]
                     [ div [ A.id graphViewportId, A.class "mnemo-graph-viewport" ]
@@ -557,8 +579,13 @@ viewGraph model graph =
                     ]
                 , viewLegend model.theme
                 ]
-            , div [ A.class "mnemo-graph-side" ] [ viewStepRun model ]
-            ]
+                :: (if inspectorOpen then
+                        [ div [ A.class "mnemo-graph-side" ] [ Inspector.view model (viewStepRerun model) ] ]
+
+                    else
+                        []
+                   )
+            )
         ]
 
 
@@ -579,12 +606,11 @@ viewRunTitle model graph =
                     detail.run.workflow ++ " · " ++ Format.shortRunId detail.run.key
             in
             [ span [ A.class "mnemo-run-title" ] [ text name ]
-            , (if name == secondary then
+            , if name == secondary then
                 text ""
 
               else
                 span [ A.class "mnemo-run-subtitle", A.title detail.run.key ] [ text secondary ]
-              )
             , viewPullRequestLink (Format.pullRequest (Dict.values model.thread.stepRuns))
             ]
 
@@ -661,7 +687,7 @@ viewSvg model graph result viewport size positionById statusById stepRunByStep =
         ]
         [ Svg.g [ SA.transform (Layout.transform viewport) ]
             (List.map (viewEdge tokens positionById) graph.edges
-                ++ List.map (viewNode tokens statusById stepRunByStep) result.nodes
+                ++ List.map (viewNode tokens model.stepRunKey statusById stepRunByStep) result.nodes
             )
         ]
 
@@ -694,6 +720,9 @@ graphKeyDecoder =
             (\key ->
                 if List.member key [ "ArrowRight", "ArrowLeft", "ArrowUp", "ArrowDown" ] then
                     D.succeed (GraphKey key)
+
+                else if key == "Escape" then
+                    D.succeed GraphEscape
 
                 else
                     D.fail "ignored key"
@@ -731,8 +760,8 @@ viewEdge tokens positions edge =
             Svg.g [] []
 
 
-viewNode : Tokens.Tokens -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Layout.NodePosition -> Svg.Svg Msg
-viewNode tokens statusById stepRunByStep position =
+viewNode : Tokens.Tokens -> Maybe String -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Layout.NodePosition -> Svg.Svg Msg
+viewNode tokens openKey statusById stepRunByStep position =
     let
         status =
             Dict.get position.node.id statusById |> Maybe.withDefault "pending"
@@ -752,9 +781,24 @@ viewNode tokens statusById stepRunByStep position =
                         ""
                    )
 
+        selected =
+            case stepRun of
+                Just record ->
+                    openKey == Just record.key
+
+                Nothing ->
+                    False
+
         baseAttributes =
-            [ SA.class
+            [ A.id (nodeElementId position.node.id)
+            , SA.class
                 ("mnemo-node"
+                    ++ (if selected then
+                            " mnemo-node-selected"
+
+                        else
+                            ""
+                       )
                     ++ (if stepRun == Nothing then
                             ""
 
@@ -772,6 +816,13 @@ viewNode tokens statusById stepRunByStep position =
                 Just record ->
                     [ A.attribute "tabindex" "0"
                     , A.attribute "role" "button"
+                    , A.attribute "aria-pressed"
+                        (if selected then
+                            "true"
+
+                         else
+                            "false"
+                        )
                     , A.attribute "aria-label"
                         (position.node.id ++ ", " ++ statusText ++ ", open the step run")
                     , SE.onClick (OpenStepRun record.key)
@@ -787,8 +838,20 @@ viewNode tokens statusById stepRunByStep position =
             , SA.rx "6"
             , SA.ry "6"
             , SA.fill fill
-            , SA.stroke tokens.border
-            , SA.strokeWidth "1"
+            , SA.stroke
+                (if selected then
+                    tokens.focus
+
+                 else
+                    tokens.border
+                )
+            , SA.strokeWidth
+                (if selected then
+                    "3"
+
+                 else
+                    "1"
+                )
             ]
             []
         , Svg.text_
@@ -874,147 +937,10 @@ viewLegend theme =
         )
 
 
-viewStepRun : Model -> Html Msg
-viewStepRun model =
-    case model.stepRunNotice of
-        Just notice ->
-            viewNotice model notice
-
-        Nothing ->
-            case model.stepRun of
-                Nothing ->
-                    div [ A.class "muted" ]
-                        [ text "Select a step node with a step run to see its status, attempt and token use." ]
-
-                Just detail ->
-                    UI.panel "Step run"
-                        [ div [ A.class "mnemo-run-head" ]
-                            [ span [ A.class "mnemo-run-title" ] [ text detail.key ]
-                            , statusBadge detail.status
-                            ]
-                        , div [ A.class "mnemo-run-meta" ]
-                            [ text ("attempt " ++ String.fromInt detail.attempt) ]
-                        , div [ A.class "mnemo-run-tokens" ]
-                            [ span [ A.title (String.fromInt detail.cardTokens ++ " card tokens") ]
-                                [ text ("card " ++ Format.formatTokens (Just detail.cardTokens)) ]
-                            , span [ A.title (String.fromInt detail.promptTokens ++ " prompt tokens") ]
-                                [ text ("prompt " ++ Format.formatTokens (Just detail.promptTokens)) ]
-                            ]
-                        , case detail.reason of
-                            Nothing ->
-                                text ""
-
-                            Just reason ->
-                                div [ A.class "mnemo-run-meta" ] [ text ("reason " ++ reason) ]
-                        , viewStepRerun model
-                        , viewTraceLink detail
-                        , viewOutput detail
-                        ]
-
-
-{-| The step run's output, read-only: a string as its text, any other value
-pretty-printed, in a block that scrolls instead of growing the page, with a
-copy action. A step run with no output says so. -}
-viewOutput : Decode.StepRunDetail -> Html Msg
-viewOutput detail =
-    div [ A.class "mnemo-step-section" ]
-        (case detail.outputText of
-            Nothing ->
-                [ div [ A.class "mnemo-run-title" ] [ text "Output" ]
-                , div [ A.class "muted" ] [ text "This step run recorded no output." ]
-                ]
-
-            Just output ->
-                [ div [ A.class "mnemo-step-output-head" ]
-                    [ span [ A.class "mnemo-run-title" ] [ text "Output" ]
-                    , UI.copyButton
-                        { value = output
-                        , label = "Copy the output"
-                        , onPress = CopyDetail output
-                        }
-                    ]
-                , pre
-                    [ A.class "mnemo-step-output"
-                    , A.tabindex 0
-                    , A.attribute "role" "region"
-                    , A.attribute "aria-label" "Output of the step run"
-                    ]
-                    [ text output ]
-                ]
-        )
-
-
-{-| The link to the console's step-run page, which shows the model calls of the
-trace, opened in a new tab so the Mnemo page stays where it is. Without a
-`page` (an older console) the panel says the trace is not available and shows
-no link. -}
-viewTraceLink : Decode.StepRunDetail -> Html Msg
-viewTraceLink detail =
-    div [ A.class "mnemo-step-section mnemo-step-trace" ]
-        (span [ A.class "mnemo-run-title" ] [ text "Trace" ]
-            :: (case detail.page |> Maybe.andThen samePath of
-                    Nothing ->
-                        [ span [ A.class "muted" ] [ text "Not available: this console does not link the step run's page." ] ]
-
-                    Just page ->
-                        [ a
-                            [ A.href page
-                            , A.target "_blank"
-                            , A.rel "noopener noreferrer"
-                            , A.class "mnemo-run-pr"
-                            , A.attribute "aria-label" "Open the step run's trace in a new tab"
-                            ]
-                            [ text "Open the trace ↗" ]
-                        , span [ A.class "mnemo-run-meta" ] [ text (traceText detail.trace) ]
-                        ]
-               )
-        )
-
-
-{-| A `page` is used as a link only when it is a path on the console's own
-origin: it starts with one `/`. Anything else is shown as not available.
--}
-samePath : String -> Maybe String
-samePath page =
-    if String.startsWith "/" page && not (String.startsWith "//" page) then
-        Just page
-
-    else
-        Nothing
-
-
-traceText : Maybe Decode.TraceSummary -> String
-traceText maybeTrace =
-    case maybeTrace of
-        Nothing ->
-            "no trace was recorded; the page shows the card and the output"
-
-        Just trace ->
-            trace.mode
-                ++ " · "
-                ++ String.fromInt trace.modelCalls
-                ++ (if trace.modelCalls == 1 then
-                        " model call"
-
-                    else
-                        " model calls"
-                   )
-                ++ (if trace.content then
-                        " · content recorded"
-
-                    else
-                        case trace.unavailable of
-                            Just why ->
-                                " · " ++ why
-
-                            Nothing ->
-                                ""
-                   )
-
-
 {-| Rerun step, for the step run open in the panel: absent for a step that never
 ran, runs or waits; disabled with the reason for a cancelled or held run or a
-missing name. -}
+missing name.
+-}
 viewStepRerun : Model -> Html Msg
 viewStepRerun model =
     case ( model.selectedRun, stepOfOpenStepRun model ) of
@@ -1037,7 +963,8 @@ viewStepRerun model =
 
 
 {-| Put back in queue, in the header of a failed run, with what it does said
-next to it. -}
+next to it.
+-}
 viewRequeue : Model -> Html Msg
 viewRequeue model =
     case model.selectedRun of
