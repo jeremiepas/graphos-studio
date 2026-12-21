@@ -54,46 +54,6 @@ refetching the trace.
 - **WHEN** a poll changes a running step to passed while the inspector is open
 - **THEN** the Progress figures change and the trace is not fetched again
 
-### Requirement: The inspector shows the trace of the step run
-
-When the inspector opens a step run, the page SHALL fetch `/api/step-runs/<step-run>/trace` once
-and show a **Trace** section. With calls, it SHALL list one collapsible entry per model call in
-order, headed by its index, duration, prompt and completion tokens and finish reason when
-recorded, and holding, each under its own label, the **Prompt** (every message with its role),
-the **Thinking** (the call's reasoning, and an assistant message's reasoning), the **Tool calls**
-(each with its name, its arguments pretty-printed when they are JSON, and its output, or "no
-output recorded") and the **Response**. The last call SHALL be expanded and the others collapsed
-when the section opens. A call or trace cut by mnemo's byte caps SHALL say it was truncated and
-show the kept beginning. Every text SHALL be rendered as plain text, in a block that scrolls
-instead of growing the page, with a copy action. With no calls, the section SHALL show the
-`unavailable` reason the route answered, the tool calls of the metadata when there are any, and
-that the content is recorded only when mnemo's `trace.mode` is `content`. The section SHALL keep
-the "Open the trace ↗" link to the console's step-run page. A failed fetch SHALL show a notice in
-the section and leave the rest of the inspector usable.
-
-#### Scenario: A content trace
-
-- **WHEN** the person opens a node whose trace answer holds two calls, the second with reasoning,
-  a tool call `read_file` with arguments `{"path":"a.md"}` and output `ok`, and a response
-- **THEN** the Trace section lists call 1 collapsed and call 2 expanded, showing its prompt with
-  roles, its thinking, `read_file` with the pretty-printed arguments and `ok`, and its response
-
-#### Scenario: Metadata only
-
-- **WHEN** the trace answer has no calls and `unavailable` says the content was not recorded
-- **THEN** the section shows that reason, the metadata tool calls, and that content needs
-  `trace.mode: content`
-
-#### Scenario: A model wrote markup
-
-- **WHEN** a response holds `<script>alert(1)</script>`
-- **THEN** the page shows those characters as text and runs nothing
-
-#### Scenario: Trace route fails
-
-- **WHEN** the trace route answers `503`
-- **THEN** the Trace section shows the notice and the Status and Progress sections stay shown
-
 ### Requirement: The inspector and the graph view can be closed
 
 The inspector's close control, or Escape while focus is in the inspector, SHALL close it: the

@@ -24,7 +24,7 @@ without the console tab. Nothing here is measured.
     card and prompt tokens, and the number of model and tool calls from the trace summary.
   - **Progress**: the run's progress (how many steps passed, failed, are running or waiting, out of
     the total), with this node's place in it.
-  - **Trace**: fetched from the new route when the inspector opens a step run. It shows one
+  - **Trace** (moved to `mnemo-node-chat` on 2026-12-21; the inspector keeps the summary and the link): fetched from the new route when the inspector opens a step run. It shows one
     collapsible entry per model call in order, each with its duration and tokens, its **prompt**
     (the messages and their roles), its **thinking** (the reasoning), its **tool calls** (name,
     arguments, output) and its **response**. When the content is not available it shows the

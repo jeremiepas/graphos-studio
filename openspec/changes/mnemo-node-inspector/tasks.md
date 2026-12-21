@@ -27,29 +27,13 @@
       SVG. Verify: the app tests for the passed and running scenarios, and the existing rerun and
       output tests stay green.
 
-## 3. The trace (after poc-graphos `step-run-trace-route` is merged)
+## 3. Finish
 
-- [ ] 3.1 Copy `step-run-trace.json` and `step-run-trace-sizes.json` byte for byte from
-      `poc-graphos` `mnemo/test/fixtures/console-api/` into `tests/Mnemo/fixtures/`, and list them
-      in `.scripts/mnemo-fixture-check.sh`. Verify: the script passes with `POC_GRAPHOS_DIR` set.
-- [ ] 3.2 Write failing decoder tests for `Decode.stepRunTrace` on both fixtures (calls, roles,
-      reasoning, tool call arguments and output, `truncated`, `unavailable`). Then implement it.
-- [ ] 3.3 Add `Api.getStepRunTrace` and the `TraceState` union in `State`. `OpenStepRun` fetches
-      the step run and the trace. A late answer for another key is dropped, and a poll never
-      refetches. Verify: tests for the late-answer and poll scenarios.
-- [ ] 3.4 Render the Trace section in `Inspector.elm`: a `<details>` per call (the last one open)
-      with Prompt, Thinking, Tool calls (arguments pretty-printed when they are JSON) and Response.
-      Each block is a scrolling `pre`, as text, with a copy action. Add the truncated notes, the
-      unavailable state (the reason, the metadata tool calls, the `trace.mode: content` hint), a
-      Reload trace button and the kept "Open the trace ↗" link. Verify: app tests for the content,
-      metadata-only, markup-as-text and route-failure scenarios.
+The trace of a step run moved to the change `mnemo-node-chat` (2026-12-21): the person asked for the
+live chat of the selected node under the graph instead of a Trace section in the inspector.
 
-## 4. Finish
-
-- [ ] 4.1 Bump `dev-stack/pins.json` mnemo to the merge commit of `step-run-trace-route` and run
-      `devenv tasks run dev-stack:fetch`. Verify: `devenv tasks run dev-stack:check` passes.
-- [ ] 4.2 Check in the browser on the dev stack, with a run whose space has `trace.mode: content`:
-      open a node, read a call, close the inspector, close the run, and use Escape twice. Take
-      screenshots for the PR, and adjust the side width (design decision 8) if the text is cramped.
-- [ ] 4.3 Update the README Mnemo section. Rebuild `public/studio.js` the way the repo does. All
-      tests are green and `openspec validate mnemo-node-inspector --strict` passes.
+- [x] 3.1 Check in the browser on a real run: open a node, close the inspector, close the run,
+      Escape twice. Done on 2026-12-21 on `openspec-release-20261201T124917-e8d2` (headless
+      screenshots, port 7496).
+- [ ] 3.2 Update the README Mnemo section. All tests are green and
+      `openspec validate mnemo-node-inspector --strict` passes.
