@@ -142,7 +142,7 @@ base =
 
 open : String -> State.Model -> State.Model
 open step model =
-    State.update (State.OpenStepRun (stepRunKey step)) model |> Tuple.first
+    State.update (State.SelectNode step) model |> Tuple.first
 
 
 answer : String -> String -> State.Model -> State.Model

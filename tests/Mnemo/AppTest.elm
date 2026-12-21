@@ -1014,7 +1014,7 @@ suite =
                     App.view { modelWithSession | sessionExpired = True }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "The session expired" ]
-            , test "a node with a step run is reachable and clickable" <|
+            , test "every node of the graph is reachable and clickable" <|
                 \_ ->
                     let
                         graph =
@@ -1029,8 +1029,11 @@ suite =
                     in
                     App.view model
                         |> Query.fromHtml
-                        |> Query.findAll [ Selector.attribute (A.attribute "tabindex" "0") ]
-                        |> Query.count (\count -> Expect.equal 3 count)
+                        |> Query.findAll
+                            [ Selector.attribute (A.attribute "role" "button")
+                            , Selector.attribute (A.attribute "tabindex" "0")
+                            ]
+                        |> Query.count (\count -> Expect.equal 4 count)
             , test "the graph is drawn with the viewport transform and the zoom controls" <|
                 \_ ->
                     let

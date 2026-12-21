@@ -35,9 +35,53 @@ approvalStepRun =
     "steprun|poc|waiting-1/gate/-/1"
 
 
+otherStepRun : String
+otherStepRun =
+    "steprun|poc|waiting-1/other/-/1"
+
+
+stepRunKeyOf : String -> String
+stepRunKeyOf id =
+    case id of
+        "ask" ->
+            questionStepRun
+
+        "gate" ->
+            approvalStepRun
+
+        _ ->
+            otherStepRun
+
+
+stepIdOf : String -> String
+stepIdOf key =
+    if key == questionStepRun then
+        "ask"
+
+    else if key == approvalStepRun then
+        "gate"
+
+    else
+        "other"
+
+
 step : String -> String -> Decode.Step
 step id status =
-    { id = id, status = status, reason = Nothing, stepRuns = [], gate = Nothing }
+    { id = id
+    , status = status
+    , reason = Nothing
+    , stepRuns =
+        [ { key = stepRunKeyOf id
+          , item = Nothing
+          , attempt = 1
+          , status = status
+          , reason = Nothing
+          , started = "2026-11-22T00:00:00Z"
+          , ended = Nothing
+          }
+        ]
+    , gate = Nothing
+    }
 
 
 inbox : List Decode.Decision
@@ -97,11 +141,11 @@ openOn stepRun =
     { base
         | session = Just (Decode.Session "console" [ "console" ] 2 "csrf")
         , selectedRun = Just runKey
-        , runDetail = Just { run = run, steps = [ step "ask" "waiting", step "gate" "waiting" ] }
+        , runDetail = Just { run = run, steps = [ step "ask" "waiting", step "gate" "waiting", step "other" "done" ] }
         , graph = Just (Decode.Graph runKey "dev-plan" [] [])
         , proposal = { proposal | by = "ana" }
         , thread = { thread | inbox = inbox }
-        , stepRunKey = Just stepRun
+        , selectedStep = Just (stepIdOf stepRun)
         , stepRun = Just (detailOf stepRun)
     }
 
@@ -185,7 +229,7 @@ suite =
                     model =
                         openOn approvalStepRun
                 in
-                App.view { model | stepRunKey = Nothing, stepRun = Nothing }
+                App.view { model | selectedStep = Nothing, stepRun = Nothing }
                     |> Query.fromHtml
                     |> Query.hasNot [ Selector.text "Approve" ]
         , test "an approval sends one write and is shown after the console recorded it" <|

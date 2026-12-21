@@ -120,7 +120,7 @@ modelWith by runStatus stepStatus =
         | session = Just session
         , selectedRun = Just "run|poc|w-ctl"
         , runDetail = Just (withStepStatus "b" stepStatus (detailWith runStatus))
-        , stepRunKey = Just "steprun|poc|w-ctl/b/-/1"
+        , selectedStep = Just "b"
         , stepRun = Just (stepRunWith "steprun|poc|w-ctl/b/-/1" stepStatus)
         , proposal = { proposal | by = by }
     }
@@ -314,7 +314,7 @@ suite =
                                 |> Tuple.first
                     in
                     Expect.all
-                        [ \m -> Expect.equal ( m.selectedRun, m.stepRunKey ) ( Just "run|poc|w-ctl", Just "steprun|poc|w-ctl/b/-/1" )
+                        [ \m -> Expect.equal ( m.selectedRun, m.selectedStep ) ( Just "run|poc|w-ctl", Just "b" )
                         , \m -> Expect.equal (RunControl.isSending m.runControl) False
                         , \m -> Expect.equal (Maybe.map (.run >> .status) m.runDetail) (Just "failed")
                         , \m ->

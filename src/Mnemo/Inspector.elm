@@ -21,7 +21,7 @@ import Mnemo.Decode as Decode
 import Mnemo.Format as Format
 import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
 import Mnemo.Proposal as Proposal
-import Mnemo.State exposing (Model, Msg(..), canWrite, stepOfOpenStepRun)
+import Mnemo.State exposing (Model, Msg(..), canWrite, shownStepRunKey)
 import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Mnemo.Thread as Thread
@@ -79,7 +79,7 @@ view : Model -> Html Msg -> Html Msg
 view model rerun =
     let
         step =
-            stepOfOpenStepRun model
+            model.selectedStep
     in
     div
         [ A.class "mnemo-inspector panel"
@@ -126,8 +126,8 @@ escapeDecoder =
 viewHeader : Model -> Maybe String -> Html Msg
 viewHeader model step =
     div [ A.class "mnemo-run-head" ]
-        [ span [ A.class "mnemo-run-title", A.title (Maybe.withDefault "" model.stepRunKey) ]
-            [ text (Maybe.withDefault (Maybe.withDefault "Step run" model.stepRunKey) step) ]
+        [ span [ A.class "mnemo-run-title", A.title (Maybe.withDefault "" (shownStepRunKey model)) ]
+            [ text (Maybe.withDefault (Maybe.withDefault "Step run" (shownStepRunKey model)) step) ]
         , span [ A.class "mnemo-orchestrator-badges" ]
             [ case model.stepRun of
                 Just detail ->
@@ -152,7 +152,7 @@ answer schema, then the name field and the answer control.
 -}
 viewDecisionSection : Model -> Html Msg
 viewDecisionSection model =
-    case model.stepRunKey |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
+    case shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
         Nothing ->
             text ""
 
