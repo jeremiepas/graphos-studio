@@ -32,6 +32,8 @@ port module Mnemo.Api exposing
     , getSession
     , getSpaces
     , getStepRun
+    , getStepRunTranscript
+    , transcriptUrl
     , getWorkflows
     , rerun
     , saveNote
@@ -308,6 +310,20 @@ getStepRun key toMsg =
     Http.get
         { url = "/api/step-runs/" ++ Url.percentEncode key
         , expect = expectJson Decode.stepRunDetailDecoder toMsg
+        }
+
+
+transcriptUrl : String -> Int -> String
+transcriptUrl key after =
+    "/api/step-runs/" ++ Url.percentEncode key ++ "/transcript?after=" ++ String.fromInt after
+
+
+{-| One page of a step run's transcript: the turns from index `after`. -}
+getStepRunTranscript : String -> Int -> (Result Error Decode.Transcript -> msg) -> Cmd msg
+getStepRunTranscript key after toMsg =
+    Http.get
+        { url = transcriptUrl key after
+        , expect = expectJson Decode.transcriptDecoder toMsg
         }
 
 

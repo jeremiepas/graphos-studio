@@ -1,0 +1,10 @@
+{
+  "key": "steprun|poc|w-ins/s4/-/1",
+  "status": "passed",
+  "live": false,
+  "source": "none",
+  "turns": [],
+  "next": 0,
+  "truncated": false,
+  "unavailable": "this step run started before transcripts existed"
+}

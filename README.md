@@ -269,11 +269,27 @@ The decoder is tested against a fixture copied byte for byte from `poc-graphos`
 fixture showed, and the live check, are in
 `openspec/changes/mnemo-proposal-summary/verification.md`.
 
-### Step run panel and reruns
+### Node inspector, step run panel and reruns
 
-`mnemo-step-run-actions`. Clicking a node with a step run (or pressing Enter or
-Space on it) opens the step run panel. Besides the status, attempt, tokens and
-reason, it shows:
+`mnemo-node-inspector` (part 1). Clicking a node with a step run (or pressing
+Enter or Space on it) opens the node inspector beside the graph (below it on a
+narrow screen; a `clamp(380px, 32vw, 520px)` panel from 1100 px). Its header has the step, the
+status badge and "Close the node inspector". A **Status** section shows the
+status, reason, attempt, started and ended times, the duration (or "running
+for" while there is no end), the card and prompt tokens and the model and tool
+call counts. A **Progress** section counts the run's steps passed, failed,
+running, waiting and not started, as text and as a bar whose segments differ by
+border and pattern as well as colour, and says "step n of N". The selected node
+is outlined. With no node open the graph takes the full width.
+
+Escape in the inspector closes it; Escape on the graph, with no inspector open,
+or "Close the run" in the graph header, clears the selected run and gives the
+run list back the page. Focus returns to the node, then to the run's row.
+Closing writes nothing, keeps the zoom and pan, and a late answer for a closed
+step run or run is dropped. The trace section of part 2 reads
+`/api/step-runs/<step-run>/trace`; until then the section keeps the link below.
+
+`mnemo-step-run-actions`. The inspector also shows:
 
 - **Output**: the step run's `output`, read-only, a string as its text and any
   other JSON value pretty-printed, in a block that scrolls instead of growing
@@ -406,6 +422,10 @@ is applied in `poc-graphos`, are in
 their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
+
+The transcript fixtures of `mnemo-node-chat` in
+`tests/Mnemo/fixtures/provisional/step-run-transcript/` are provisional too: written by hand from the
+`delegate-live-transcript` contract of poc-graphos, until part 2 of the change copies the files mnemo emits.
 
 ### Every space
 

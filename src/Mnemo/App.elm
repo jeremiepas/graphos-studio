@@ -69,15 +69,33 @@ view model =
         [ Html.node "style" [] [ text (Tokens.stylesheet model.theme) ]
         , viewHeader model
         , div [ A.class "mnemo-main" ]
-            [ viewSpaces model
-            , viewRuns model
-            , if model.listView == "deliveries" then
-                viewDeliveryDetail model
+            (viewColumns model
+                ++ [ if model.listView == "deliveries" then
+                        viewDeliveryDetail model
 
-              else
-                viewDetail model
-            ]
+                     else
+                        viewDetail model
+                   ]
+            )
         ]
+
+
+{-| The spaces and runs columns, hidden while a run is selected (focus mode):
+the graph, the proposal and the thread then take the page, and closing the run
+brings the columns back.
+-}
+viewColumns : Model -> List (Html Msg)
+viewColumns model =
+    if focusMode model then
+        []
+
+    else
+        [ viewSpaces model, viewRuns model ]
+
+
+focusMode : Model -> Bool
+focusMode model =
+    model.selectedRun /= Nothing && model.listView /= "deliveries"
 
 
 viewHeader : Model -> Html Msg

@@ -14,6 +14,7 @@ module Mnemo.Layout exposing
     , panStep
     , sizeOrDefault
     , transform
+    , viewportHeight
     , zoomAt
     )
 
@@ -131,14 +132,34 @@ margin =
     32
 
 
+{-| The most columns a band holds before the layers wrap into another band
+(`maxColumns`), and the gap between two bands.
+-}
+maxColumns : Int
+maxColumns =
+    5
+
+
+bandGap : Int
+bandGap =
+    56
+
+
+{-| A node's column is its layer and its row its order in the layer, as long as
+the graph is not much wider than tall. A long chain (more layers than
+`maxColumns` and more than twice the widest layer's row count) wraps into
+bands of equal width that read like a snake: odd bands run right to left, so
+the last column of a band sits above the first of the next and the edge between
+them stays short. Edges are drawn between node centres, so they stay correct.
+-}
 layout : Graph -> Layout
 layout graph =
     let
         indexed =
             Tuple.second (List.foldl indexNode ( Dict.empty, [] ) graph.nodes)
 
-        maxLayer =
-            List.foldl (\node current -> max current node.layer) 0 graph.nodes
+        layerCount =
+            List.foldl (\node current -> max current (node.layer + 1)) 0 graph.nodes
 
         rowCounts =
             List.foldl
@@ -151,12 +172,60 @@ layout graph =
         maxRows =
             Dict.foldl (\_ count current -> max current count) 0 rowCounts
 
+        wraps =
+            layerCount > maxColumns && layerCount > 2 * maxRows
+
+        bands =
+            if wraps then
+                (layerCount + maxColumns - 1) // maxColumns
+
+            else
+                1
+
+        perBand =
+            if wraps then
+                (layerCount + bands - 1) // bands
+
+            else
+                max 1 layerCount
+
+        rowsOfLayer layer =
+            Dict.get layer rowCounts |> Maybe.withDefault 0
+
+        bandRows band =
+            List.range (band * perBand) (band * perBand + perBand - 1)
+                |> List.map rowsOfLayer
+                |> List.maximum
+                |> Maybe.withDefault 0
+                |> max 1
+
+        bandHeight band =
+            bandRows band * nodeHeight + (bandRows band - 1) * rowGap
+
+        bandTop band =
+            margin
+                + List.sum (List.map (\earlier -> bandHeight earlier + bandGap) (List.range 0 (band - 1)))
+
+        columnOf layer =
+            let
+                inBand =
+                    modBy perBand layer
+            in
+            if odd (layer // perBand) then
+                perBand - 1 - inBand
+
+            else
+                inBand
+
+        odd n =
+            modBy 2 n == 1
+
         positions =
             List.map
                 (\( node, row ) ->
                     { node = node
-                    , x = margin + node.layer * (nodeWidth + columnGap)
-                    , y = margin + row * (nodeHeight + rowGap)
+                    , x = margin + columnOf node.layer * (nodeWidth + columnGap)
+                    , y = bandTop (node.layer // perBand) + row * (nodeHeight + rowGap)
                     }
                 )
                 indexed
@@ -167,14 +236,13 @@ layout graph =
             0
 
         else
-            margin * 2 + nodeWidth + maxLayer * (nodeWidth + columnGap)
-
+            margin * 2 + nodeWidth + (perBand - 1) * (nodeWidth + columnGap)
     , height =
         if List.isEmpty graph.nodes then
             0
 
         else
-            margin * 2 + maxRows * nodeHeight + (maxRows - 1) * rowGap
+            bandTop (bands - 1) + bandHeight (bands - 1) + margin
     }
 
 
@@ -191,6 +259,20 @@ indexNode node ( seen, acc ) =
 
 
 -- VIEWPORT
+
+
+{-| The height, in pixels, the graph's viewport asks for at a given width: what
+the layout needs at the scale that fits its width (never above 100%), at least
+240 px. The page caps it at 70% of the window height, so the viewport follows
+the content instead of keeping a fixed height.
+-}
+viewportHeight : Float -> Layout -> Float
+viewportHeight width box =
+    if box.width <= 0 || box.height <= 0 || width <= 0 then
+        240
+
+    else
+        max 240 (toFloat box.height * min 1 (width / toFloat box.width))
 
 
 {-| Scale and center the whole graph in the viewport. An empty layout keeps the

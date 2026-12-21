@@ -91,12 +91,16 @@ stepRunWith key status =
     , status = status
     , attempt = 1
     , reason = Nothing
+    , started = Nothing
+    , ended = Nothing
     , cardTokens = 0
     , promptTokens = 0
     , output = Nothing
     , outputText = Nothing
     , page = Nothing
     , trace = Nothing
+    , log = Nothing
+    , logPruned = False
     }
 
 
