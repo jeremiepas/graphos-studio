@@ -309,8 +309,11 @@ viewAction model action =
 
 
 {-| Whether an action can be pressed now. A control already sending disables
-every action that posts or asks a control, not Debug. Accept and Answer need the
-form of the decision to be ready, Rerun and Negotiate the rerun rules. -}
+every action that posts or asks a control, not Debug. Stop, Rerun and Negotiate
+open the panel that asks for the name, the reason or the note, so they are
+pressed before those are typed: the confirmation inside the panel is what waits
+for them. Accept and Answer need the form of the decision to be ready, and are
+not offered again once the console answered or refused that write. -}
 actionEnabled : Model -> NodeActions.Action -> Bool
 actionEnabled model action =
     let
@@ -320,35 +323,52 @@ actionEnabled model action =
         decision =
             shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox)
 
-        rerunTarget =
-            case model.selectedStep of
-                Just step ->
-                    RunControl.RerunStep step
+        -- A decision already answered is not sent again before a poll brings
+        -- the inbox back: one click, one write.
+        settled =
+            case shownStepRunKey model of
+                Just key ->
+                    case Thread.writeFor key model.thread of
+                        Thread.WriteSending ->
+                            True
+
+                        Thread.WriteDone _ ->
+                            True
+
+                        Thread.WriteRefused _ ->
+                            True
+
+                        _ ->
+                            False
 
                 Nothing ->
-                    RunControl.RerunStep ""
+                    False
 
-        rerunOffered =
-            rerunAvailability rerunTarget model == RunControl.Offered
+        offered target =
+            rerunAvailability target model /= RunControl.Absent
+
+        rerunTarget =
+            RunControl.RerunStep (Maybe.withDefault "" model.selectedStep)
     in
     case action of
         NodeActions.Debug ->
             True
 
         NodeActions.Stop ->
-            not sending && not (String.isEmpty (String.trim model.proposal.by))
+            not sending && offered RunControl.CancelRun
 
         NodeActions.Run ->
             not sending
 
         NodeActions.Rerun ->
-            not sending && rerunOffered
+            not sending && offered rerunTarget
 
         NodeActions.Negotiate ->
-            not sending && rerunOffered
+            not sending && offered rerunTarget
 
         NodeActions.Accept ->
             not sending
+                && not settled
                 && (case decision of
                         Just item ->
                             item.kind == Decode.Approval && not (String.isEmpty (String.trim model.proposal.by))
@@ -359,6 +379,7 @@ actionEnabled model action =
 
         NodeActions.Answer ->
             not sending
+                && not settled
                 && (case decision of
                         Just item ->
                             item.kind == Decode.Question
@@ -535,10 +556,17 @@ viewSendBackPanel model detail step withNote =
                     ]
               ]
             , case availability of
+                RunControl.Absent ->
+                    [ div [ A.class "muted" ]
+                        [ text
+                            "The console no longer offers this rerun: the step or the run changed. Dismiss and reopen the node."
+                        ]
+                    ]
+
                 RunControl.Disabled why ->
                     [ div [ A.class "muted" ] [ text why ] ]
 
-                _ ->
+                RunControl.Offered ->
                     []
             , viewPhase model detail.run target
             ]

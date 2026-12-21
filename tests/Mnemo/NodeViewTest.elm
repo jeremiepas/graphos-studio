@@ -353,7 +353,77 @@ suite =
                             ]
             ]
         , describe "the controls"
-            [ test "Stop opens a confirmation that names the run and asks a reason" <|
+            [ test "Stop opens its confirmation before a name is typed" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "running" False) "running" [ stepRunWith "join" "running" ] []
+
+                        proposal =
+                            base.proposal
+
+                        unnamed =
+                            { base | proposal = { proposal | by = "" } }
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Stop) unnamed
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Cancel the whole run" ]
+                            , Query.has [ Selector.tag "button", Selector.disabled True, Selector.text "Cancel the run" ]
+                            ]
+            , test "Rerun opens its confirmation before a name is typed" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+
+                        proposal =
+                            base.proposal
+
+                        unnamed =
+                            { base | proposal = { proposal | by = "" } }
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Rerun) unnamed
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Rerun the step" ]
+                            , Query.has [ Selector.text "Type your name to rerun: every write names who made it." ]
+                            , Query.has [ Selector.tag "button", Selector.disabled True, Selector.text "Rerun the step" ]
+                            ]
+            , test "a recorded approval is not sent again from the rail" <|
+                \_ ->
+                    let
+                        approved =
+                            modelOn "join" (runOf "waiting" False) "waiting" [ stepRunWith "join" "waiting" ] (decisionFor "join")
+
+                        written =
+                            { approved
+                                | stepRun = Just (detailWith [])
+                                , thread =
+                                    Thread.setWrite (stepRunKey "join")
+                                        (Thread.WriteDone
+                                            { status = 200
+                                            , message = ""
+                                            , author = Just "ana"
+                                            , time = Just "2026-11-22T00:00:00Z"
+                                            }
+                                        )
+                                        approved.thread
+                            }
+                    in
+                    App.view written
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.tag "button", Selector.disabled True, Selector.text "Accept" ]
+                            , Query.has [ Selector.text "The console recorded the approval of ana at 2026-11-22T00:00:00Z." ]
+                            ]
+            , test "Stop opens a confirmation that names the run and asks a reason" <|
                 \_ ->
                     let
                         ( opened, _ ) =
