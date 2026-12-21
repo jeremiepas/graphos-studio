@@ -233,16 +233,16 @@ python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:
 The page reads `/api/session` (the spaces, the selected space, the poll
 interval and the CSRF token), `/api/runs`, `/api/runs/<run>`,
 `/api/runs/<run>/graph`, `/api/runs/<run>/proposal`,
-`/api/step-runs/<step-run>`, `/api/workflows`,
+`/api/step-runs/<step-run>`, `/api/step-runs/<step-run>/trace`, `/api/workflows`,
 `/api/inbox`, `/api/orchestrator`, `/api/orchestrators`, `/api/spaces`,
 `/api/deliveries` and `/api/deliveries/<issue>`. Its writes are
 `POST /api/session/space` with `X-CSRF-Token` (the space selection, which also
 takes the note of a space and its tags), `POST /api/runs` (the start of a run),
 `POST /inbox/<step-run>/answer` or `/approve` (a question or a gate), the
 Start, Stop and Beat now of an orchestrator described below, the approval
-of a delivery described below, and `POST /api/runs/<run>/rerun` (the two
-reruns described below). The selection and the CSRF token live in the
-console session, not in the browser. A failed read keeps the last data and
+of a delivery described below, and `POST /api/runs/<run>/rerun`, `/cancel` and
+`/resume` (the two reruns and the controls of a run described below). The
+selection and the CSRF token live in the console session, not in the browser. A failed read keeps the last data and
 offers a retry; a `403` refuses a note a space will not hold, and an empty note
 with no session clears.
 
@@ -269,37 +269,67 @@ The decoder is tested against a fixture copied byte for byte from `poc-graphos`
 fixture showed, and the live check, are in
 `openspec/changes/mnemo-proposal-summary/verification.md`.
 
-### Node inspector, step run panel and reruns
+### Node view, action rail and Debug
 
-`mnemo-node-inspector` (part 1). Clicking a node with a step run (or pressing
-Enter or Space on it) opens the node inspector beside the graph (below it on a
-narrow screen; a `clamp(380px, 32vw, 520px)` panel from 1100 px). Its header has the step, the
-status badge and "Close the node inspector". A **Status** section shows the
-status, reason, attempt, started and ended times, the duration (or "running
-for" while there is no end), the card and prompt tokens and the model and tool
-call counts. A **Progress** section counts the run's steps passed, failed,
-running, waiting and not started, as text and as a bar whose segments differ by
-border and pattern as well as colour, and says "step n of N". The selected node
-is outlined. With no node open the graph takes the full width.
+`mnemo-node-view` (part 2). Clicking any node (or pressing Enter or Space on it)
+opens the node view beside the graph (below it on a narrow screen; a
+`clamp(380px, 32vw, 520px)` panel from 1100 px). Its header has the step and the
+status badge, with "Close the node view". Under it the view shows the step's
+executor (and that it fans out), the list of attempts and items with the shown
+one marked, and for the shown step run the Status, Grants, Progress, Output and
+Trace sections. A step with no step run says "This step has not run." and
+requests none. The selected node is outlined. With no node open the graph takes
+the full width.
 
-Escape in the inspector closes it; Escape on the graph, with no inspector open,
-or "Close the run" in the graph header, clears the selected run and gives the
-run list back the page. Focus returns to the node, then to the run's row.
-Closing writes nothing, keeps the zoom and pan, and a late answer for a closed
-step run or run is dropped. The trace section of part 2 reads
-`/api/step-runs/<step-run>/trace`; until then the section keeps the link below.
+The **action rail** sits at the right of the node view (above its content below
+1100 px), in this order: *Stop*, *Run*, *Rerun*, *Accept* (or *Answer* for a
+question), *Negotiate*, *Debug*. An action is shown only when the node's state
+allows it, and each carries a help text. *Stop* cancels the whole run, not the
+step alone, and asks for a reason; *Run* resumes a stopped or abandoned run;
+*Rerun* lists the step and every step that depends on it before the
+confirmation. *Accept* and *Answer* post the thread's own approval or answer for
+the waiting step run, with the name above the graph. *Negotiate* sends a
+finished step back with a note (required: blank disables the confirmation) and
+shows the note on the new attempt's grant; for a waiting approval that offers
+changes it opens the request for changes instead. A control pending for the run
+disables the rail's control actions, and a control pending in the rail disables
+the header's, until the console answers; *Debug* stays reachable.
 
-`mnemo-step-run-actions`. The inspector also shows:
+The **Debug view** takes the place of the run graph, with the node view kept
+beside it. It draws the step, every step it depends on and every step that
+depends on it, with the edges between them (an implied edge dashed), each with
+its status as colour and text, and marks the debugged node. A step that has not
+finished names the ancestors that block it, with their statuses. Selecting a
+step makes it the debugged node. *Back to the run graph*, or Escape, closes
+Debug and restores the run graph at the zoom and pan it had. Below the
+dependencies, the **Dialog with the model** reads
+`/api/step-runs/<step-run>/trace` when Debug opens, when the shown step run
+changes and on **Reload** (never before Debug, never polled). Each call is
+numbered in a `details` block, the last open, with its messages and roles, then
+the response, the reasoning and each tool call's name and output. A trace whose
+mode kept no content, one the console marks unavailable, a step run that made no
+call, a step with no step run and a `404` each say so in words; every text is
+shown as text in a scrollable block, so nothing it holds runs or is followed.
+
+Escape closes Debug first, then the node view; Escape on the graph, with no node
+view or Debug open, or "Close the run" in the graph header, clears the selected
+run and gives the run list back the page. Focus returns to the node, then to the
+run's row. Closing writes nothing, keeps the zoom and pan, and a late answer for
+a closed step run or run is dropped.
+
+`mnemo-step-run-actions`. The node view also shows:
 
 - **Output**: the step run's `output`, read-only, a string as its text and any
   other JSON value pretty-printed, in a block that scrolls instead of growing
   the page, with a copy action; "This step run recorded no output." otherwise.
-- **Trace**: a link to the console's step-run page (`page` of
-  `/api/step-runs/<step-run>`), which shows the model calls, opened in a new tab
+- **Trace**: the dialog described above, plus a link to the console's step-run
+  page (`page` of `/api/step-runs/<step-run>`), opened in a new tab
   (`rel="noopener noreferrer"`), with the trace mode, the number of model calls
   and whether content was recorded. A console older than `poc-graphos`
   `console-step-run-links` gives no `page`: the panel says the trace is not
   available and shows no link.
+- **Grants**: for a step run the console sent back, who asked for it, when, and
+  the note.
 - **Rerun step**, for a `failed` or `passed` step run: `POST
   /api/runs/<run>/rerun` `{"by", "step", "note"?}`. It reopens the step and the
   steps after it, then the console launches the run. A step that never ran, runs

@@ -13,13 +13,13 @@
 
 ## 2. The selection of a node
 
-- [ ] 2.1 Confirm that no new Elm dependency is needed (`elm.json` unchanged at the end of the
+- [x] 2.1 Confirm that no new Elm dependency is needed (`elm.json` unchanged at the end of the
   change). Verify: `git diff origin/main -- elm.json` is empty.
-- [ ] 2.2 Add `Mnemo.Dependencies`: the ancestors and the descendants of a step over the edges, and
+- [x] 2.2 Add `Mnemo.Dependencies`: the ancestors and the descendants of a step over the edges, and
   the blocking ancestors given the statuses (design decision 8). Verify: unit tests over the
   copied `run-graph.json` (`join`: `plan`, `left`, `right` before; `fan`, `after` after) and over
   a cycle-free chain with a failed ancestor.
-- [ ] 2.3 Replace `stepRun` and `OpenStepRun` in `State.elm` by `selectedStep` and `pickedStepRun`
+- [x] 2.3 Replace `stepRun` and `OpenStepRun` in `State.elm` by `selectedStep` and `pickedStepRun`
   (design decision 2); the shown step run is the picked one, else the latest of the step. Make
   every node of `GraphView.elm` selectable by pointer, Enter and Space, mark the selected node by
   more than its colour, and close on Escape with the focus back on the node. Verify: `AppTest`
@@ -28,68 +28,68 @@
 
 ## 3. The node view
 
-- [ ] 3.1 Add `Mnemo.NodeView`: the head (step, executor, fan-out, status text), the list of
+- [x] 3.1 Add `Mnemo.NodeView`: the head (step, executor, fan-out, status text), the list of
   attempts and items, and for the shown step run what the node panel of `mnemo-run-controls`
   draws (moved, not copied); remove `viewStepRun`. Lay the rail at the right of the view and above
   its content under 1100 px. Verify: `AppTest` cases for *A passed node* and *A node that never
   ran*; `elm make src/Mnemo/Main.elm` compiles.
-- [ ] 3.2 Keep the node's status and its rail when the read of the step run fails, with the notice
+- [x] 3.2 Keep the node's status and its rail when the read of the step run fails, with the notice
   and its retry. Verify: an `AppTest` case with a `500` on `/api/step-runs/<step-run>`.
 
 ## 4. The rail
 
-- [ ] 4.1 Add `Mnemo.NodeActions.actionsFor` (design decision 3), pure, over `controlsFor`.
+- [x] 4.1 Add `Mnemo.NodeActions.actionsFor` (design decision 3), pure, over `controlsFor`.
   Verify: a table test over every run status, every step status, a waiting approval, a waiting
   question, an approval that says changes can be asked, and an unknown status; it covers the six
   scenarios of *The rail offers the actions the node's state allows*.
-- [ ] 4.2 Draw the rail from `actionsFor`, in the fixed order, each action a labelled button with a
+- [x] 4.2 Draw the rail from `actionsFor`, in the fixed order, each action a labelled button with a
   help text (*Run*: "resumes the run"). Verify: `AppTest` cases for *A running node* and *A
   cancelled run*, and a keyboard walk through the rail.
 
 ## 5. Stop, Run, Rerun and Negotiate
 
-- [ ] 5.1 Wire *Stop* (confirmation that names the run and says it is cancelled, reason), *Run*
+- [x] 5.1 Wire *Stop* (confirmation that names the run and says it is cancelled, reason), *Run*
   and *Rerun* (reopened steps from `Mnemo.Dependencies`, replacing the walk of
   `mnemo-run-controls`) to the control posts and the pending control of `mnemo-run-controls`, so a
   control pending in the header disables the rail and the reverse. Verify: `AppTest` cases for the
   five scenarios of *Stop, Run and Rerun are the controls of the run*, each checking the request.
-- [ ] 5.2 Add the optional `note` to the rerun body in `Api.elm`, and *Negotiate* for a finished
+- [x] 5.2 Add the optional `note` to the rerun body in `Api.elm`, and *Negotiate* for a finished
   node: the note field, the reopened steps, the confirmation disabled on a blank note. Show the
   grants of the shown step run (`by`, `at`, `note`), decoded from the copied `step-run.json` and
   `control-rerun.json`. Verify: `AppTest` cases for *Send a passed node back*, *The note of the new
   attempt* and *No note*; a `DecoderTest` case for a grant with and without a note.
-- [ ] 5.3 For a waiting approval, show *Negotiate* only when the inbox item says changes can be
+- [x] 5.3 For a waiting approval, show *Negotiate* only when the inbox item says changes can be
   asked and the request for changes of `mnemo-decisions` is in the page; it opens that form and
   posts nothing of its own. Verify: an `AppTest` case for *A gate that cannot be sent back*, and
   `Api.writes` holds no new route.
 
 ## 6. Accept and Answer
 
-- [ ] 6.1 Make the approve and answer forms of the thread functions both views call, over the same
+- [x] 6.1 Make the approve and answer forms of the thread functions both views call, over the same
   decisions and the same name in the model (design decision 6). Verify: `ThreadTest` and the
   thread's `AppTest` cases pass unchanged.
-- [ ] 6.2 Wire *Accept* and *Answer* in the rail, record the step runs decided in this session, and
+- [x] 6.2 Wire *Accept* and *Answer* in the rail, record the step runs decided in this session, and
   offer *Run* after a recorded decision until a poll shows the run held or the step no longer
   waiting. Verify: `AppTest` cases for the four scenarios of *Accept decides the step that waits*.
 
 ## 7. Debug
 
-- [ ] 7.1 Add `Mnemo.DebugView` in the place of the run graph (design decision 7): the subgraph of
+- [x] 7.1 Add `Mnemo.DebugView` in the place of the run graph (design decision 7): the subgraph of
   `Mnemo.Dependencies` laid out by `Layout.elm`, statuses as colour and text, the implied style,
   the blocking steps named, selection of a step, *Back to the run graph* and Escape, the viewport
   of the run graph untouched. Verify: `AppTest` cases for the four scenarios of *Debug shows the
   dependencies of the node*.
-- [ ] 7.2 Copy byte for byte the trace fixture or fixtures from `poc-graphos` `origin/main`
+- [x] 7.2 Copy byte for byte the trace fixture or fixtures from `poc-graphos` `origin/main`
   `mnemo/test/fixtures/console-api/` with `git show origin/main:<path>` into
   `tests/Mnemo/fixtures/console-api/`, and note the source path and commit in the test that reads
   them. Add `DecoderTest` cases for the trace (calls with messages, response, reasoning and tool
   outputs; a mode without content; unavailable with a reason; no call). Verify: `jq . file` on
   each; the cases fail before 7.3; `.scripts/mnemo-fixture-check.sh` and
   `.scripts/provisional-fixtures.sh` pass.
-- [ ] 7.3 Decode the trace in `Decode.elm` and add `Api.getTrace` (a read: not in `Api.writes`),
+- [x] 7.3 Decode the trace in `Decode.elm` and add `Api.getTrace` (a read: not in `Api.writes`),
   with `404` as "not served" (design decision 10). Verify: 7.2 passes; an `ApiTest` or `AppTest`
   case checks the route and that `404` gives no failure notice.
-- [ ] 7.4 Show the dialog in `Mnemo.DebugView` (design decision 9): read when Debug opens, when the
+- [x] 7.4 Show the dialog in `Mnemo.DebugView` (design decision 9): read when Debug opens, when the
   shown step run changes and on *Reload*; calls numbered in `details`, the last open; every text a
   text node in a `pre`; each case without a dialog said in words; the trace dropped when Debug
   closes. Verify: `AppTest` cases for the seven scenarios of *Debug shows the dialog with the
@@ -98,7 +98,7 @@
 
 ## 8. Gates
 
-- [ ] 8.1 Run `devenv tasks run studio:ci` (both Elm entries, `elm-test`, `elm-review`, the fixture
+- [x] 8.1 Run `devenv tasks run studio:ci` (both Elm entries, `elm-test`, `elm-review`, the fixture
   checks and the token lint). Verify: it passes, and the three scenarios of *The view follows the
   design system and is tested* are covered by the suite.
 - [ ] 8.2 Against a console built from mnemo `main` with the trace route, on the `graphos-studio`
@@ -107,7 +107,7 @@
   delegate step and read its dialog, debug a command step. Verify: each shows the console's
   answer, the next poll shows the new status, and a dialog of the largest trace of the space
   scrolls without the page freezing (else cut each text with a *Show all*, design risks).
-- [ ] 8.3 Before the archive, copy again the block of *The page stays usable when the API fails*
+- [x] 8.3 Before the archive, copy again the block of *The page stays usable when the API fails*
   from `openspec/specs/mnemo-workbench/spec.md` into the delta and re-apply the sentence on the
   controls of a run and its scenario, so a change archived in between is kept. Update `README.md`
   (the node view, the rail, Debug, and what the page may write). Verify: `openspec validate
