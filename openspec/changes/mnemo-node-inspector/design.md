@@ -68,6 +68,15 @@ already answers them). `Decode.stepRunTrace` mirrors mnemo's `step-run-trace-rou
 fields use `D.maybe`/`optional` so a field mnemo adds later does not break decoding. Decoder tests
 run on the copied fixtures.
 
+**10. Focus mode, width and wrapping (after a trial on a 14-step run).** While a run is selected
+the spaces and runs columns are not rendered; the run's ✕ and Escape bring them back. The detail
+grid is one column (graph, then proposal and thread). The inspector is `clamp(380px,32vw,520px)`
+beside a graph of `minmax(480px,1fr)`. `Layout.layout` wraps a chain of more than 5 layers (and
+more than twice the widest row count) into snake bands of equal width, a pure change that keeps
+edges between node centres correct; the viewport height is `min(content at the width-fit scale,
+70vh)`, re-measured until it settles. Labels cut at 18 characters with a `<title>`. Durations over
+a day read in days and hours. The 360px/40% width of decision 8 is replaced by this.
+
 ## Risks / Trade-offs
 
 - [mnemo route not merged yet] → order the tasks so close and inspector layout land first; the

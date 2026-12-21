@@ -574,7 +574,11 @@ viewGraph model graph =
             (div [ A.class "mnemo-graph-main" ]
                 [ viewGraphToolbar viewport
                 , div [ A.class "mnemo-graph-scroll" ]
-                    [ div [ A.id graphViewportId, A.class "mnemo-graph-viewport" ]
+                    [ div
+                        [ A.id graphViewportId
+                        , A.class "mnemo-graph-viewport"
+                        , A.style "height" ("min(" ++ String.fromInt (ceiling (Layout.viewportHeight size.width result)) ++ "px, 70vh)")
+                        ]
                         [ viewSvg model graph result viewport size positionById statusById stepRunByStep ]
                     ]
                 , viewLegend model.theme
@@ -861,7 +865,9 @@ viewNode tokens openKey statusById stepRunByStep position =
             , SA.fontSize (String.fromInt tokens.fontSm)
             , SA.fontWeight "600"
             ]
-            [ Svg.text position.node.id ]
+            [ Svg.title [] [ Svg.text position.node.id ]
+            , Svg.text (nodeLabel position.node.id)
+            ]
         , Svg.text_
             [ SA.x (String.fromInt (position.x + 10))
             , SA.y (String.fromInt (position.y + 38))
@@ -870,6 +876,18 @@ viewNode tokens openKey statusById stepRunByStep position =
             ]
             [ Svg.text statusText ]
         ]
+
+
+{-| The label a node shows: the step id, cut with an ellipsis only beyond 18
+characters. The full id is the node's `<title>` tooltip.
+-}
+nodeLabel : String -> String
+nodeLabel id =
+    if String.length id > 18 then
+        String.left 17 id ++ "…"
+
+    else
+        id
 
 
 activationDecoder : msg -> D.Decoder msg

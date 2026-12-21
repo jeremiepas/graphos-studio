@@ -14,8 +14,10 @@ import Mnemo.Api as Api
 import Mnemo.App as App
 import Mnemo.Decode as Decode
 import Mnemo.Fixtures as Fixtures
+import Mnemo.Format as Format
 import Mnemo.Inspector as Inspector
 import Mnemo.State as State
+import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -352,5 +354,105 @@ suite =
                         |> Query.fromHtml
                         |> Query.find [ Selector.id "mnemo-node-s4" ]
                         |> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-pressed" "true") ]
+            ]
+        , describe "long durations and waiting"
+            [ test "a duration of more than a day reads in days and hours" <|
+                \_ ->
+                    Expect.equal
+                        [ Format.duration (Time.millisToPosix 0) "2026-12-01T00:00:00Z" (Just "2026-12-21T09:02:00Z")
+                        , Format.duration (Time.millisToPosix 0) "2026-12-01T00:00:00Z" (Just "2026-12-03T00:00:00Z")
+                        , Format.duration (Time.millisToPosix 0) "2026-12-01T00:00:00Z" (Just "2026-12-01T23:01:00Z")
+                        ]
+                        [ "20 d 9 h", "2 d", "23 h 1 min" ]
+            , test "a waiting step run with no end says waiting for" <|
+                \_ ->
+                    let
+                        model =
+                            { opened | stepRun = Just (detailOf "s4" "waiting" Nothing) }
+                    in
+                    App.view model
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.id "mnemo-inspector" ]
+                        |> Expect.all
+                            [ Query.has [ Selector.text "waiting for" ]
+                            , Query.hasNot [ Selector.text "running for" ]
+                            ]
+            ]
+        , describe "node labels"
+            [ test "an id of up to 18 characters is shown whole, a longer one is cut with the full id as the tooltip" <|
+                \_ ->
+                    let
+                        longId =
+                            "write-the-proposal-and-tasks"
+
+                        graph =
+                            Decode.Graph runKey
+                                "w"
+                                [ { id = "propose-change", executor = "x", layer = 0, foreach = False }
+                                , { id = longId, executor = "x", layer = 1, foreach = False }
+                                ]
+                                []
+
+                        html =
+                            App.view { closed | graph = Just graph } |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Query.has [ Selector.text "propose-change" ] html
+                        , \_ -> Query.has [ Selector.text longId ] html
+                        , \_ -> Query.has [ Selector.text "write-the-proposa…" ] html
+                        ]
+                        ()
+            ]
+        , describe "focus mode and layout"
+            [ test "while a run is selected the spaces and runs columns are hidden" <|
+                \_ ->
+                    let
+                        html =
+                            App.view closed |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Query.hasNot [ Selector.class "mnemo-spaces" ] html
+                        , \_ -> Query.hasNot [ Selector.class "mnemo-runs" ] html
+                        ]
+                        ()
+            , test "closing the run brings the columns back" <|
+                \_ ->
+                    let
+                        ( afterClose, _ ) =
+                            State.update State.CloseRun opened
+
+                        html =
+                            App.view afterClose |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> Query.has [ Selector.class "mnemo-spaces" ] html
+                        , \_ -> Query.has [ Selector.class "mnemo-runs" ] html
+                        ]
+                        ()
+            , test "the graph layout is the one-column class with no inspector and the split class with one" <|
+                \_ ->
+                    Expect.all
+                        [ \_ ->
+                            App.view closed
+                                |> Query.fromHtml
+                                |> Query.find [ Selector.class "mnemo-graph-layout" ]
+                                |> Query.hasNot [ Selector.class "mnemo-graph-layout-split" ]
+                        , \_ ->
+                            App.view opened
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.class "mnemo-graph-layout", Selector.class "mnemo-graph-layout-split" ]
+                        ]
+                        ()
+            , test "the styles give the split a fixed-width panel and the graph a floor" <|
+                \_ ->
+                    let
+                        css =
+                            Tokens.stylesheet Tokens.Light
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True (String.contains "minmax(480px,1fr) clamp(380px,32vw,520px)" css)
+                        , \_ -> Expect.equal True (String.contains ".mnemo-detail-grid{display:grid;grid-template-columns:minmax(0,1fr)" css)
+                        ]
+                        ()
             ]
         ]

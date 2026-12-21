@@ -250,7 +250,16 @@ describeDuration seconds =
         secs =
             modBy 60 absSeconds
     in
-    if hours > 0 then
+    if hours >= 24 then
+        String.fromInt (hours // 24) ++ " d"
+            ++ (if modBy 24 hours > 0 then
+                    " " ++ String.fromInt (modBy 24 hours) ++ " h"
+
+                else
+                    ""
+               )
+
+    else if hours > 0 then
         String.fromInt hours ++ " h"
             ++ (if minutes > 0 then
                     " " ++ String.fromInt minutes ++ " min"

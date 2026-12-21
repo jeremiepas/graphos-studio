@@ -273,7 +273,7 @@ fixture showed, and the live check, are in
 
 `mnemo-node-inspector` (part 1). Clicking a node with a step run (or pressing
 Enter or Space on it) opens the node inspector beside the graph (below it on a
-narrow screen; `minmax(360px, 40%)` from 1100 px). Its header has the step, the
+narrow screen; a `clamp(380px, 32vw, 520px)` panel from 1100 px). Its header has the step, the
 status badge and "Close the node inspector". A **Status** section shows the
 status, reason, attempt, started and ended times, the duration (or "running
 for" while there is no end), the card and prompt tokens and the model and tool

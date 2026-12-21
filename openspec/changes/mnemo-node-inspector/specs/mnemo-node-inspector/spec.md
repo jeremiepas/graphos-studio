@@ -118,3 +118,33 @@ dropped.
 
 - **WHEN** the person closes the inspector before its trace answer arrives
 - **THEN** the answer is dropped and the inspector stays closed
+
+### Requirement: A selected run takes the page and the graph takes the width
+
+While a run is selected, the page SHALL hide the spaces and runs columns so the detail area takes
+the full width, and closing the run SHALL bring them back. The graph SHALL span the full width of
+the detail area, and the proposal and the conversation SHALL sit below it, not in a column beside
+it. With the inspector open, the inspector SHALL be a right panel of width
+`clamp(380px, 32vw, 520px)` next to a graph of at least 480 px, and below 1100 px it SHALL sit under
+the graph. The legend SHALL stay a wrapped horizontal line under the graph. The graph viewport SHALL
+be as tall as its content needs at the fitted scale, at most 70% of the window height. A workflow
+with more than 5 layers and more than twice as many layers as its widest layer has rows SHALL wrap
+its layers into bands, so a 14-step chain fits at 70% or more in a 1000 x 500 viewport. A node's
+label SHALL show the whole step id up to 18 characters, cut with an ellipsis beyond, with the whole
+id as its tooltip. A duration of a day or more SHALL read in days and hours, and an open step run
+whose status is `waiting` or `queued` SHALL read "waiting for", not "running for".
+
+#### Scenario: Focus mode
+
+- **WHEN** the person selects a run
+- **THEN** the spaces and runs columns are hidden, and the "Close the run" control shows them again
+
+#### Scenario: A long chain
+
+- **WHEN** a run of 14 steps in one chain is shown in a 1000 x 500 viewport
+- **THEN** the layers wrap into 3 bands and Fit gives a scale of at least 0.7
+
+#### Scenario: A step waiting for a person
+
+- **WHEN** an open step run is `waiting` and has run for 489 hours
+- **THEN** the Status section reads "waiting for 20 d 9 h"

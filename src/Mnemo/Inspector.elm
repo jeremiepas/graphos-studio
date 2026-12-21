@@ -179,7 +179,7 @@ viewStatus model detail =
                                 row "duration" (Format.duration model.now started detail.ended)
 
                             Nothing ->
-                                row "running for" (Format.duration model.now started Nothing)
+                                row (openLabel detail.status) (Format.duration model.now started Nothing)
                         ]
 
                     Nothing ->
@@ -194,6 +194,18 @@ viewStatus model detail =
                , row "calls" (callsText detail.trace)
                ]
         )
+
+
+{-| What the time since `started` is called when the step run has no end: a step
+waiting on a person or a slot is waiting, not running.
+-}
+openLabel : String -> String
+openLabel status =
+    if status == "waiting" || status == "queued" then
+        "waiting for"
+
+    else
+        "running for"
 
 
 callsText : Maybe Decode.TraceSummary -> String

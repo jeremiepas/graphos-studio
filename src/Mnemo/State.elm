@@ -1292,7 +1292,10 @@ update msg model =
                     else
                         Nothing
               }
-            , Api.getStepRun key GotStepRun
+            , Cmd.batch
+                [ Api.getStepRun key GotStepRun
+                , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
+                ]
             )
 
         GotStepRun (Ok detail) ->
@@ -1481,14 +1484,28 @@ update msg model =
             )
 
         GotGraphSize (Ok element) ->
-            ( { model
-                | graphSize =
-                    Just
-                        { width = element.element.width
-                        , height = element.element.height
-                        }
-              }
-            , Cmd.none
+            let
+                measured =
+                    { width = element.element.width
+                    , height = element.element.height
+                    }
+
+                -- the viewport's height follows its width, so a changed height
+                -- is measured once more until it settles
+                settled =
+                    case model.graphSize of
+                        Just previous ->
+                            abs (previous.height - measured.height) < 1 && abs (previous.width - measured.width) < 1
+
+                        Nothing ->
+                            False
+            in
+            ( { model | graphSize = Just measured }
+            , if settled then
+                Cmd.none
+
+              else
+                Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
             )
 
         GotGraphSize (Err _) ->
@@ -1656,12 +1673,16 @@ Nothing is written, and a late answer for the closed key is dropped by
 closeInspector : Model -> ( Model, Cmd Msg )
 closeInspector model =
     ( { model | stepRun = Nothing, stepRunKey = Nothing, stepRunNotice = Nothing }
-    , case stepOfOpenStepRun model of
-        Just step ->
-            Task.attempt Focused (Browser.Dom.focus (nodeElementId step))
+    , Cmd.batch
+        (Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
+            :: (case stepOfOpenStepRun model of
+                    Just step ->
+                        [ Task.attempt Focused (Browser.Dom.focus (nodeElementId step)) ]
 
-        Nothing ->
-            Cmd.none
+                    Nothing ->
+                        []
+               )
+        )
     )
 
 

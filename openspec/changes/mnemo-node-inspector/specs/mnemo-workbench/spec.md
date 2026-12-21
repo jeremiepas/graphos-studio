@@ -57,7 +57,7 @@ focus). A "fit" action SHALL scale and center the whole graph in the viewport, a
 be fitted when a run is first selected. The zoom and pan SHALL be kept when the run's statuses are
 polled again, when the node inspector opens or closes, and reset when another run is selected. The
 node inspector SHALL be shown in a side panel next to the graph on a wide screen, and below the
-graph on a narrow screen; with no inspector open, the graph SHALL take the full width. The graph
+graph on a narrow screen; with no inspector open, the graph SHALL take the full width of the detail area, which takes the page while a run is selected (the spaces and runs columns are hidden until the run is closed). The viewport SHALL be as tall as the fitted graph needs, at most 70% of the window height, and a long chain SHALL wrap into bands so that Fit stays readable, as `mnemo-node-inspector` specifies. The graph
 view SHALL offer a control that closes the run, as `mnemo-node-inspector` specifies. The legend
 SHALL list every status the graph can show and the implied-edge style.
 

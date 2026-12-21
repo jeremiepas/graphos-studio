@@ -501,7 +501,7 @@ stylesheet theme =
         , rule ".mnemo-orchestrator-reason" ("font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-orchestrator-log" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
         , rule ".mnemo-detail-grid"
-            ("display:grid;grid-template-columns:1fr 1fr;gap:" ++ px t.s4 ++ ";align-items:start")
+            ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s4 ++ ";align-items:start")
         , rule ".mnemo-copy"
             ("font-family:monospace;background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:0 " ++ px t.s1 ++ ";user-select:all")
         , rule ".mnemo-orchestrator-open" ("margin-top:" ++ px t.s2)
@@ -519,12 +519,12 @@ stylesheet theme =
             ("width:18px;height:0;border:0;border-top:2px solid " ++ t.textMuted ++ ";border-radius:0")
         , rule ".mnemo-graph-layout"
             ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
-        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout-split{grid-template-columns:minmax(0,1fr) minmax(360px,40%)}"
+        , rule "@media (min-width: 1100px)" ".mnemo-graph-layout-split{grid-template-columns:minmax(480px,1fr) clamp(380px,32vw,520px)}"
         , rule ".mnemo-graph-main" "min-width:0"
         , rule ".mnemo-graph-side" "min-width:0"
         , rule ".mnemo-graph-scroll" "overflow:hidden"
         , rule ".mnemo-graph-viewport"
-            ("position:relative;width:100%;height:clamp(320px,55vh,640px);overflow:hidden;background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
+            ("position:relative;width:100%;min-height:240px;overflow:hidden;background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd)
         , rule ".mnemo-graph-toolbar"
             ("display:flex;align-items:center;gap:" ++ px t.s1 ++ ";margin-bottom:" ++ px t.s2)
         , rule ".mnemo-graph"

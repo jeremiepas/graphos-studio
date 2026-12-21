@@ -6,6 +6,7 @@ import Mnemo.Decode as Decode exposing (Graph, GraphEdge, GraphNode)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Layout as Layout
 import Mnemo.Status as Status
+import Set
 import Test exposing (Test, describe, test)
 
 
@@ -35,6 +36,14 @@ yOf id result =
         |> List.head
         |> Maybe.map .y
         |> Maybe.withDefault -1
+
+
+chain : Int -> Graph
+chain count =
+    Graph "r"
+        "w"
+        (List.map (\n -> GraphNode ("s" ++ String.fromInt (n + 1)) "llm" n False) (List.range 0 (count - 1)))
+        []
 
 
 suite : Test
@@ -209,4 +218,52 @@ suite =
             \_ ->
                 Layout.transform { scale = 2, x = 10, y = 20 }
                     |> Expect.equal "translate(10,20) scale(2)"
+        , test "a 14-step chain wraps into bands and fits at 70% or more in 1000 x 500" <|
+            \_ ->
+                let
+                    graph =
+                        chain 14
+
+                    result =
+                        Layout.layout graph
+
+                    viewport =
+                        Layout.fit { width = 1000, height = 500 } result
+                in
+                Expect.all
+                    [ \_ -> Expect.atLeast 0.7 viewport.scale
+                    , \_ -> Expect.equal 14 (List.length result.nodes)
+                    , \_ -> Expect.equal 3 (Set.size (Set.fromList (List.map .y result.nodes)))
+                    ]
+                    ()
+        , test "a wrapped chain snakes: the node after a band's last column sits right below it" <|
+            \_ ->
+                let
+                    result =
+                        Layout.layout (chain 14)
+                in
+                Expect.all
+                    [ \_ -> Expect.equal (xOf "s5" result) (xOf "s6" result)
+                    , \_ -> Expect.equal True (yOf "s5" result < yOf "s6" result)
+                    , \_ -> Expect.equal (xOf "s10" result) (xOf "s11" result)
+                    ]
+                    ()
+        , test "no two nodes of a wrapped chain overlap" <|
+            \_ ->
+                let
+                    spots =
+                        List.map (\position -> ( position.x, position.y )) (Layout.layout (chain 14)).nodes
+                in
+                Expect.equal 14 (Set.size (Set.fromList spots))
+        , test "a chain of five layers does not wrap" <|
+            \_ ->
+                Expect.equal 1 (Set.size (Set.fromList (List.map .y (Layout.layout (chain 5)).nodes)))
+        , test "the viewport height follows the content and never drops under 240" <|
+            \_ ->
+                Expect.all
+                    [ \_ -> Expect.equal 240 (Layout.viewportHeight 1000 (Layout.layout (chain 2)))
+                    , \_ -> Expect.atLeast 240 (Layout.viewportHeight 1000 (Layout.layout (chain 14)))
+                    , \_ -> Expect.equal 240 (Layout.viewportHeight 0 (Layout.layout (chain 14)))
+                    ]
+                    ()
         ]
