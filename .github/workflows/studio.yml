@@ -1,6 +1,6 @@
 # AVI-1521: actions are pinned to full commit SHAs and permissions are
-# least-privilege (the monorepo's scripts/check-workflow-pinning.sh that polices
-# this stays in the Graphos repo; port it here when other workflows appear).
+# least-privilege; `.scripts/check-workflow-pinning.sh` (run by policy.yml)
+# polices every workflow in this repository.
 # Moved from the Graphos monorepo (`studio.yml`) as part of the
 # `split-graphos-studio` change: the studio now lives at the root of this
 # repository, so every path filter and working directory drops the `studio/`
@@ -58,6 +58,9 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
 
+      - name: Resolve the nixpkgs pin (devenv.yaml)
+        run: echo "NIXPKGS_REV=$(.scripts/nixpkgs-rev.sh)" >> "$GITHUB_ENV"
+
       - uses: cachix/install-nix-action@75c75c31ebece974e48ebc36b4ad125bd97bd97b # v31
 
       - name: Restore elm package cache
@@ -69,24 +72,25 @@ jobs:
       # Pin must provide Elm 0.19.2 — elm.json requires it. The older
       # pin (d482ef84049d9b7276b83a06e4e4d76983830097) shipped elm 0.19.1,
       # which made every studio CI run fail at the version gate. Keep this
-      # revision in sync with `devenv.yaml`.
+      # revision in sync with `devenv.yaml`: NIXPKGS_REV is read from it by the
+      # "Resolve the nixpkgs pin" step, so no workflow names a revision.
       - name: Build (elm make --optimize)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm -c elm make src/Main.elm --optimize --output=public/studio.js
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" -c elm make src/Main.elm --optimize --output=public/studio.js
 
       # The Mnemo page is a second entry (`mnemo-workbench`); the console's
       # `--frontend-dir public/mnemo` serves it. A second bundle that CI does
       # not build would rot.
       - name: Build Mnemo entry (elm make --optimize)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm -c elm make src/Mnemo/Main.elm --optimize --output=public/mnemo/mnemo.js
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" -c elm make src/Mnemo/Main.elm --optimize --output=public/mnemo/mnemo.js
 
       - name: Check Mnemo entry
         run: .scripts/mnemo-entry-check.sh
 
       - name: Test (elm-test)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-test -c elm-test
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm-test" -c elm-test
 
       - name: Lint (elm-review)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-review -c elm-review
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm-review" -c elm-review
 
       - name: Fixture drift check (graph.json vs Fixtures.fixtureJson)
         run: .scripts/fixture-drift-check.sh
@@ -100,7 +104,7 @@ jobs:
       # node test suite (viewer-navigation: hash codec, history, breadcrumb,
       # keyboard map, shortest path, CSS class coverage).
       - name: Viewer checks (node --test)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#nodejs -c .scripts/viewer-check.sh
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#nodejs" -c .scripts/viewer-check.sh
 
       - name: Token lint (no literal colors outside Tokens.elm)
         run: |

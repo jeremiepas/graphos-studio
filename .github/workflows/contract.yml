@@ -39,6 +39,8 @@ on:
       - "src/Studio/Data/**"
       - "tests/**"
       - "elm.json"
+      - "devenv.yaml"
+      - ".scripts/nixpkgs-rev.sh"
       - ".github/workflows/contract.yml"
   pull_request:
     branches: ["main"]
@@ -46,6 +48,8 @@ on:
       - "src/Studio/Data/**"
       - "tests/**"
       - "elm.json"
+      - "devenv.yaml"
+      - ".scripts/nixpkgs-rev.sh"
       - ".github/workflows/contract.yml"
   schedule:
     # Daily drift check against the newest Graphos `main` fixture, even
@@ -64,6 +68,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Resolve the nixpkgs pin (devenv.yaml)
+        run: echo "NIXPKGS_REV=$(.scripts/nixpkgs-rev.sh)" >> "$GITHUB_ENV"
 
       - name: Materialize the dispatched Haskell fixture
         if: github.event_name == 'repository_dispatch'
@@ -149,7 +156,7 @@ jobs:
       # Same pinned-nixpkgs nix shell approach as studio.yml. This pin must
       # provide Elm 0.19.2 — elm.json requires it.
       - name: Contract test (elm-test)
-        run: nix shell github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm github:NixOS/nixpkgs/319e4cebef10cbb636c6ea392137b52ad105336a#elmPackages.elm-test -c elm-test tests/ContractTest.elm
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm-test" -c elm-test tests/ContractTest.elm
 
       - name: Report the fixture source
         if: always()
