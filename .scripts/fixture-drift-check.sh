@@ -167,6 +167,11 @@ mnemo = [
     ("console-config/config-conflict", "configConflictJson"),
     ("console-config/config-invalid", "configInvalidJson"),
     ("console-config/config-refused", "configRefusedJson"),
+    # `mnemo-space-config`: byte copies of poc-graphos `console-space-config` (#133).
+    ("console-config/config-space", "configSpaceJson"),
+    ("console-config/config-space-none", "configSpaceNoneJson"),
+    ("console-config/config-space-refused", "configSpaceRefusedJson"),
+    ("console-config/config-space-apply", "configSpaceApplyJson"),
     # Derived or hand-made answers, kept for the page tests: `records` has the
     # contract's shape over a richer configuration; the others are older-console
     # answers without `changed_paths` and the 400/503 handler messages.

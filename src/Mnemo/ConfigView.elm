@@ -11,6 +11,7 @@ import Html exposing (Html, div, li, pre, span, text, ul)
 import Html.Attributes as A
 import Json.Encode as E
 import Mnemo.Config as Config exposing (Kind(..), Leaf, Load(..), Phase(..), Plan, Record, Section, Shown(..), Source(..))
+import Mnemo.Decode as Decode
 import Mnemo.Spaces as Spaces
 import Mnemo.State exposing (Model, Msg(..))
 import Mnemo.TraceHealthView as TraceHealthView
@@ -24,9 +25,85 @@ view model =
             Nothing ->
                 UI.emptyState "No session."
 
-            Just _ ->
-                viewLoaded model
+            Just session ->
+                div []
+                    [ viewScope model session
+                    , viewLoaded model
+                    ]
         ]
+
+
+{-| The scope switch (`mnemo-space-config`): the console's global file, or the
+file of one served space. The choice is kept in memory for the session.
+-}
+viewScope : Model -> Decode.Session -> Html Msg
+viewScope model session =
+    let
+        served =
+            Spaces.entries session model.spaces
+                |> List.filter .served
+                |> List.map .space
+
+        options =
+            ( "", "Console (global)" ) :: List.map (\name -> ( name, name )) served
+    in
+    div [ A.class "mnemo-config-scope", A.id "config-scope" ]
+        [ span [ A.class "muted" ] [ text "Edit the configuration of" ]
+        , UI.selectInput
+            { value = Maybe.withDefault "" model.config.scope
+            , options = options
+            , onSelect =
+                \value ->
+                    ConfigMsg
+                        (Config.SelectScope
+                            (if String.isEmpty value then
+                                Nothing
+
+                             else
+                                Just value
+                            )
+                        )
+            }
+        , viewFile model.config
+        ]
+
+
+{-| The file the selected space's configuration comes from: its path, whether
+it is the console's own file, its last modified time and, when it cannot be
+edited, why.
+-}
+viewFile : Config.Model -> Html Msg
+viewFile config =
+    case config.file of
+        Nothing ->
+            text ""
+
+        Just file ->
+            div [ A.class "mnemo-config-file", A.id "config-file" ]
+                (List.filterMap identity
+                    [ Just
+                        (div [ A.id "config-file-path" ]
+                            [ text
+                                ("File of "
+                                    ++ file.space
+                                    ++ ": "
+                                    ++ Maybe.withDefault "none" file.path
+                                )
+                            ]
+                        )
+                    , Maybe.map (\modified -> div [ A.class "muted", A.id "config-file-modified" ] [ text ("Last modified " ++ modified) ]) file.modified
+                    , if file.own then
+                        Just
+                            (div [ A.class "mnemo-notice", A.id "config-file-own" ]
+                                [ span [] [ text "This is the console's own file: its machine-wide sections are edited in the global view." ]
+                                , UI.btn { label = "Open the global view", enabled = True, onPress = ConfigMsg (Config.SelectScope Nothing) }
+                                ]
+                            )
+
+                      else
+                        Nothing
+                    ]
+                )
 
 
 viewLoaded : Model -> Html Msg
@@ -78,6 +155,9 @@ viewEditor model =
 
         -- A section of records stays when it is empty: its Add form is how the
         -- first record is made.
+        noFile =
+            List.isEmpty config.sections && config.file /= Nothing
+
         sections =
             List.map (Config.visible config) config.sections
                 |> List.filter (\section -> not (List.isEmpty section.leaves) || (Config.isRecordSection section.name && not searching))
@@ -87,13 +167,21 @@ viewEditor model =
          , viewReadOnly config
          , viewGuard config
          ]
-            ++ (if List.isEmpty sections then
+            ++ (if noFile then
+                    []
+
+                else if List.isEmpty sections then
                     [ UI.emptyState "No setting matches the search." ]
 
                 else
                     List.map (viewSection model) sections
                )
-            ++ [ viewActions model, viewPhase model ]
+            ++ (if noFile then
+                    []
+
+                else
+                    [ viewActions model, viewPhase model ]
+               )
         )
 
 
@@ -127,7 +215,16 @@ viewReadOnly config =
 
         Just reason ->
             div [ A.class "mnemo-notice", A.id "config-read-only" ]
-                [ span [] [ text ("Read-only: the console cannot write its configuration (" ++ reason ++ "). Values are shown; Apply is disabled.") ] ]
+                [ span []
+                    [ text
+                        (if config.file == Nothing then
+                            "Read-only: the console cannot write its configuration (" ++ reason ++ "). Values are shown; Apply is disabled."
+
+                         else
+                            "Read-only: " ++ reason ++ ". Values are shown; Apply is disabled."
+                        )
+                    ]
+                ]
 
 
 {-| The unsaved-change guard: leaving the view or selecting a space with a dirty

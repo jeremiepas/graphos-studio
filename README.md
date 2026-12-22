@@ -57,7 +57,7 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `0e01b5a0e3ffee8258c4fe8d7a78d70ec2e99b3e` (mnemo `0e01b5a`, console API v3: `evidence_checks` and `changes` on the
+  `8cf9cce484bb7ab74468ccde8825d561522f892b` (mnemo `8cf9cce`, console API v4: `GET /api/config?space=S` and `space` on preview and apply (`console-space-config`, #133); v3 added `evidence_checks` and `changes` on the
   step run (`evidence-grouping`, #130), `issue_proposals` on `/api/approvals` and the issue-proposal routes
   (`issue-proposals`, #131); the versioned console API fixtures and manifest are those of `console-api-fixtures`, #129), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
@@ -804,6 +804,16 @@ space with unsaved edits asks first. Not offered: credential values. Fixtures:
 `tests/Mnemo/fixtures/console-config/` (`config*.json` are byte copies of
 poc-graphos `mnemo/test/fixtures/console-api/`; `records.json` and the others are
 derived).
+
+A switch at the top of the page chooses what is edited: *Console (global)* (the
+console's loaded file, as above) or one served space, read with
+`GET /api/config?space=S` (`mnemo-space-config`, console API v4, poc-graphos
+#133). A space shows its file's path, last modified time and whether it is the
+console's own file (with a button to the global view); preview and apply send
+`space` and write only that file. A space with no file of its own, or a missing,
+invalid or foreign one, is shown read-only with the console's reason and no
+editor. Changing the scope with unsaved edits asks first; the scope is kept in
+memory for the session. Fixtures: `config-space*.json`, byte copies as above.
 
 The **Trace** section of that page starts with a **Trace health** panel
 (`GET /api/trace/health`, `mnemo-trace-links`): the console's `trace.mode`,
