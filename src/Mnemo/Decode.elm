@@ -52,6 +52,7 @@ module Mnemo.Decode exposing
     , WorkflowEntry
     , Write
     , WriteOutcome(..)
+    , apiVersionMismatch
     , approvalRefusalFrom
     , approvalsDecoder
     , boardDecoder
@@ -62,6 +63,7 @@ module Mnemo.Decode exposing
     , decodeRuns
     , deliveriesDecoder
     , deliveryDecoder
+    , expectedApiVersion
     , fieldsForSchema
     , grantDecoder
     , graphDecoder
@@ -111,6 +113,7 @@ type alias Session =
     , spaces : List String
     , poll : Int
     , csrf : String
+    , apiVersion : Maybe Int
     }
 
 
@@ -748,13 +751,46 @@ tokensDecoder =
         )
 
 
+{-| The console API version this studio was written for: the `api_version` of the
+`mnemo/test/fixtures/console-api/manifest.json` recorded in
+`dev-stack/console-api-manifest.json`. `.scripts/fixture-drift-check.sh` fails when the two
+differ, so a manifest bump and this constant move together.
+-}
+expectedApiVersion : Int
+expectedApiVersion =
+    1
+
+
+{-| The muted line for a console whose `api_version` is not the one the studio expects.
+A console that does not say (`Nothing`, an older build) shows nothing.
+-}
+apiVersionMismatch : Maybe Int -> Maybe String
+apiVersionMismatch seen =
+    case seen of
+        Just version ->
+            if version == expectedApiVersion then
+                Nothing
+
+            else
+                Just
+                    ("console API v"
+                        ++ String.fromInt version
+                        ++ ", the studio expects v"
+                        ++ String.fromInt expectedApiVersion
+                    )
+
+        Nothing ->
+            Nothing
+
+
 sessionDecoder : Decoder Session
 sessionDecoder =
-    D.map4 Session
+    D.map5 Session
         (D.field "space" D.string)
         (D.field "spaces" (D.list D.string))
         (D.oneOf [ D.field "poll" D.int, D.field "poll_seconds" D.int, D.field "poll_interval" D.int ])
         (D.oneOf [ D.field "csrf" D.string, D.field "csrf_token" D.string ])
+        (D.maybe (D.field "api_version" D.int))
 
 
 {-| The saved note and its tags, read back from the space's write answer.

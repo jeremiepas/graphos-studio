@@ -143,7 +143,7 @@ openOn stepRun =
             }
     in
     { base
-        | session = Just (Decode.Session "console" [ "console" ] 2 "csrf")
+        | session = Just (Decode.Session "console" [ "console" ] 2 "csrf" Nothing)
         , selectedRun = Just runKey
         , runDetail = Just { run = run, steps = [ step "ask" "waiting", step "gate" "waiting", step "other" "done" ] }
         , graph = Just (Decode.Graph runKey "dev-plan" [] [])

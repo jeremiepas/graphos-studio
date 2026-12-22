@@ -206,3 +206,103 @@ else:
     print("DRIFT: " + STREAM_PATH + " != chatStreamText", file=sys.stderr)
     sys.exit(1)
 PY
+
+# `mnemo-pin-manifest`: the byte copies of the console API fixtures are checked
+# against the console API manifest of the pinned poc-graphos revision
+# (`mnemo/test/fixtures/console-api/manifest.json`, poc-graphos #129).
+#
+# `dev-stack/console-api-manifest.json` is a byte copy of that manifest at the
+# `dev-stack/pins.json` revision. poc-graphos is private and has no release
+# tarball yet, so CI cannot fetch it: the copy is what CI reads, and when a
+# poc-graphos checkout that holds the pinned revision is at hand (POC_GRAPHOS_DIR
+# or a sibling ../poc-graphos) the copy is compared with `git show <pin>:...`.
+POC_GRAPHOS_DIR="${POC_GRAPHOS_DIR:-}"
+for candidate in ../poc-graphos ../../poc-graphos; do
+  if [ -z "$POC_GRAPHOS_DIR" ] && [ -d "$candidate/.git" ]; then
+    POC_GRAPHOS_DIR="$candidate"
+  fi
+done
+export POC_GRAPHOS_DIR
+
+python3 - <<'PY'
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+
+MANIFEST = "dev-stack/console-api-manifest.json"
+MANIFEST_AT_PIN = "mnemo/test/fixtures/console-api/manifest.json"
+FIXTURES = "tests/Mnemo/fixtures"
+DECODE = "src/Mnemo/Decode.elm"
+
+# Same name as a published file, different content: answers written here for
+# the page tests (the `console` space, not the contract's `poc` one). They are
+# not copies and are not compared.
+STUDIO_OWNED = {"run.json", "runs.json", "session.json", "step-run.json"}
+# Whole directories that are studio-only by definition.
+STUDIO_ONLY_DIRS = ("provisional",)
+
+
+def fail(message):
+    print("DRIFT: " + message, file=sys.stderr)
+    sys.exit(1)
+
+
+pins = json.load(open("dev-stack/pins.json"))["mnemo"]
+pin = pins["rev"]
+manifest_text = open(MANIFEST, "rb").read()
+manifest = json.loads(manifest_text)
+version = manifest["api_version"]
+files = manifest["files"]
+
+# 1. The recorded manifest is the one at the pinned revision.
+poc = os.environ.get("POC_GRAPHOS_DIR", "")
+if poc:
+    shown = subprocess.run(
+        ["git", "-C", poc, "show", pin + ":" + MANIFEST_AT_PIN],
+        capture_output=True,
+    )
+    if shown.returncode != 0:
+        print("note: " + poc + " has no " + pin[:7] + "; the recorded manifest is not compared with it")
+    elif shown.stdout != manifest_text:
+        fail(MANIFEST + " is not " + MANIFEST_AT_PIN + " at pinned revision " + pin[:7]
+             + " (console API v" + str(version) + " recorded): copy it again from the pin")
+    else:
+        print("OK: " + MANIFEST + " is the manifest of poc-graphos " + pin[:7])
+else:
+    print("note: no poc-graphos checkout; " + MANIFEST + " is not compared with the pin")
+
+# 2. The studio expects the version of the manifest.
+match = re.search(r"\nexpectedApiVersion : Int\nexpectedApiVersion =\n\s+(\d+)\n", open(DECODE).read())
+if not match:
+    print("expectedApiVersion not found in " + DECODE, file=sys.stderr)
+    sys.exit(2)
+if int(match.group(1)) != version:
+    fail("Mnemo.Decode.expectedApiVersion is " + match.group(1) + ", the manifest pinned at "
+         + pin[:7] + " says console API v" + str(version))
+print("OK: expectedApiVersion = " + str(version) + " (console API v" + str(version) + ")")
+
+# 3. Every studio copy of a published file matches the manifest entry.
+checked = 0
+for root, _, names in sorted(os.walk(FIXTURES)):
+    rel_root = os.path.relpath(root, FIXTURES)
+    if rel_root.split(os.sep)[0] in STUDIO_ONLY_DIRS:
+        continue
+    for name in sorted(names):
+        directory = "console-orchestrators" if rel_root == "console-orchestrators" else "console-api"
+        key = directory + "/" + name
+        if key not in files:
+            continue  # not a published file: studio-only
+        if rel_root == "." and name in STUDIO_OWNED:
+            continue
+        path = os.path.join(root, name)
+        digest = hashlib.sha256(open(path, "rb").read()).hexdigest()
+        if digest != files[key]:
+            fail(path + " differs from " + key + " of the console API manifest (api_version "
+                 + str(version) + ", poc-graphos " + pin[:7] + "): sha256 " + digest[:12]
+                 + " != " + files[key][:12] + "; copy the file from the pin or bump the pin")
+        checked += 1
+print("OK: " + str(checked) + " fixture copies match the console API manifest (api_version " + str(version) + ")")
+PY

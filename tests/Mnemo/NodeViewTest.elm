@@ -137,7 +137,7 @@ model run steps decisions =
             base.thread
     in
     { base
-        | session = Just (Decode.Session "poc" [ "poc" ] 2 "csrf")
+        | session = Just (Decode.Session "poc" [ "poc" ] 2 "csrf" Nothing)
         , selectedRun = Just runKey
         , runDetail = Just { run = run, steps = steps }
         , graph = Just graph

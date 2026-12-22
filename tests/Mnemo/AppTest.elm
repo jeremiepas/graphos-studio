@@ -47,7 +47,7 @@ session =
             value
 
         Err _ ->
-            Session "console" [ "console" ] 2 "csrf"
+            Session "console" [ "console" ] 2 "csrf" Nothing
 
 
 otherSession : Session
@@ -858,6 +858,30 @@ suite =
                     App.view modelWithSession
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "graphos-studio" ]
+            , test "a console of another API version shows a muted line naming both versions" <|
+                \_ ->
+                    App.view { modelWithSession | session = Just { session | apiVersion = Just (Decode.expectedApiVersion + 1) } }
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.id "api-version-mismatch" ]
+                        |> Query.has
+                            [ Selector.text
+                                ("console API v"
+                                    ++ String.fromInt (Decode.expectedApiVersion + 1)
+                                    ++ ", the studio expects v"
+                                    ++ String.fromInt Decode.expectedApiVersion
+                                )
+                            ]
+            , test "a console of the expected API version, or one that does not say, shows no such line" <|
+                \_ ->
+                    [ Just Decode.expectedApiVersion, Nothing ]
+                        |> List.map
+                            (\seen ->
+                                App.view { modelWithSession | session = Just { session | apiVersion = seen } }
+                                    |> Query.fromHtml
+                                    |> Query.findAll [ Selector.id "api-version-mismatch" ]
+                                    |> Query.count (Expect.equal 0)
+                            )
+                        |> (\expectations -> Expect.all (List.map (\e () -> e) expectations) ())
             , test "the selected space is marked for assistive users" <|
                 \_ ->
                     App.view modelWithSession
