@@ -15,7 +15,7 @@ import Mnemo.App as App
 import Mnemo.Decode as Decode
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Format as Format
-import Mnemo.Inspector as Inspector
+import Mnemo.NodeView as Inspector
 import Mnemo.State as State
 import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
@@ -108,6 +108,7 @@ detailOf step status ended =
     , page = Just "/step-runs/x"
     , log = Nothing
     , logPruned = False
+    , grants = []
     , trace = Just { mode = "content", modelCalls = 3, toolCalls = 5, content = True, unavailable = Nothing }
     }
 
@@ -125,7 +126,7 @@ opened =
         , runDetail = Just { run = run, steps = board }
         , graph = Just (Decode.Graph runKey "w" [] [])
         , graphViewport = Just { scale = 2, x = 10, y = 20 }
-        , stepRunKey = Just (stepRunKey "s4")
+        , selectedStep = Just "s4"
         , stepRun = Just (detailOf "s4" "passed" (Just "2026-12-01T10:01:30Z"))
         , now = Time.millisToPosix 1796119290000
     }
@@ -190,7 +191,7 @@ suite =
             [ test "CloseInspector clears the step run, its notice and its key and keeps the viewport" <|
                 \_ ->
                     Expect.all
-                        [ \m -> Expect.equal ( m.stepRun, m.stepRunKey, m.stepRunNotice ) ( Nothing, Nothing, Nothing )
+                        [ \m -> Expect.equal ( m.stepRun, m.selectedStep, m.stepRunNotice ) ( Nothing, Nothing, Nothing )
                         , \m -> Expect.equal m.graphViewport (Just { scale = 2, x = 10, y = 20 })
                         , \m -> Expect.equal m.selectedRun (Just runKey)
                         ]
@@ -202,7 +203,7 @@ suite =
                             State.update State.CloseRun opened
                     in
                     Expect.all
-                        [ \m -> Expect.equal ( m.selectedRun, m.stepRunKey, m.stepRun ) ( Nothing, Nothing, Nothing )
+                        [ \m -> Expect.equal ( m.selectedRun, m.selectedStep, m.stepRun ) ( Nothing, Nothing, Nothing )
                         , \m -> Expect.equal ( m.runDetail, m.graph, m.graphViewport ) ( Nothing, Nothing, Nothing )
                         , \m -> Expect.equal (Dict.size m.thread.stepRuns) 0
                         ]
@@ -213,7 +214,7 @@ suite =
                         ( model, _ ) =
                             State.update (State.GotStepRun (Ok (detailOf "s4" "passed" Nothing))) closed
                     in
-                    Expect.equal ( model.stepRun, model.stepRunKey ) ( Nothing, Nothing )
+                    Expect.equal ( model.stepRun, model.selectedStep ) ( Nothing, Nothing )
             , test "a GotStepRun for another key than the open one is dropped" <|
                 \_ ->
                     let
@@ -252,7 +253,7 @@ suite =
                             State.update State.GraphEscape first
                     in
                     Expect.equal
-                        ( ( first.stepRunKey, first.selectedRun ), ( second.stepRunKey, second.selectedRun ) )
+                        ( ( first.selectedStep, first.selectedRun ), ( second.selectedStep, second.selectedRun ) )
                         ( ( Nothing, Just runKey ), ( Nothing, Nothing ) )
             , test "Escape inside the inspector sends CloseInspector" <|
                 \_ ->
@@ -304,7 +305,7 @@ suite =
                     Expect.all
                         [ \_ -> Query.has [ Selector.class "mnemo-graph-side", Selector.id "mnemo-inspector" ] html
                         , \_ -> Query.has [ Selector.class "mnemo-graph-layout-split" ] html
-                        , \_ -> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-label" "Close the node inspector") ] html
+                        , \_ -> Query.has [ Selector.attribute (Html.Attributes.attribute "aria-label" "Close the node view") ] html
                         ]
                         ()
             , test "a passed node: status, attempt, duration, tokens and call counts" <|

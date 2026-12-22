@@ -7,6 +7,7 @@ module Mnemo.RunControl exposing
     , Target(..)
     , answerDecoder
     , begin
+    , controlRoute
     , finish
     , initial
     , isSending
@@ -38,7 +39,10 @@ import Url
 -}
 type Target
     = RerunStep String
+    | NegotiateStep String
     | RerunLastFailed
+    | CancelRun
+    | ResumeRun
 
 
 {-| One key per target, so the step panel and the run header keep their own
@@ -50,8 +54,17 @@ targetKey target =
         RerunStep step ->
             "step:" ++ step
 
+        NegotiateStep step ->
+            "negotiate:" ++ step
+
         RerunLastFailed ->
             "last-failed"
+
+        CancelRun ->
+            "cancel"
+
+        ResumeRun ->
+            "resume"
 
 
 {-| Whether a control is offered: not at all, disabled with the reason, or
@@ -196,37 +209,62 @@ rerunRoute run =
     "/api/runs/" ++ Url.percentEncode run ++ "/rerun"
 
 
+{-| The route of a control of the whole run: Stop cancels, Run resumes. -}
+controlRoute : Target -> String -> String
+controlRoute target run =
+    case target of
+        CancelRun ->
+            "/api/runs/" ++ Url.percentEncode run ++ "/cancel"
+
+        ResumeRun ->
+            "/api/runs/" ++ Url.percentEncode run ++ "/resume"
+
+        _ ->
+            rerunRoute run
+
+
 rerunRequest : String -> Target -> { csrf : String, by : String, note : String } -> RerunRequest
 rerunRequest run target config =
     let
-        what =
-            case target of
-                RerunStep step ->
-                    ( "step", E.string step )
-
-                RerunLastFailed ->
-                    ( "last_failed", E.bool True )
-
         note =
             String.trim config.note
+
+        named what =
+            E.object
+                (( "by", E.string (String.trim config.by) )
+                    :: (what
+                            ++ (if String.isEmpty note then
+                                    []
+
+                                else
+                                    [ ( "note", E.string note ) ]
+                               )
+                       )
+                )
     in
     { method = "POST"
-    , url = rerunRoute run
+    , url = controlRoute target run
     , headers =
         [ ( "X-CSRF-Token", config.csrf )
         , ( "Accept", "application/json" )
         ]
     , body =
-        E.object
-            (( "by", E.string (String.trim config.by) )
-                :: what
-                :: (if String.isEmpty note then
-                        []
+        case target of
+            RerunStep step ->
+                named [ ( "step", E.string step ) ]
 
-                    else
-                        [ ( "note", E.string note ) ]
-                   )
-            )
+            NegotiateStep step ->
+                named [ ( "step", E.string step ) ]
+
+            RerunLastFailed ->
+                named [ ( "last_failed", E.bool True ) ]
+
+            CancelRun ->
+                -- The cancel route calls the optional note the reason.
+                named []
+
+            ResumeRun ->
+                E.object [ ( "by", E.string (String.trim config.by) ) ]
     }
 
 

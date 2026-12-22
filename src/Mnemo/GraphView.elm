@@ -11,14 +11,15 @@ import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.Chat as Chat
+import Mnemo.DebugView as DebugView
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
-import Mnemo.Inspector as Inspector
+import Mnemo.NodeView as NodeView
 import Mnemo.Layout as Layout
 import Mnemo.Parts exposing (noticeText, viewNotice)
 import Mnemo.Proposal as Proposal
 import Mnemo.RunControl as RunControl
-import Mnemo.State exposing (Model, Msg(..), graphViewportId, nodeElementId, rerunAvailability, stepOfOpenStepRun)
+import Mnemo.State exposing (Model, Msg(..), graphViewportId, nodeElementId, rerunAvailability, shownStepRunKey)
 import Mnemo.Status as Status
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme)
@@ -211,19 +212,8 @@ viewGraph model graph =
                     Dict.empty
 
         inspectorOpen =
-            model.stepRunKey /= Nothing
+            model.selectedStep /= Nothing
 
-        stepRunByStep =
-            case model.runDetail of
-                Just detail ->
-                    Dict.fromList
-                        (List.map
-                            (\step -> ( step.id, List.head (List.reverse step.stepRuns) ))
-                            detail.steps
-                        )
-
-                Nothing ->
-                    Dict.empty
     in
     div []
         [ div [ A.class "mnemo-detail-title" ]
@@ -249,19 +239,28 @@ viewGraph model graph =
                 )
             ]
             (div [ A.class "mnemo-graph-main" ]
-                [ viewGraphToolbar viewport
-                , div [ A.class "mnemo-graph-scroll" ]
-                    [ div
-                        [ A.id graphViewportId
-                        , A.class "mnemo-graph-viewport"
-                        , A.style "height" ("min(" ++ String.fromInt (ceiling (Layout.viewportHeight size.width result)) ++ "px, 70vh)")
+                (case model.debugOf of
+                    Just step ->
+                        -- The Debug view takes the place of the run graph; the
+                        -- node view beside it and the graph viewport stay as they
+                        -- were.
+                        [ DebugView.view model graph step ]
+
+                    Nothing ->
+                        [ viewGraphToolbar viewport
+                        , div [ A.class "mnemo-graph-scroll" ]
+                            [ div
+                                [ A.id graphViewportId
+                                , A.class "mnemo-graph-viewport"
+                                , A.style "height" ("min(" ++ String.fromInt (ceiling (Layout.viewportHeight size.width result)) ++ "px, 70vh)")
+                                ]
+                                [ viewSvg model graph result viewport size positionById statusById ]
+                            ]
+                        , viewLegend model.theme
                         ]
-                        [ viewSvg model graph result viewport size positionById statusById stepRunByStep ]
-                    ]
-                , viewLegend model.theme
-                ]
+                )
                 :: (if inspectorOpen then
-                        [ div [ A.class "mnemo-graph-side" ] [ Inspector.view model (viewStepRerun model) ] ]
+                        [ div [ A.class "mnemo-graph-side" ] [ NodeView.view model ] ]
 
                     else
                         []
@@ -282,10 +281,10 @@ viewChat : Model -> Graph -> Html Msg
 viewChat model graph =
     let
         step =
-            stepOfOpenStepRun model
+            model.selectedStep
 
         stepName =
-            Maybe.withDefault (Maybe.withDefault "step run" model.stepRunKey) step
+            Maybe.withDefault (Maybe.withDefault "step run" (shownStepRunKey model)) step
 
         human =
             case step of
@@ -379,8 +378,8 @@ viewGraphToolbar viewport =
         ]
 
 
-viewSvg : Model -> Graph -> Layout.Layout -> Layout.Viewport -> Layout.Size -> Dict.Dict String Layout.NodePosition -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Html Msg
-viewSvg model graph result viewport size positionById statusById stepRunByStep =
+viewSvg : Model -> Graph -> Layout.Layout -> Layout.Viewport -> Layout.Size -> Dict.Dict String Layout.NodePosition -> Dict.Dict String String -> Html Msg
+viewSvg model graph result viewport size positionById statusById =
     let
         tokens =
             Tokens.tokens model.theme
@@ -408,7 +407,7 @@ viewSvg model graph result viewport size positionById statusById stepRunByStep =
         ]
         [ Svg.g [ SA.transform (Layout.transform viewport) ]
             (List.map (viewEdge tokens positionById) graph.edges
-                ++ List.map (viewNode tokens model.stepRunKey statusById stepRunByStep) result.nodes
+                ++ List.map (viewNode tokens model.selectedStep statusById) result.nodes
             )
         ]
 
@@ -481,17 +480,14 @@ viewEdge tokens positions edge =
             Svg.g [] []
 
 
-viewNode : Tokens.Tokens -> Maybe String -> Dict.Dict String String -> Dict.Dict String (Maybe Decode.StepRun) -> Layout.NodePosition -> Svg.Svg Msg
-viewNode tokens openKey statusById stepRunByStep position =
+viewNode : Tokens.Tokens -> Maybe String -> Dict.Dict String String -> Layout.NodePosition -> Svg.Svg Msg
+viewNode tokens selectedStep statusById position =
     let
         status =
             Dict.get position.node.id statusById |> Maybe.withDefault "pending"
 
         fill =
             toneColor tokens (Status.tone status)
-
-        stepRun =
-            Dict.get position.node.id stepRunByStep |> Maybe.withDefault Nothing
 
         statusText =
             Status.label status
@@ -503,52 +499,36 @@ viewNode tokens openKey statusById stepRunByStep position =
                    )
 
         selected =
-            case stepRun of
-                Just record ->
-                    openKey == Just record.key
-
-                Nothing ->
-                    False
+            selectedStep == Just position.node.id
 
         baseAttributes =
             [ A.id (nodeElementId position.node.id)
             , SA.class
-                ("mnemo-node"
+                ("mnemo-node mnemo-node-clickable"
                     ++ (if selected then
                             " mnemo-node-selected"
 
                         else
                             ""
                        )
-                    ++ (if stepRun == Nothing then
-                            ""
-
-                        else
-                            " mnemo-node-clickable"
-                       )
                 )
             ]
 
         interactiveAttributes =
-            case stepRun of
-                Nothing ->
-                    []
+            [ A.attribute "tabindex" "0"
+            , A.attribute "role" "button"
+            , A.attribute "aria-pressed"
+                (if selected then
+                    "true"
 
-                Just record ->
-                    [ A.attribute "tabindex" "0"
-                    , A.attribute "role" "button"
-                    , A.attribute "aria-pressed"
-                        (if selected then
-                            "true"
-
-                         else
-                            "false"
-                        )
-                    , A.attribute "aria-label"
-                        (position.node.id ++ ", " ++ statusText ++ ", open the step run")
-                    , SE.onClick (OpenStepRun record.key)
-                    , SE.on "keydown" (activationDecoder (OpenStepRun record.key))
-                    ]
+                 else
+                    "false"
+                )
+            , A.attribute "aria-label"
+                (position.node.id ++ ", " ++ statusText ++ ", open the node view")
+            , SE.onClick (SelectNode position.node.id)
+            , SE.on "keydown" (activationDecoder (SelectNode position.node.id))
+            ]
     in
     Svg.g (baseAttributes ++ interactiveAttributes)
         [ Svg.rect
@@ -670,31 +650,6 @@ viewLegend theme =
                     [ span [] [ text "· fans out" ] ]
                ]
         )
-
-
-{-| Rerun step, for the step run open in the panel: absent for a step that never
-ran, runs or waits; disabled with the reason for a cancelled or held run or a
-missing name.
--}
-viewStepRerun : Model -> Html Msg
-viewStepRerun model =
-    case ( model.selectedRun, stepOfOpenStepRun model ) of
-        ( Just run, Just step ) ->
-            let
-                target =
-                    RunControl.RerunStep step
-            in
-            viewRerunControl model
-                run
-                target
-                { label = "Rerun step"
-                , inputs = rerunAvailability RunControl.RerunLastFailed model == RunControl.Absent
-                , explain = "Reopens " ++ step ++ " and the steps after it, then launches the run."
-                , onPress = RerunStep step
-                }
-
-        _ ->
-            text ""
 
 
 {-| Put back in queue, in the header of a failed run, with what it does said

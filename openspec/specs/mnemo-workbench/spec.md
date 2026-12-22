@@ -120,13 +120,15 @@ Selecting a run SHALL fetch `/api/runs/<run>/graph` once for that run and `/api/
 every poll. The page SHALL draw a directed graph in SVG: one node per `nodes` entry, placed by its
 `layer` and its order in `nodes`; one line per `edges` entry; an `implied` edge lighter or dashed;
 a node's fill and label from the status the run's board holds for the step, with a text label so
-status is not colour alone; a legend. A node whose step has a step run SHALL be clickable and SHALL
-show that step run's status, attempt and token use, read from `/api/step-runs/<step-run>`; a node
-without one SHALL not be clickable. The graph MUST NOT be a canvas, MUST NOT write, and MUST keep
-the graph when only a step's status changes. A run whose graph route answers `404` or an error
-SHALL show that error in place of the graph. The `run` of `/api/runs/<run>` SHALL decode with the
-same rules as a run of `/api/runs`: a `run` without `tokens`, or with `tokens` lacking `card` or
-`prompt`, SHALL decode, the graph SHALL be drawn, and each missing total SHALL be shown as `—`.
+status is not colour alone; a legend. Every node SHALL be selectable, by pointer and by keyboard,
+and selecting it SHALL open the node view of the `mnemo-node-view` capability; the step run of a
+node that has one SHALL be read from `/api/step-runs/<step-run>`, and a node without one SHALL
+request none. The drawing of the graph MUST NOT be a canvas and MUST NOT write (the actions of a
+node belong to its view), and MUST keep the graph when only a step's status changes. A run whose
+graph route answers `404` or an error SHALL show that error in place of the graph. The `run` of
+`/api/runs/<run>` SHALL decode with the same rules as a run of `/api/runs`: a `run` without
+`tokens`, or with `tokens` lacking `card` or `prompt`, SHALL decode, the graph SHALL be drawn, and
+each missing total SHALL be shown as `—`.
 
 #### Scenario: A branch and a join
 
@@ -147,7 +149,12 @@ same rules as a run of `/api/runs`: a `run` without `tokens`, or with `tokens` l
 #### Scenario: A node's step run
 
 - **WHEN** a node's step has a step run and the person clicks the node
-- **THEN** the page shows that step run's status, attempt and card and prompt tokens
+- **THEN** the node view opens and shows that step run's status, attempt and card and prompt tokens
+
+#### Scenario: A node without a step run
+
+- **WHEN** a node's step has no step run and the person clicks the node
+- **THEN** the node view opens, says the step has not run, and no step run is requested
 
 #### Scenario: A fan-out step
 
@@ -169,11 +176,11 @@ MUST NOT write anything except the space selection, the writes of the `mnemo-dec
 the writes of the `mnemo-space-workflow` capability, the writes of the `mnemo-new-proposal`
 capability (the start of a run through `POST /api/runs`, and the answer or approval of a question or
 gate, each through the console's own write route), the Start, the Stop and the Beat now of an
-orchestrator, and the approval of a delivery approval of the `mnemo-deliveries-view` capability
-through `POST /api/deliveries/<issue>/approvals/<approval>`; it MUST NOT carry a credential, a
-password or a model endpoint, and MUST NOT turn a failure into an empty space or an empty run list.
-A notice SHALL say that earlier data is kept only when the page holds earlier data; on a first read
-that fails, the notice SHALL say that no run could be loaded.
+orchestrator, and the controls of a run (`POST /api/runs/<run>/pause`, `/rerun`, `/resume` and
+`/cancel`), sent from the run header of `mnemo-run-controls` or from the rail of `mnemo-node-view`;
+it MUST NOT carry a credential, a password or a model endpoint, and MUST NOT turn a failure into an
+empty space or an empty run list. A notice SHALL say that earlier data is kept only when the page
+holds earlier data; on a first read that fails, the notice SHALL say that no run could be loaded.
 
 #### Scenario: The API is unreachable
 
@@ -197,10 +204,10 @@ that fails, the notice SHALL say that no run could be loaded.
 - **WHEN** a Start, a Stop or a Beat now of an orchestrator answers `401`, `403` or `409`
 - **THEN** the page keeps the last state and shows the console's decision
 
-#### Scenario: A delivery approval is refused
+#### Scenario: A control of a run is refused
 
-- **WHEN** the approval of a delivery approval answers `400`, `403`, `404` or `409`
-- **THEN** the board keeps the last state, shows the console's message, and offers no second write
+- **WHEN** a control of a run answers `400`, `401`, `403` or `409`
+- **THEN** the page keeps the run and its graph as they were and shows the console's decision
 
 #### Scenario: The first read fails
 

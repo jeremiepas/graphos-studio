@@ -101,6 +101,7 @@ stepRunWith key status =
     , trace = Nothing
     , log = Nothing
     , logPruned = False
+    , grants = []
     }
 
 
@@ -120,7 +121,7 @@ modelWith by runStatus stepStatus =
         | session = Just session
         , selectedRun = Just "run|poc|w-ctl"
         , runDetail = Just (withStepStatus "b" stepStatus (detailWith runStatus))
-        , stepRunKey = Just "steprun|poc|w-ctl/b/-/1"
+        , selectedStep = Just "b"
         , stepRun = Just (stepRunWith "steprun|poc|w-ctl/b/-/1" stepStatus)
         , proposal = { proposal | by = by }
     }
@@ -314,7 +315,7 @@ suite =
                                 |> Tuple.first
                     in
                     Expect.all
-                        [ \m -> Expect.equal ( m.selectedRun, m.stepRunKey ) ( Just "run|poc|w-ctl", Just "steprun|poc|w-ctl/b/-/1" )
+                        [ \m -> Expect.equal ( m.selectedRun, m.selectedStep ) ( Just "run|poc|w-ctl", Just "b" )
                         , \m -> Expect.equal (RunControl.isSending m.runControl) False
                         , \m -> Expect.equal (Maybe.map (.run >> .status) m.runDetail) (Just "failed")
                         , \m ->
@@ -504,5 +505,37 @@ suite =
                         }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "queued (1)" ]
+            ]
+        , describe "the controls of the whole run (mnemo-node-view)"
+            [ test "Stop posts the cancel with the name and the reason" <|
+                \_ ->
+                    let
+                        request =
+                            RunControl.rerunRequest "run|poc|r1" RunControl.CancelRun { csrf = "t", by = " ana ", note = " wrong branch " }
+                    in
+                    Expect.equal
+                        ( request.url, request.headers, E.encode 0 request.body )
+                        ( "/api/runs/run%7Cpoc%7Cr1/cancel"
+                        , [ ( "X-CSRF-Token", "t" ), ( "Accept", "application/json" ) ]
+                        , "{\"by\":\"ana\",\"note\":\"wrong branch\"}"
+                        )
+            , test "Run posts only the name to resume" <|
+                \_ ->
+                    let
+                        request =
+                            RunControl.rerunRequest "run|poc|r1" RunControl.ResumeRun { csrf = "t", by = "ana", note = "ignored" }
+                    in
+                    Expect.equal
+                        ( request.url, E.encode 0 request.body )
+                        ( "/api/runs/run%7Cpoc%7Cr1/resume", "{\"by\":\"ana\"}" )
+            , test "the controls of the run have their own keys, apart from the reruns" <|
+                \_ ->
+                    Expect.equal
+                        [ RunControl.targetKey RunControl.CancelRun
+                        , RunControl.targetKey RunControl.ResumeRun
+                        , RunControl.targetKey (RunControl.RerunStep "b")
+                        , RunControl.targetKey (RunControl.NegotiateStep "b")
+                        ]
+                        [ "cancel", "resume", "step:b", "negotiate:b" ]
             ]
         ]

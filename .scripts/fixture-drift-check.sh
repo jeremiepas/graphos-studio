@@ -114,6 +114,10 @@ mnemo = [
     # `page` and `trace` (`console-step-run-links`, merged as poc-graphos #69).
     ("control-rerun", "controlRerunJson"),
     ("step-run-links", "stepRunLinksJson"),
+    # `mnemo-node-view`: the trace route of `step-run-trace-route` (poc-graphos
+    # #105), merged on poc-graphos origin/main.
+    ("step-run-trace", "stepRunTraceJson"),
+    ("step-run-trace-sizes", "stepRunTraceSizesJson"),
     # `mnemo-delivery-links-spaces`: copies of the files
     # `console-delivery-links-spaces` emits, merged as poc-graphos #70.
     ("delivery-pending", "deliveryPendingJson"),

@@ -192,6 +192,7 @@ proposalStepRun =
             , trace = Nothing
             , log = Nothing
             , logPruned = False
+    , grants = []
             }
 
 
@@ -541,6 +542,8 @@ suite =
                         , "POST /api/orchestrators/<name>/beat"
                         , "POST /api/deliveries/<issue>/approvals/<approval>"
                         , "POST /api/runs/<run>/rerun"
+                        , "POST /api/runs/<run>/cancel"
+                        , "POST /api/runs/<run>/resume"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|
@@ -1014,7 +1017,7 @@ suite =
                     App.view { modelWithSession | sessionExpired = True }
                         |> Query.fromHtml
                         |> Query.has [ Selector.text "The session expired" ]
-            , test "a node with a step run is reachable and clickable" <|
+            , test "every node of the graph is reachable and clickable" <|
                 \_ ->
                     let
                         graph =
@@ -1029,8 +1032,11 @@ suite =
                     in
                     App.view model
                         |> Query.fromHtml
-                        |> Query.findAll [ Selector.attribute (A.attribute "tabindex" "0") ]
-                        |> Query.count (\count -> Expect.equal 3 count)
+                        |> Query.findAll
+                            [ Selector.attribute (A.attribute "role" "button")
+                            , Selector.attribute (A.attribute "tabindex" "0")
+                            ]
+                        |> Query.count (\count -> Expect.equal 4 count)
             , test "the graph is drawn with the viewport transform and the zoom controls" <|
                 \_ ->
                     let
@@ -1330,6 +1336,7 @@ suite =
                             , trace = Nothing
                             , log = Nothing
                             , logPruned = False
+                            , grants = []
                             }
 
                         baseThread =

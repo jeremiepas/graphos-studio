@@ -49,6 +49,7 @@ proposalStepRun =
             , trace = Nothing
             , log = Nothing
             , logPruned = False
+    , grants = []
             }
 
 

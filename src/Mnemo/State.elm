@@ -2,6 +2,7 @@ module Mnemo.State exposing
     ( Model
     , Msg(..)
     , Notice
+    , TraceState(..)
     , canWrite
     , chatPolling
     , chosenEntryFor
@@ -11,7 +12,7 @@ module Mnemo.State exposing
     , nodeElementId
     , rerunAvailability
     , runRowId
-    , stepOfOpenStepRun
+    , shownStepRunKey
     , subscriptions
     , update
     )
@@ -35,7 +36,9 @@ import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Proposal as Proposal
+import Mnemo.NodeActions as NodeActions
 import Mnemo.RunControl as RunControl
+import Set exposing (Set)
 import Mnemo.Thread as Thread
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
@@ -66,8 +69,14 @@ type alias Model =
     , graph : Maybe Graph
     , graphNotice : Maybe Notice
     , stepRun : Maybe StepRunDetail
-    , stepRunKey : Maybe String
+    , selectedStep : Maybe String
+    , pickedStepRun : Maybe String
     , stepRunNotice : Maybe Notice
+    , railOpen : Maybe NodeActions.Action
+    , stopReason : String
+    , decidedSteps : Set String
+    , debugOf : Maybe String
+    , trace : TraceState
     , chat : Maybe Chat
     , runFilter : String
     , listView : String
@@ -134,9 +143,15 @@ initialModel =
     , graph = Nothing
     , graphNotice = Nothing
     , stepRun = Nothing
-    , stepRunKey = Nothing
+    , selectedStep = Nothing
+    , pickedStepRun = Nothing
     , chat = Nothing
     , stepRunNotice = Nothing
+    , railOpen = Nothing
+    , stopReason = ""
+    , decidedSteps = Set.empty
+    , debugOf = Nothing
+    , trace = TraceIdle
     , runFilter = "all"
     , listView = "runs"
     , deliveryFilter = "all"
@@ -152,6 +167,16 @@ initialModel =
 
 
 -- MESSAGES
+
+
+{-| The dialog of the shown step run: not read until Debug opens, kept for the
+step run it belongs to, and dropped when Debug closes. -}
+type TraceState
+    = TraceIdle
+    | TraceLoading String
+    | TraceLoaded String Decode.Trace
+    | TraceMissing String
+    | TraceFailed String String
 
 
 type Msg
@@ -183,7 +208,8 @@ type Msg
     | GotOrchestratorWrite String Heartbeats.Action (Result Api.Error Decode.WriteOutcome)
     | GotRun (Result Api.Error RunDetail)
     | GotGraph (Result Api.Error Graph)
-    | OpenStepRun String
+    | SelectNode String
+    | PickStepRun String
     | GotStepRun (Result Api.Error StepRunDetail)
     | GotTranscript String (Result Api.Error Decode.Transcript)
     | PollChat Time.Posix
@@ -230,7 +256,16 @@ type Msg
     | GotApprove String (Result Api.Error Api.WriteResult)
     | SetRerunNote String
     | RerunStep String
+    | NegotiateStep String
     | RequeueRun
+    | RailAction NodeActions.Action
+    | SetStopReason String
+    | ConfirmStop
+    | DismissRail
+    | DebugSelect String
+    | GotTrace String (Result Api.Error Decode.Trace)
+    | ReloadTrace
+    | CloseDebug
     | GotRerun String RunControl.Target (Result Api.Error RunControl.Outcome)
 
 
@@ -359,7 +394,8 @@ update msg model =
                         , graph = Nothing
                         , graphNotice = Nothing
                         , stepRun = Nothing
-                        , stepRunKey = Nothing
+                        , selectedStep = Nothing
+                        , pickedStepRun = Nothing
                         , chat = Nothing
                         , stepRunNotice = Nothing
                         , orchestrator = Orchestrator.Loading
@@ -786,9 +822,17 @@ update msg model =
                     ( model, Cmd.none )
 
         GotAnswer stepRun (Ok write) ->
-            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            let
+                updated =
+                    if write.status == 200 then
+                        markDecided stepRun model
+
+                    else
+                        model
+            in
+            ( { updated | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
             , if write.status == 200 then
-                refreshAfterDecision model
+                refreshAfterDecision updated
 
               else
                 Cmd.none
@@ -816,9 +860,17 @@ update msg model =
             )
 
         GotApprove stepRun (Ok write) ->
-            ( { model | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
+            let
+                updated =
+                    if write.status == 200 then
+                        markDecided stepRun model
+
+                    else
+                        model
+            in
+            ( { updated | thread = Thread.setWrite stepRun (writeOutcome write) model.thread }
             , if write.status == 200 then
-                refreshAfterDecision model
+                refreshAfterDecision updated
 
               else
                 Cmd.none
@@ -1244,9 +1296,37 @@ update msg model =
                 ( model, Cmd.none )
 
             else
-                ( { model | runDetail = Just detail, runDetailNotice = Nothing }
-                , threadStepRunsCommand model detail.steps
-                )
+                let
+                    before =
+                        shownStepRunKey model
+
+                    updated =
+                        { model | runDetail = Just detail, runDetailNotice = Nothing }
+
+                    after =
+                        shownStepRunKey updated
+                in
+                if before == after then
+                    let
+                        ( final, traceCmd ) =
+                            maybeReloadTrace updated
+                    in
+                    ( final, Cmd.batch [ threadStepRunsCommand model detail.steps, traceCmd ] )
+
+                else
+                    let
+                        ( final, traceCmd ) =
+                            maybeReloadTrace
+                                { updated
+                                    | stepRun = Nothing
+                                    , stepRunNotice = Nothing
+                                    , chat = Maybe.map Chat.empty after
+                                }
+                    in
+                    ( final
+                    , Cmd.batch
+                        (threadStepRunsCommand model detail.steps :: stepRunReads after ++ [ traceCmd ])
+                    )
 
         GotRun (Err Api.Unauthorized) ->
             ( { model
@@ -1300,42 +1380,23 @@ update msg model =
                 , Cmd.none
                 )
 
-        OpenStepRun key ->
+        SelectNode step ->
+            openNode step model
+
+        PickStepRun key ->
             let
-                chat =
-                    case model.chat of
-                        Just existing ->
-                            if existing.key == key then
-                                { existing | loading = True, error = Nothing }
+                ( picked, pickCmd ) =
+                    pickStepRun key model
 
-                            else
-                                Chat.empty key
-
-                        Nothing ->
-                            Chat.empty key
+                ( final, traceCmd ) =
+                    maybeReloadTrace picked
             in
-            ( { model
-                | chat = Just chat
-                , stepRunKey = Just key
-                , stepRunNotice = Nothing
-                , stepRun =
-                    if Maybe.map .key model.stepRun == Just key then
-                        model.stepRun
-
-                    else
-                        Nothing
-              }
-            , Cmd.batch
-                [ Api.getStepRun key GotStepRun
-                , Api.getStepRunTranscript key chat.next (GotTranscript key)
-                , Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
-                ]
-            )
+            ( final, Cmd.batch [ pickCmd, traceCmd ] )
 
         GotTranscript key (Ok page) ->
             case model.chat of
                 Just chat ->
-                    if chat.key == key && model.stepRunKey == Just key then
+                    if chat.key == key && shownStepRunKey model == Just key then
                         let
                             before =
                                 List.length chat.turns
@@ -1376,7 +1437,7 @@ update msg model =
             -- an older console has no transcript route: like `source: none`
             case model.chat of
                 Just chat ->
-                    if chat.key == key && model.stepRunKey == Just key then
+                    if chat.key == key && shownStepRunKey model == Just key then
                         ( { model
                             | chat =
                                 Just
@@ -1400,7 +1461,7 @@ update msg model =
         GotTranscript key (Err err) ->
             case model.chat of
                 Just chat ->
-                    if chat.key == key && model.stepRunKey == Just key then
+                    if chat.key == key && shownStepRunKey model == Just key then
                         let
                             notice =
                                 noticeFor "/api/step-runs/<step-run>/transcript" err ""
@@ -1419,7 +1480,7 @@ update msg model =
                     ( model, Cmd.none )
 
         PollChat _ ->
-            case ( model.chat, model.stepRunKey ) of
+            case ( model.chat, shownStepRunKey model ) of
                 ( Just chat, Just key ) ->
                     if chatPolling model then
                         ( { model | chat = Just { chat | loading = True } }
@@ -1433,7 +1494,7 @@ update msg model =
                     ( model, Cmd.none )
 
         RetryChat ->
-            case ( model.chat, model.stepRunKey ) of
+            case ( model.chat, shownStepRunKey model ) of
                 ( Just chat, Just key ) ->
                     if chat.key == key && chat.error /= Nothing then
                         ( { model | chat = Just { chat | loading = True, error = Nothing } }
@@ -1480,7 +1541,7 @@ update msg model =
             ( model, Cmd.none )
 
         GotStepRun (Ok detail) ->
-            if model.stepRunKey == Just detail.key then
+            if shownStepRunKey model == Just detail.key then
                 ( { model | stepRun = Just detail, stepRunNotice = Nothing }
                 , Cmd.none
                 )
@@ -1489,7 +1550,7 @@ update msg model =
                 ( model, Cmd.none )
 
         GotStepRun (Err Api.Unauthorized) ->
-            if model.stepRunKey == Nothing then
+            if shownStepRunKey model == Nothing then
                 ( model, Cmd.none )
 
             else
@@ -1501,7 +1562,7 @@ update msg model =
                 )
 
         GotStepRun (Err err) ->
-            if model.stepRunKey == Nothing then
+            if shownStepRunKey model == Nothing then
                 ( model, Cmd.none )
 
             else
@@ -1516,7 +1577,10 @@ update msg model =
             closeRun model
 
         GraphEscape ->
-            if model.stepRunKey /= Nothing then
+            if model.debugOf /= Nothing then
+                ( { model | debugOf = Nothing, trace = TraceIdle }, Cmd.none )
+
+            else if model.selectedStep /= Nothing then
                 closeInspector model
 
             else
@@ -1535,11 +1599,42 @@ update msg model =
         RerunStep step ->
             sendRerun (RunControl.RerunStep step) model
 
+        NegotiateStep step ->
+            sendControl (RunControl.NegotiateStep step) model.runControl.note model
+
         RequeueRun ->
             sendRerun RunControl.RerunLastFailed model
 
+        RailAction action ->
+            railAction action model
+
+        SetStopReason value ->
+            ( { model | stopReason = value }, Cmd.none )
+
+        ConfirmStop ->
+            if String.isEmpty (String.trim model.stopReason) then
+                ( model, Cmd.none )
+
+            else
+                sendControl RunControl.CancelRun (String.trim model.stopReason) model
+
+        DismissRail ->
+            ( { model | railOpen = Nothing, stopReason = "" }, Cmd.none )
+
         GotRerun run target result ->
             gotRerun run target result model
+
+        DebugSelect step ->
+            debugSelect step model
+
+        GotTrace key result ->
+            gotTrace key result model
+
+        ReloadTrace ->
+            readTrace model
+
+        CloseDebug ->
+            ( { model | debugOf = Nothing, trace = TraceIdle }, Cmd.none )
 
         CopyKey key ->
             ( model, Api.copyString key )
@@ -1588,7 +1683,7 @@ update msg model =
                             []
 
                 stepRunCommand =
-                    case model.stepRunKey of
+                    case shownStepRunKey model of
                         Just key ->
                             if model.session == Nothing || model.sessionExpired then
                                 []
@@ -1853,10 +1948,20 @@ Nothing is written, and a late answer for the closed key is dropped by
 -}
 closeInspector : Model -> ( Model, Cmd Msg )
 closeInspector model =
-    ( { model | stepRun = Nothing, stepRunKey = Nothing, stepRunNotice = Nothing, chat = Nothing }
+    ( { model
+        | stepRun = Nothing
+        , selectedStep = Nothing
+        , pickedStepRun = Nothing
+        , stepRunNotice = Nothing
+        , railOpen = Nothing
+        , stopReason = ""
+        , debugOf = Nothing
+        , trace = TraceIdle
+        , chat = Nothing
+      }
     , Cmd.batch
         (Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId)
-            :: (case stepOfOpenStepRun model of
+            :: (case model.selectedStep of
                     Just step ->
                         [ Task.attempt Focused (Browser.Dom.focus (nodeElementId step)) ]
 
@@ -1890,9 +1995,14 @@ closeRun model =
                 , graph = Nothing
                 , graphNotice = Nothing
                 , stepRun = Nothing
-                , stepRunKey = Nothing
+                , selectedStep = Nothing
+                , pickedStepRun = Nothing
                 , chat = Nothing
                 , stepRunNotice = Nothing
+                , railOpen = Nothing
+                , stopReason = ""
+                , debugOf = Nothing
+                , trace = TraceIdle
                 , graphViewport = Nothing
                 , graphDrag = Nothing
                 , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -1945,9 +2055,14 @@ selectRun key model =
                     Nothing
             , graphNotice = Nothing
             , stepRun = Nothing
-            , stepRunKey = Nothing
+            , selectedStep = Nothing
+            , pickedStepRun = Nothing
             , chat = Nothing
             , stepRunNotice = Nothing
+            , railOpen = Nothing
+            , stopReason = ""
+            , debugOf = Nothing
+            , trace = TraceIdle
             , graphViewport = Nothing
             , graphDrag = Nothing
             , thread = { thread | stepRuns = Dict.empty, notice = Nothing }
@@ -1982,7 +2097,7 @@ rerunAvailability target model =
         Just detail ->
             case target of
                 RunControl.RerunStep _ ->
-                    case stepOfOpenStepRun model |> Maybe.andThen (\id -> List.head (List.filter (\step -> step.id == id) detail.steps)) of
+                    case model.selectedStep |> Maybe.andThen (\id -> List.head (List.filter (\step -> step.id == id) detail.steps)) of
                         Nothing ->
                             RunControl.Absent
 
@@ -1994,6 +2109,9 @@ rerunAvailability target model =
                                 , by = model.proposal.by
                                 }
 
+                RunControl.NegotiateStep _ ->
+                    rerunAvailability (RunControl.RerunStep (Maybe.withDefault "" model.selectedStep)) model
+
                 RunControl.RerunLastFailed ->
                     RunControl.requeueAvailability
                         { runStatus = detail.run.status
@@ -2001,34 +2119,342 @@ rerunAvailability target model =
                         , by = model.proposal.by
                         }
 
+                RunControl.CancelRun ->
+                    if List.member detail.run.status [ "passed", "failed", "cancelled" ] then
+                        RunControl.Absent
 
-{-| The step of the step run open in the panel, from the selected run's board:
-the step whose step runs hold that key. -}
-stepOfOpenStepRun : Model -> Maybe String
-stepOfOpenStepRun model =
-    case ( model.runDetail, model.stepRunKey ) of
-        ( Just detail, Just key ) ->
-            detail.steps
-                |> List.filter (\step -> List.any (\record -> record.key == key) step.stepRuns)
-                |> List.head
-                |> Maybe.map .id
+                    else if detail.run.held then
+                        RunControl.Disabled "A process holds this run: wait for it to stop, then cancel."
+
+                    else if String.isEmpty (String.trim model.proposal.by) then
+                        RunControl.Disabled "Type your name to cancel: every write names who made it."
+
+                    else
+                        RunControl.Offered
+
+                RunControl.ResumeRun ->
+                    if not (List.member detail.run.status [ "stopped", "abandoned" ]) then
+                        RunControl.Absent
+
+                    else if detail.run.held then
+                        RunControl.Disabled "A process holds this run: wait for it to stop, then resume."
+
+                    else
+                        RunControl.Offered
+
+
+{-| The step run the node view shows: the attempt the person picked, or the
+latest attempt of the selected step. A picked key that the step no longer holds
+is ignored, so a dropped attempt falls back to the latest. -}
+shownStepRunKey : Model -> Maybe String
+shownStepRunKey model =
+    case ( model.runDetail, model.selectedStep ) of
+        ( Just detail, Just stepId ) ->
+            case stepOf detail stepId of
+                Nothing ->
+                    Nothing
+
+                Just step ->
+                    case model.pickedStepRun |> Maybe.andThen (findStepRun step.stepRuns) of
+                        Just record ->
+                            Just record.key
+
+                        Nothing ->
+                            latestKey step.stepRuns
 
         _ ->
             Nothing
 
 
+{-| The latest attempt of a step, in the order the console gives its runs
+(oldest first). -}
+latestKey : List Decode.StepRun -> Maybe String
+latestKey stepRuns =
+    stepRuns
+        |> List.reverse
+        |> List.head
+        |> Maybe.map .key
+
+
+findStep : List Decode.Step -> String -> Maybe Decode.Step
+findStep steps id =
+    List.head (List.filter (\step -> step.id == id) steps)
+
+
+findStepRun : List Decode.StepRun -> String -> Maybe Decode.StepRun
+findStepRun stepRuns key =
+    List.head (List.filter (\record -> record.key == key) stepRuns)
+
+
+stepOf : Decode.RunDetail -> String -> Maybe Decode.Step
+stepOf detail id =
+    findStep detail.steps id
+
+
+{-| The reads a shown step run needs: its detail and its transcript. No key
+means a step with no step run, which requests neither. -}
+stepRunReads : Maybe String -> List (Cmd Msg)
+stepRunReads key =
+    case key of
+        Just value ->
+            [ Api.getStepRun value GotStepRun
+            , Api.getStepRunTranscript value 0 (GotTranscript value)
+            ]
+
+        Nothing ->
+            []
+
+
+{-| Open a node: any node of the graph, with or without a step run. The node
+view shows the latest attempt; a step that never ran requests no step run.
+-}
+openNode : String -> Model -> ( Model, Cmd Msg )
+openNode stepId model =
+    case model.runDetail of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just detail ->
+            case findStep detail.steps stepId of
+                Nothing ->
+                    ( model, Cmd.none )
+
+                Just step ->
+                    let
+                        key =
+                            latestKey step.stepRuns
+                    in
+                    ( { model
+                        | selectedStep = Just stepId
+                        , pickedStepRun = Nothing
+                        , stepRun =
+                            if Maybe.map .key model.stepRun == key then
+                                model.stepRun
+
+                            else
+                                Nothing
+                        , stepRunNotice = Nothing
+                        , railOpen = Nothing
+                        , stopReason = ""
+                        , chat = Maybe.map Chat.empty key
+                      }
+                    , Cmd.batch
+                        (stepRunReads key
+                            ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
+                        )
+                    )
+
+
+{-| Show another attempt of the selected step. The picked attempt is kept
+across polls until the person picks another or the node closes.
+-}
+pickStepRun : String -> Model -> ( Model, Cmd Msg )
+pickStepRun key model =
+    case ( model.runDetail, model.selectedStep ) of
+        ( Just detail, Just stepId ) ->
+            case findStep detail.steps stepId of
+                Just step ->
+                    if List.any (\record -> record.key == key) step.stepRuns then
+                        ( { model
+                            | pickedStepRun = Just key
+                            , stepRun =
+                                if Maybe.map .key model.stepRun == Just key then
+                                    model.stepRun
+
+                                else
+                                    Nothing
+                            , stepRunNotice = Nothing
+                            , chat = Just (Chat.empty key)
+                          }
+                        , Cmd.batch
+                            ([ Api.getStepRun key GotStepRun
+                             , Api.getStepRunTranscript key 0 (GotTranscript key)
+                             ]
+                                ++ [ Task.attempt GotGraphSize (Browser.Dom.getElement graphViewportId) ]
+                            )
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        _ ->
+            ( model, Cmd.none )
+
+
+{-| Open the Debug view of a step: the node view follows it and the dialog is
+read at once. Selecting a step in the Debug view goes through here too, so the
+debugged node and the node view stay the same step. -}
+openDebug : String -> Model -> ( Model, Cmd Msg )
+openDebug step model =
+    let
+        ( opened, openCmd ) =
+            openNode step model
+
+        ( traced, traceCmd ) =
+            readTrace { opened | debugOf = Just step, railOpen = Nothing }
+    in
+    ( traced, Cmd.batch [ openCmd, traceCmd ] )
+
+
+debugSelect : String -> Model -> ( Model, Cmd Msg )
+debugSelect step model =
+    openDebug step model
+
+
+{-| Read the dialog of the shown step run. No step run means no request: the
+Debug view says the step has none. -}
+readTrace : Model -> ( Model, Cmd Msg )
+readTrace model =
+    case shownStepRunKey model of
+        Nothing ->
+            ( { model | trace = TraceIdle }, Cmd.none )
+
+        Just key ->
+            ( { model | trace = TraceLoading key }
+            , Api.getTrace key (GotTrace key)
+            )
+
+
+gotTrace : String -> Result Api.Error Decode.Trace -> Model -> ( Model, Cmd Msg )
+gotTrace key result model =
+    if model.debugOf == Nothing || shownStepRunKey model /= Just key then
+        ( model, Cmd.none )
+
+    else
+        case result of
+            Ok trace ->
+                ( { model | trace = TraceLoaded key trace }, Cmd.none )
+
+            Err Api.NotFound ->
+                ( { model | trace = TraceMissing key }, Cmd.none )
+
+            Err Api.Unauthorized ->
+                ( { model | trace = TraceFailed key "The session expired: sign in again to read the dialog." }, Cmd.none )
+
+            Err err ->
+                ( { model | trace = TraceFailed key (describeError "/api/step-runs/<step-run>/trace" err) }, Cmd.none )
+
+
+{-| Read the dialog again when Debug is open and the shown step run is not the
+one the trace state holds. A failed or missing read is kept until Reload. -}
+maybeReloadTrace : Model -> ( Model, Cmd Msg )
+maybeReloadTrace model =
+    if model.debugOf == Nothing then
+        ( model, Cmd.none )
+
+    else
+        case shownStepRunKey model of
+            Nothing ->
+                ( { model | trace = TraceIdle }, Cmd.none )
+
+            Just key ->
+                let
+                    holds key_ =
+                        case model.trace of
+                            TraceLoading current ->
+                                current == key_
+
+                            TraceLoaded current _ ->
+                                current == key_
+
+                            TraceMissing current ->
+                                current == key_
+
+                            TraceFailed current _ ->
+                                current == key_
+
+                            TraceIdle ->
+                                False
+                in
+                if holds key then
+                    ( model, Cmd.none )
+
+                else
+                    readTrace model
+
+
 sendRerun : RunControl.Target -> Model -> ( Model, Cmd Msg )
 sendRerun target model =
+    sendControl target model.runControl.note model
+
+
+{-| What a rail action does at once: Stop, Rerun and Negotiate open their
+confirmation, Run resumes the run, Accept and Answer post the thread's own
+write, and Debug opens the Debug view of the step. -}
+railAction : NodeActions.Action -> Model -> ( Model, Cmd Msg )
+railAction action model =
+    case action of
+        NodeActions.Stop ->
+            ( { model | railOpen = Just NodeActions.Stop, stopReason = "" }, Cmd.none )
+
+        NodeActions.Run ->
+            sendControl RunControl.ResumeRun "" model
+
+        NodeActions.Rerun ->
+            ( { model | railOpen = Just NodeActions.Rerun }, Cmd.none )
+
+        NodeActions.Negotiate ->
+            ( { model | railOpen = Just NodeActions.Negotiate }, Cmd.none )
+
+        NodeActions.Accept ->
+            decideFromRail Decode.Approval model
+
+        NodeActions.Answer ->
+            decideFromRail Decode.Question model
+
+        NodeActions.Debug ->
+            case model.selectedStep of
+                Just step ->
+                    openDebug step model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+
+{-| Accept and Answer from the rail use the form the node view already draws:
+the same decision, the same name and the same write as the thread. The write is
+sent only when the form the person sees is ready. -}
+decideFromRail : Decode.DecisionKind -> Model -> ( Model, Cmd Msg )
+decideFromRail kind model =
+    case shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
+        Just decision ->
+            if decision.kind /= kind then
+                ( model, Cmd.none )
+
+            else
+                case kind of
+                    Decode.Approval ->
+                        update (Approve decision.stepRun) model
+
+                    Decode.Question ->
+                        update (Answer decision.stepRun) model
+
+        Nothing ->
+            ( model, Cmd.none )
+
+
+{-| Send one control of the run, with the note the form gave. Cancel calls its
+note the reason; resume sends only the name. One pending control per run: a
+control already sending blocks every other control of that run. -}
+sendControl : RunControl.Target -> String -> Model -> ( Model, Cmd Msg )
+sendControl target note model =
     case ( model.session, model.selectedRun ) of
         ( Just session, Just run ) ->
-            if RunControl.isSending model.runControl || rerunAvailability target model /= RunControl.Offered then
+            if RunControl.isSending model.runControl
+                || rerunAvailability target model
+                /= RunControl.Offered
+                || (isNegotiate target && String.isEmpty (String.trim note))
+            then
                 ( model, Cmd.none )
 
             else
                 ( { model | runControl = RunControl.begin run target model.runControl }
                 , Api.rerun run
                     target
-                    { csrf = session.csrf, by = model.proposal.by, note = model.runControl.note }
+                    { csrf = session.csrf, by = model.proposal.by, note = note }
                     (GotRerun run target)
                 )
 
@@ -2036,11 +2462,21 @@ sendRerun target model =
             ( model, Cmd.none )
 
 
+isNegotiate : RunControl.Target -> Bool
+isNegotiate target =
+    case target of
+        RunControl.NegotiateStep _ ->
+            True
+
+        _ ->
+            False
+
+
 {-| The console's answer to a rerun. A `200` is shown and the run, its graph,
 the run list and the open step run are read again from the console; a refusal
 is shown beside the control and changes nothing else. -}
 gotRerun : String -> RunControl.Target -> Result Api.Error RunControl.Outcome -> Model -> ( Model, Cmd Msg )
-gotRerun run _ result model =
+gotRerun run target result model =
     case result of
         Ok ((RunControl.Accepted answer) as outcome) ->
             let
@@ -2063,6 +2499,8 @@ gotRerun run _ result model =
             ( { model
                 | runControl = RunControl.finish (RunControl.Answered outcome) { control | note = "" }
                 , runDetail = runDetail
+                , railOpen = Nothing
+                , stopReason = ""
               }
             , if model.selectedRun == Just run then
                 Cmd.batch
@@ -2070,7 +2508,7 @@ gotRerun run _ result model =
                      , Api.getGraph run GotGraph
                      , Api.getRuns GotRuns
                      ]
-                        ++ (case model.stepRunKey of
+                        ++ (case shownStepRunKey model of
                                 Just key ->
                                     [ Api.getStepRun key GotStepRun ]
 
@@ -2091,13 +2529,13 @@ gotRerun run _ result model =
         Err Api.Unauthorized ->
             ( { model
                 | sessionExpired = True
-                , runControl = RunControl.finish (RunControl.Failed "The session expired: sign in again to rerun.") model.runControl
+                , runControl = RunControl.finish (RunControl.Failed "The session expired: sign in again to send the control.") model.runControl
               }
             , Cmd.none
             )
 
         Err err ->
-            ( { model | runControl = RunControl.finish (RunControl.Failed (describeError "/api/runs/<run>/rerun" err)) model.runControl }
+            ( { model | runControl = RunControl.finish (RunControl.Failed (describeError (RunControl.controlRoute target run) err)) model.runControl }
             , Cmd.none
             )
 
@@ -2258,6 +2696,31 @@ canWrite model fields draft =
     not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
 
 
+{-| A decision the console recorded in this session: the rail offers Run once
+for the step, until a poll shows the run held or the step no longer waiting. -}
+markDecided : String -> Model -> Model
+markDecided stepRun model =
+    case stepIdOfStepRun stepRun model of
+        Just step ->
+            { model | decidedSteps = Set.insert step model.decidedSteps }
+
+        Nothing ->
+            model
+
+
+stepIdOfStepRun : String -> Model -> Maybe String
+stepIdOfStepRun stepRun model =
+    case model.runDetail of
+        Just detail ->
+            detail.steps
+                |> List.filter (\step -> List.any (\record -> record.key == stepRun) step.stepRuns)
+                |> List.head
+                |> Maybe.map .id
+
+        Nothing ->
+            Nothing
+
+
 {-| After a recorded decision the run, its graph, the inbox and the open step
 run are read again, so the board and the inspector follow the console.
 -}
@@ -2273,7 +2736,7 @@ refreshAfterDecision model =
                  , Api.getGraph run GotGraph
                  , Api.getInbox GotInbox
                  ]
-                    ++ (case model.stepRunKey of
+                    ++ (case shownStepRunKey model of
                             Just key ->
                                 [ Api.getStepRun key GotStepRun ]
 
@@ -2357,7 +2820,7 @@ chatPolling : Model -> Bool
 chatPolling model =
     case model.chat of
         Just chat ->
-            chat.live && not chat.loading && chat.error == Nothing && Just chat.key == model.stepRunKey
+            chat.live && not chat.loading && chat.error == Nothing && shownStepRunKey model == Just chat.key
 
         Nothing ->
             False

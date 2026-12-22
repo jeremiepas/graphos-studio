@@ -30,6 +30,7 @@ prStep key status output =
     , trace = Nothing
     , log = Nothing
     , logPruned = False
+    , grants = []
     }
 
 
