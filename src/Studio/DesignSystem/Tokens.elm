@@ -657,6 +657,28 @@ stylesheet theme =
         , rule ".mnemo-chat-marker" ("text-align:center;font-size:" ++ px t.fontXs)
         , rule ".mnemo-chat-cut" "text-align:center"
         , rule ".mnemo-chat-new" ("position:absolute;right:" ++ px t.s3 ++ ";bottom:" ++ px t.s3 ++ ";box-shadow:" ++ t.shadow)
+        , rule ".spacechat"
+            ("width:380px;min-width:320px;max-width:45vw;display:flex;flex-direction:column;min-height:0;background:" ++ t.surface ++ ";border-left:1px solid " ++ t.border ++ ";padding:" ++ px t.s3)
+        , rule ".spacechat-head" ("display:flex;align-items:center;justify-content:space-between;gap:" ++ px t.s2 ++ ";margin-bottom:" ++ px t.s2)
+        , rule ".spacechat-title" ("font-weight:600;font-size:" ++ px t.fontMd)
+        , rule ".spacechat-body" "display:flex;flex-direction:column;flex:1;min-height:0;gap:8px"
+        , rule ".spacechat-picker" ("display:flex;flex-direction:column;gap:" ++ px t.s1)
+        , rule ".spacechat-badges" "flex-wrap:wrap"
+        , rule ".spacechat-log" ("flex:1;min-height:8rem;overflow:auto;display:flex;flex-direction:column;gap:" ++ px t.s2 ++ ";padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".spacechat-msg" ("max-width:92%;padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";border-radius:" ++ px t.radiusMd ++ ";border:1px solid " ++ t.border ++ ";display:flex;flex-direction:column;gap:" ++ px t.s1)
+        , rule ".spacechat-user" ("align-self:flex-end;background:" ++ t.surfaceAlt)
+        , rule ".spacechat-answer" ("align-self:flex-start;background:" ++ t.surface)
+        , rule ".spacechat-text" ("white-space:pre-wrap;overflow-wrap:anywhere;font-size:" ++ px t.fontSm)
+        , rule ".spacechat-call" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)
+        , rule ".spacechat-tool" "font-family:monospace;font-weight:600"
+        , rule ".spacechat-args" ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";white-space:pre-wrap;overflow-wrap:anywhere;max-height:10rem;overflow:auto;margin:" ++ px t.s1 ++ " 0 0;padding:" ++ px t.s2 ++ ";background:" ++ t.canvasBg ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".spacechat-citations" ("display:flex;flex-wrap:wrap;align-items:center;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
+        , rule ".spacechat-link" ("color:" ++ t.accent ++ ";text-decoration:underline;overflow-wrap:anywhere")
+        , rule ".spacechat-open" "background:none;border:0;padding:0;cursor:pointer;font:inherit;text-align:left"
+        , rule ".spacechat-link:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        , rule ".spacechat-proposal" ("display:flex;flex-direction:column;align-items:flex-start;gap:" ++ px t.s1 ++ ";padding:" ++ px t.s2 ++ ";border:1px solid " ++ t.border ++ ";border-left:3px solid " ++ t.accent ++ ";border-radius:" ++ px t.radiusSm)
+        , rule ".spacechat-usage" ("font-size:" ++ px t.fontXs)
+        , rule ".spacechat-compose" ("display:flex;flex-direction:column;gap:" ++ px t.s2)
         , rule ".mnemo-inspector-title" ("font-size:" ++ px t.fontSm ++ ";font-weight:600;margin:0 0 " ++ px t.s1)
         , rule ".mnemo-inspector-row" ("display:flex;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm ++ ";overflow-wrap:anywhere")
         , rule ".mnemo-inspector-row > .muted" "min-width:6.5rem;flex:none"

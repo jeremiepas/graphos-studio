@@ -142,6 +142,10 @@ mnemo = [
     # (`console-workflow-backlog`, #119). `start-malformed` above is the same
     # copy, refreshed: its message now names the optional `queue` key.
     ("console-backlog/workflow-backlog", "backlogJson"),
+    # `mnemo-space-chat`: byte copy of poc-graphos
+    # `mnemo/test/fixtures/console-api/chat-models.json` (`console-chat`, #125).
+    # `chat-stream.txt` is text and is checked below, byte for byte.
+    ("console-chat/chat-models", "chatModelsJson"),
     ("console-config/config", "consoleConfigJson"),
     ("console-config/config-preview", "configPreviewJson"),
     ("console-config/config-apply", "configApplyJson"),
@@ -178,4 +182,21 @@ for name, constant_name in mnemo:
     else:
         print("DRIFT: " + path + " != " + constant_name, file=sys.stderr)
         sys.exit(1)
+
+# `mnemo-space-chat`: the Server-Sent Events fixture is text, not JSON, so it is
+# compared byte for byte with its embedded copy.
+STREAM_PATH = "tests/Mnemo/fixtures/console-chat/chat-stream.txt"
+stream_match = re.search(
+    r"\nchatStreamText : String\nchatStreamText =\n\s*\"\"\"(.*?)\"\"\"",
+    mnemo_text,
+    re.S,
+)
+if not stream_match:
+    print("chatStreamText constant not found in " + MNEMO_FIXTURES, file=sys.stderr)
+    sys.exit(2)
+if open(STREAM_PATH, newline="").read() == stream_match.group(1).replace("\\\\", "\\"):
+    print("OK: " + STREAM_PATH + " matches chatStreamText")
+else:
+    print("DRIFT: " + STREAM_PATH + " != chatStreamText", file=sys.stderr)
+    sys.exit(1)
 PY

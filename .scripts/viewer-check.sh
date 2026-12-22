@@ -5,7 +5,8 @@
 # network): hash codec, restore precedence, history push/replace, breadcrumb,
 # keyboard map, shortest path, CSS class coverage, and the view selector with
 # the viewer's payload replacement (json-graph-web-view), and the boot retry
-# and script-order independence (viewer-boot-retry).
+# and script-order independence (viewer-boot-retry); and the Mnemo chat stream
+# reader (public/mnemo/chat-stream.js, mnemo-space-chat).
 set -euo pipefail
 
 REPO="$(cd "$(dirname "$0")/.." && pwd)"
@@ -13,4 +14,6 @@ cd "${REPO}"
 
 node --check assets/viewer/viewer.js
 node --check assets/viewer/view-selector.js
+node --check public/mnemo/chat-stream.js
+node --check public/mnemo/boot.js
 node --test tests/viewer/*.test.mjs

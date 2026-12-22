@@ -20,4 +20,17 @@ grep -q 'Elm.Mnemo.Main.init' public/mnemo/boot.js \
 grep -q 'getElementById("app")' public/mnemo/boot.js \
   || { echo "public/mnemo/boot.js does not mount on #app" >&2; exit 1; }
 
+# `mnemo-space-chat`: the chat reads its Server-Sent Events through
+# chat-stream.js, which boot.js hands the request to.
+test -f public/mnemo/chat-stream.js || { echo "missing public/mnemo/chat-stream.js" >&2; exit 1; }
+grep -q 'src="chat-stream.js"' public/mnemo/index.html \
+  || { echo "public/mnemo/index.html does not load chat-stream.js" >&2; exit 1; }
+grep -q 'MnemoChatStream' public/mnemo/boot.js \
+  || { echo "public/mnemo/boot.js does not use MnemoChatStream" >&2; exit 1; }
+# No eval, no innerHTML: a frame is data.
+if grep -nE 'eval\(|new Function|innerHTML|outerHTML|document\.write' public/mnemo/chat-stream.js public/mnemo/boot.js; then
+  echo "chat-stream.js / boot.js must not use eval or innerHTML" >&2
+  exit 1
+fi
+
 echo "OK: public/mnemo/index.html starts Elm.Mnemo.Main on #app"

@@ -1,0 +1,21 @@
+event: start
+data: {"model":"claude-sonnet","tools":true}
+
+event: tool_call
+data: {"arguments":{"run":"run|poc|r1"},"id":"call-1","name":"get_run"}
+
+event: tool_result
+data: {"bytes":479,"id":"call-1","name":"get_run","ok":true,"truncated":false}
+
+event: delta
+data: {"text":"The run run|poc|r1 is the one to look at."}
+
+event: citation
+data: {"href":"/runs/run%7Cpoc%7Cr1","key":"run|poc|r1","kind":"run"}
+
+event: usage
+data: {"completion_tokens":70,"cost":4.35e-3,"model_calls":2,"prompt_tokens":1100,"tool_calls":1,"total_tokens":1170}
+
+event: done
+data: {}
+

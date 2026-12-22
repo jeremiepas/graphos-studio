@@ -58,4 +58,42 @@
       /* denied clipboard: nothing to do */
     }
   });
+
+  // The chat of a space (mnemo-space-chat): a POST whose answer is a stream
+  // of Server-Sent Events, which Elm's Http cannot read as it arrives.
+  // chat-stream.js posts it with the session cookie and the CSRF header and
+  // hands each frame to Elm as data; one request per turn, abortable.
+  var chatRequests = {};
+  elm.ports.startChat.subscribe(function (request) {
+    var stream = window.MnemoChatStream;
+    if (!stream) {
+      elm.ports.chatEvents.send({
+        turn: request.turn,
+        kind: "failed",
+        message: "chat-stream.js did not load",
+      });
+      return;
+    }
+    chatRequests[request.turn] = stream.start(
+      {
+        fetch: window.fetch.bind(window),
+        TextDecoder: window.TextDecoder,
+        AbortController: window.AbortController,
+      },
+      request,
+      function (message) {
+        if (message.kind !== "frame") {
+          delete chatRequests[request.turn];
+        }
+        elm.ports.chatEvents.send(message);
+      }
+    );
+  });
+  elm.ports.abortChat.subscribe(function (turn) {
+    var running = chatRequests[turn];
+    if (running) {
+      running.abort();
+      delete chatRequests[turn];
+    }
+  });
 })();
