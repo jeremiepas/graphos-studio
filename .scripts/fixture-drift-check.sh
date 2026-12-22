@@ -134,6 +134,11 @@ mnemo = [
     # `mnemo-to-approve`: byte copy of poc-graphos
     # `mnemo/test/fixtures/console-api/approvals.json` (`console-approvals`, #116).
     ("console-approvals/approvals", "approvalsJson"),
+    # `mnemo-backlog`: byte copy of poc-graphos
+    # `mnemo/test/fixtures/console-api/workflow-backlog.json`
+    # (`console-workflow-backlog`, #119). `start-malformed` above is the same
+    # copy, refreshed: its message now names the optional `queue` key.
+    ("console-backlog/workflow-backlog", "backlogJson"),
     ("console-config/config", "consoleConfigJson"),
     ("console-config/preview", "configPreviewJson"),
     ("console-config/preview-two-scopes", "configPreviewTwoScopesJson"),

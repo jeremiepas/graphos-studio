@@ -794,6 +794,21 @@ control: the console has no refuse route. A console built before #116 answers `4
 "does not offer approvals yet". Fixture: `tests/Mnemo/fixtures/console-approvals/approvals.json`,
 a byte copy of the console's file.
 
+### Backlog
+
+The **Backlog** entry (beside *To approve*) lists the workflows of the selected space that were
+never started, through `GET /api/workflows/backlog` (poc-graphos #119). Its label carries
+`counts.never_started`, read on every poll. A filter keeps *Never started* (the default), *Also all
+cancelled* or *Show all*; rows are ordered unblocked first, then oldest `created`. A card shows the
+description, the change, the source path and creation date (or "not found"), the run counts, the last
+run (opens it in the Runs view), the prerequisites with their pass state and "blocked by X (last run
+Y)", and `queued_by`. **Start** and **Queue** send `POST /api/runs` (CSRF token, the shared *Your name*
+field, one field per parameter); Queue adds `"queue": true`, so the run is stored `stopped` by `queued`
+and nothing is launched. Both are disabled with a reason when the workflow is unavailable, blocked, or
+the name or a parameter is blank; `202`, `409` and `400` answers show on the card. A console built
+before #119 answers `404`, shown as "does not offer the backlog yet". Fixture:
+`tests/Mnemo/fixtures/console-backlog/workflow-backlog.json`, a byte copy of the console's file.
+
 ## Layout
 
 | Path | What |
