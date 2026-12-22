@@ -180,18 +180,73 @@ One tweak at a time per checkout. A tweak keeps its own state
 of the same checkout is in progress. `scripts/mnemo/studio-tweak.sh cleanup
 <name>` removes a tweak that was abandoned.
 
-The development step uses its own delegate target. Add it once to the space
+The development step uses its own delegate target, `studio-tweak-agent`; see
+"Delegates of the space" below.
+
+### Delegates of the space
+
+The agent steps run `opencode` through two delegate targets of the space
 configuration (`~/.config/mnemo/graphos-studio.yaml`, under `delegates:`):
+`studio-agent` (the `proposal`, `develop` and `review` steps of
+`openspec-release`) and `studio-tweak-agent` (the `develop` step of
+`studio-tweak`). No wrapper script is involved:
 
 ```yaml
+delegates:
+  studio-agent:
+    argv: [opencode, run, --auto, --format, json, --model, litellm/ollama-cloud/deepseek-v4.1-flash]
+    answer_from: assistant_text
+    slots_dir: /tmp/opencode-run-slots
+    slots: 4          # the slot dir is shared with the other spaces
+    timeout_seconds: 7200
+
   studio-tweak-agent:
-    argv: [sh, -c, '"$(git rev-parse --show-toplevel)/scripts/mnemo/agent.sh" studio-tweak']
+    argv: [opencode, run, --auto, --format, json, --model, litellm/ollama-cloud/deepseek-v4.1-flash]
+    answer_from: assistant_text
     slots_dir: /tmp/opencode-run-slots
     slots: 1
     timeout_seconds: 1800
 ```
 
-The model is the one `MNEMO_STUDIO_MODEL` names, as for a release.
+- `--format json` makes opencode print one JSON event per line. The console
+  decodes them into the turns of the node chat, live while the step runs.
+- `answer_from: assistant_text` reads the step's answer (`head` and `summary`,
+  or `status` and `reviewed`) from the last JSON object in the text of the
+  assistant's turns, instead of from the whole standard output.
+- `cwd: "${worktree.worktree}"` is set on the steps themselves, in the workflow
+  files (`develop` and `review` of `openspec-release`, `develop` of
+  `studio-tweak`). mnemo starts the agent in the directory that the `worktree`
+  step of the same run answered, so a tweak and a release run in `develop` at
+  the same time each work in their own worktree. The `proposal` step has no
+  `cwd`: it runs in the checkout. `mnemo workflow import` refuses a `cwd` on a
+  step that is not a `command` or `delegate`, and a placeholder that names no
+  parameter or step.
+- To change the model, edit the value after `--model` in both entries (a
+  `provider/model` name that `opencode models` lists). The next delegate step
+  reads the configuration; nothing else needs a restart. There is no
+  `MNEMO_STUDIO_MODEL` any more.
+
+The workflows need a mnemo built from the pin (`dev-stack/pins.json`, revision
+`33029fd` or later): an older build refuses `cwd` at import.
+
+#### Migrating an existing space
+
+Do this in order, when no run of the space is in a `develop` or `review` step
+(a run that waits at `accept-proposal`, `approve` or `approve-merge` is fine;
+check on the Mnemo page):
+
+1. Install mnemo from the pin: `devenv tasks run dev-stack:fetch` in the
+   checkout, then put the built `mnemo` where your `mnemo` and
+   `mnemo-graphos-studio` wrappers find it.
+2. In `~/.config/mnemo/graphos-studio.yaml`, replace the `studio-agent` and
+   `studio-tweak-agent` entries by the two above (they ran a wrapper
+   script of this repository, which no longer exists).
+3. Re-import both workflows: `mnemo workflow import
+   .mnemo/workflows/openspec-release.yaml` and `mnemo workflow import
+   .mnemo/workflows/studio-tweak.yaml`.
+
+A run started before the switch keeps the definition it was imported with: let
+it finish or start it again.
 
 ### Releasing what was merged without a version
 

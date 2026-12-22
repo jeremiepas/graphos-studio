@@ -72,6 +72,7 @@ steps:
     executor: delegate
     target: studio-tweak-agent
     depends_on: [worktree]
+    cwd: "${worktree.worktree}"
     inputs:
       request: context
       worktree: worktree
