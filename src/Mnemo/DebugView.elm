@@ -74,7 +74,8 @@ view model graph step =
 
 
 {-| The subgraph the Debug view draws: the step, its ancestors and its
-descendants, and the edges between them. A step that is neither is not drawn. -}
+descendants, and the edges between them. A step that is neither is not drawn.
+-}
 graphOf : Decode.Graph -> String -> Decode.Graph
 graphOf graph step =
     let
@@ -229,7 +230,8 @@ viewNode tokens statusById debugged position =
 
 
 {-| The ancestors that block a step that has not finished, each named with its
-status. A finished step has no blocking ancestor. -}
+status. A finished step has no blocking ancestor.
+-}
 viewBlocking : Model -> Decode.Graph -> String -> Html Msg
 viewBlocking model graph step =
     case model.runDetail of
@@ -256,7 +258,8 @@ viewBlocking model graph step =
 {-| The dialog the step run had with the model. Each case where there is no
 dialog is said in words: no step run, not read, loading, the console does not
 serve the route, a mode that kept no content, a step run that made no call, or a
-failed read with its retry. -}
+failed read with its retry.
+-}
 viewDialog : Model -> Html Msg
 viewDialog model =
     section

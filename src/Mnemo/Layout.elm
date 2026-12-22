@@ -286,7 +286,8 @@ fit viewportSize box =
     else
         let
             scale =
-                clamp fitMinScale maxScale
+                clamp fitMinScale
+                    maxScale
                     (min
                         (viewportSize.width / toFloat box.width)
                         (viewportSize.height / toFloat box.height)

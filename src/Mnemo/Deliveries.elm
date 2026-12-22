@@ -35,8 +35,8 @@ module Mnemo.Deliveries exposing
     , selected
     , startBoard
     , stepText
-    , waitsForPerson
     , waitingCount
+    , waitsForPerson
     , who
     )
 
@@ -50,6 +50,7 @@ before the console said so.
 The pure functions of the list (the rule that a delivery waits for a person,
 the row order and the filter counts) live here so the view and the tests read
 the same rule.
+
 -}
 
 import Dict
@@ -135,7 +136,8 @@ selected model =
     model.selected
 
 
-{-| The last list the page holds, whether fresh or kept stale. -}
+{-| The last list the page holds, whether fresh or kept stale.
+-}
 data : ListState -> Maybe Deliveries
 data state =
     case state of
@@ -288,7 +290,8 @@ from the list answer; the order of the steps is not needed.
 -}
 waitsForPerson : Delivery -> Bool
 waitsForPerson delivery =
-    delivery.model == Just "human"
+    delivery.model
+        == Just "human"
         || List.any
             (\approval ->
                 approval.given == Nothing && Just approval.gates == delivery.current
@@ -404,7 +407,8 @@ approvalText approval =
             approval.id ++ " waiting"
 
 
-{-| The same on a list row, where the time is left to the board. -}
+{-| The same on a list row, where the time is left to the board.
+-}
 rowApprovalText : DeclaredApproval -> String
 rowApprovalText approval =
     case approval.given of

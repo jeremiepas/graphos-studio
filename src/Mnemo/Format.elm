@@ -16,7 +16,6 @@ run id, the relative start and the duration keep a dense row readable. The run
 name, one function, reads a run like its pull request everywhere.
 -}
 
-
 import Json.Decode as D
 import Mnemo.Decode as Decode
 import Time
@@ -97,7 +96,14 @@ lookupParam name maybeParams =
                     Nothing ->
                         Nothing
             )
-        |> Maybe.andThen (\value -> if String.isEmpty value then Nothing else Just value)
+        |> Maybe.andThen
+            (\value ->
+                if String.isEmpty value then
+                    Nothing
+
+                else
+                    Just value
+            )
 
 
 {-| The pull request a settled step run named in its output, from the latest
@@ -117,12 +123,14 @@ pullRequest stepRuns =
         |> List.head
         |> Maybe.map stripKey
 
+
 {-| The key a pulled request tuple carries, so the latest settled step run
 wins: the greatest key sorts last.
 -}
 firstKey : ( String, Int, String ) -> String
 firstKey ( key, _, _ ) =
     key
+
 
 {-| The number and url a pulled request tuple carries, dropping its key.
 -}
@@ -251,7 +259,8 @@ describeDuration seconds =
             modBy 60 absSeconds
     in
     if hours >= 24 then
-        String.fromInt (hours // 24) ++ " d"
+        String.fromInt (hours // 24)
+            ++ " d"
             ++ (if modBy 24 hours > 0 then
                     " " ++ String.fromInt (modBy 24 hours) ++ " h"
 
@@ -260,7 +269,8 @@ describeDuration seconds =
                )
 
     else if hours > 0 then
-        String.fromInt hours ++ " h"
+        String.fromInt hours
+            ++ " h"
             ++ (if minutes > 0 then
                     " " ++ String.fromInt minutes ++ " min"
 
@@ -272,7 +282,8 @@ describeDuration seconds =
         String.fromInt secs ++ " s"
 
     else
-        String.fromInt minutes ++ " min"
+        String.fromInt minutes
+            ++ " min"
             ++ (if secs > 0 then
                     " " ++ String.fromInt secs ++ " s"
 
@@ -356,9 +367,12 @@ millisFromIso iso =
         of
             [ Just year, Just month, Just day, Just hour, Just minute, Just second ] ->
                 Just
-                    ((daysFromCivil year month day * 86400
-                        + hour * 3600
-                        + minute * 60
+                    ((daysFromCivil year month day
+                        * 86400
+                        + hour
+                        * 3600
+                        + minute
+                        * 60
                         + second
                      )
                         * 1000
@@ -419,7 +433,15 @@ describeAge : Int -> String
 describeAge seconds =
     let
         unit amount singular plural =
-            String.fromInt amount ++ " " ++ (if amount == 1 then singular else plural) ++ " old"
+            String.fromInt amount
+                ++ " "
+                ++ (if amount == 1 then
+                        singular
+
+                    else
+                        plural
+                   )
+                ++ " old"
 
         elapsed =
             abs seconds
@@ -475,7 +497,18 @@ daysFromCivil year month day =
             adjustedYear - era * 400
 
         dayOfYear =
-            (153 * (if month > 2 then month - 3 else month + 9) + 2) // 5 + day - 1
+            (153
+                * (if month > 2 then
+                    month - 3
+
+                   else
+                    month + 9
+                  )
+                + 2
+            )
+                // 5
+                + day
+                - 1
 
         dayOfEra =
             yearOfEra * 365 + yearOfEra // 4 - yearOfEra // 100 + dayOfYear

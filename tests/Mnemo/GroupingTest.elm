@@ -1,10 +1,10 @@
 module Mnemo.GroupingTest exposing (suite)
 
 import Expect
+import Json.Decode as D
 import Mnemo.Decode as Decode
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Grouping as Grouping
-import Json.Decode as D
 import Test exposing (Test, describe, test)
 
 

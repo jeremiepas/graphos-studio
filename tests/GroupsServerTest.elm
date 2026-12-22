@@ -39,7 +39,8 @@ tests =
     Groups.newGroup "tests" "spec test" grey
 
 
-{-| Resident membership as the per-group resolves reported it. -}
+{-| Resident membership as the per-group resolves reported it.
+-}
 members : Groups.Membership
 members =
     Groups.serverMembership

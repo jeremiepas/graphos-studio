@@ -2,7 +2,8 @@ module ApiTest exposing (suite)
 
 {-| `Studio.Api` slice probe wiring (`studio-data-sources`): a probe reports the
 slice API available only when the `/api/slice/overview` body decodes as an Overview.
-Both HTTP failures and a malformed body are `Err`, so they report NOT available. -}
+Both HTTP failures and a malformed body are `Err`, so they report NOT available.
+-}
 
 import Expect
 import Http
@@ -22,7 +23,8 @@ overview =
     }
 
 
-{-| Did an `/api/slice/overview` body decode as an Overview? -}
+{-| Did an `/api/slice/overview` body decode as an Overview?
+-}
 decodeIsOk result =
     case result of
         Ok _ ->

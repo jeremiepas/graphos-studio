@@ -11,11 +11,11 @@ module Mnemo.Approvals exposing
     , data
     , empty
     , fail
-    , finish
     , find
+    , finish
     , items
-    , noticeFor
     , notServed
+    , noticeFor
     , selectFailed
     )
 
@@ -85,7 +85,8 @@ items model =
     data model |> Maybe.map .items |> Maybe.withDefault []
 
 
-{-| The count of the nav badge: `Nothing` until a read answered, or when the console has no route. -}
+{-| The count of the nav badge: `Nothing` until a read answered, or when the console has no route.
+-}
 count : Model -> Maybe Int
 count model =
     data model |> Maybe.map (.items >> List.length)
@@ -186,12 +187,21 @@ blockedReason by item model =
 begin : Bool -> String -> Model -> Model
 begin selecting id model =
     { model
-        | controls = Dict.insert id (if selecting then SelectingSpace else Sending) model.controls
+        | controls =
+            Dict.insert id
+                (if selecting then
+                    SelectingSpace
+
+                 else
+                    Sending
+                )
+                model.controls
         , notices = Dict.remove id model.notices
     }
 
 
-{-| The space was selected: the approval itself goes next. -}
+{-| The space was selected: the approval itself goes next.
+-}
 closeSelect : String -> Model -> Model
 closeSelect id model =
     { model | controls = Dict.insert id Sending model.controls }

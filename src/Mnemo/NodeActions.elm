@@ -16,7 +16,8 @@ import Set exposing (Set)
 
 
 {-| One action of the rail. Accept and Answer are the two names of the decision
-action, chosen by the kind of the waiting item. -}
+action, chosen by the kind of the waiting item.
+-}
 type Action
     = Stop
     | Run
@@ -28,7 +29,8 @@ type Action
     | Debug
 
 
-{-| The actions to show for a node, in their fixed order. -}
+{-| The actions to show for a node, in their fixed order.
+-}
 actionsFor : Decode.Run -> Decode.Step -> List Decode.StepRun -> List Decode.Decision -> Set String -> List Action
 actionsFor run step stepRuns decisions decided =
     if not (knownRunStatus run.status) || not (knownStepStatus step.status) then
@@ -107,7 +109,8 @@ actionsFor run step stepRuns decisions decided =
             ]
 
 
-{-| The waiting item of the inbox that decides this step, if any. -}
+{-| The waiting item of the inbox that decides this step, if any.
+-}
 waitingDecision : Decode.Run -> Decode.Step -> List Decode.Decision -> Maybe Decode.Decision
 waitingDecision run step decisions =
     List.head
@@ -120,7 +123,8 @@ waitingDecision run step decisions =
 
 
 {-| The run statuses the page understands. A run status outside it allows no
-action but Debug. -}
+action but Debug.
+-}
 knownRunStatus : String -> Bool
 knownRunStatus status =
     List.member status
@@ -136,7 +140,8 @@ knownRunStatus status =
 
 
 {-| The step statuses the page understands. A step status outside it allows no
-action but Debug. -}
+action but Debug.
+-}
 knownStepStatus : String -> Bool
 knownStepStatus status =
     List.member status
@@ -150,7 +155,8 @@ knownStepStatus status =
         ]
 
 
-{-| The text of the button. -}
+{-| The text of the button.
+-}
 label : Action -> String
 label action =
     case action of
@@ -180,7 +186,8 @@ label action =
 
 
 {-| The help text shown with the button, so the effect of the action is read
-before it is pressed. -}
+before it is pressed.
+-}
 help : Action -> String
 help action =
     case action of

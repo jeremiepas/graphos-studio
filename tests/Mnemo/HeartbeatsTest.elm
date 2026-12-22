@@ -12,10 +12,10 @@ import Json.Decode as D
 import Json.Encode as E
 import Mnemo.Api as Api
 import Mnemo.App as App
-import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Card, Orchestrators, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Heartbeats as Heartbeats
+import Mnemo.State as State
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -94,25 +94,29 @@ cardAt index =
         |> Maybe.withDefault emptyCard
 
 
-{-| `console`: a served space with no entry, not live. -}
+{-| `console`: a served space with no entry, not live.
+-}
 unsupervisedCard : Card
 unsupervisedCard =
     cardAt 0
 
 
-{-| `studio`: supervised and live, the holder offers `stop` only. -}
+{-| `studio`: supervised and live, the holder offers `stop` only.
+-}
 liveCard : Card
 liveCard =
     cardAt 1
 
 
-{-| `graphos`: supervised, never started. -}
+{-| `graphos`: supervised, never started.
+-}
 neverCard : Card
 neverCard =
     cardAt 2
 
 
-{-| `homelab`: supervised, waiting after an exit. -}
+{-| `homelab`: supervised, waiting after an exit.
+-}
 deadCard : Card
 deadCard =
     cardAt 3
@@ -420,7 +424,9 @@ suite =
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "homelab" Heartbeats.Start (Ok startAnswer)
+                            Heartbeats.finish "homelab"
+                                Heartbeats.Start
+                                (Ok startAnswer)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
                     case List.filter (\card -> card.name == Just "homelab") (Heartbeats.cards finished.state) of
@@ -440,7 +446,9 @@ suite =
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "studio" Heartbeats.Stop (Ok stopAnswer)
+                            Heartbeats.finish "studio"
+                                Heartbeats.Stop
+                                (Ok stopAnswer)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
                     case List.filter (\card -> card.name == Just "studio") (Heartbeats.cards finished.state) of
@@ -453,7 +461,9 @@ suite =
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "studio" Heartbeats.Beat (Ok beatRefusal)
+                            Heartbeats.finish "studio"
+                                Heartbeats.Beat
+                                (Ok beatRefusal)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
                     Expect.all
@@ -468,7 +478,8 @@ suite =
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "console" Heartbeats.Stop
+                            Heartbeats.finish "console"
+                                Heartbeats.Stop
                                 (Ok (Decode.Refused "the orchestrator is already running"))
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
@@ -483,7 +494,9 @@ suite =
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "console" Heartbeats.Stop (Err Api.Network)
+                            Heartbeats.finish "console"
+                                Heartbeats.Stop
+                                (Err Api.Network)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
 
                         control =
@@ -639,7 +652,8 @@ suite =
                 \_ ->
                     let
                         stale =
-                            Heartbeats.fail threeMinutesLater "GET /api/orchestrators is unreachable. The last state stays."
+                            Heartbeats.fail threeMinutesLater
+                                "GET /api/orchestrators is unreachable. The last state stays."
                                 (loadedAnswer listAnswer atHeartbeat)
 
                         base =

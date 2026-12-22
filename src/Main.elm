@@ -22,6 +22,7 @@ import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Json.Encode as E
+import Process
 import Set
 import Studio.Api as Api
 import Studio.Data.Connection as Connection exposing (OverviewFetch(..))
@@ -39,7 +40,6 @@ import Studio.Navigation as Navi exposing (Position(..))
 import Studio.Persist as Persist
 import Studio.Scope as Scope
 import Studio.Tuning as Tuning
-import Process
 import Task
 import Time
 import Url exposing (Url)
@@ -135,7 +135,8 @@ type alias GroupTicket =
     }
 
 
-{-| A toast; `retry` re-issues the slice request that failed. -}
+{-| A toast; `retry` re-issues the slice request that failed.
+-}
 type alias Toast =
     { id : Int, level : String, message : String, retry : Maybe Payload.Request }
 
@@ -1619,7 +1620,8 @@ pageSize model =
     model.liveTuning.pageSize
 
 
-{-| The resident-node budget eviction keeps to. -}
+{-| The resident-node budget eviction keeps to.
+-}
 residentBudget : Model -> Int
 residentBudget model =
     model.liveTuning.residentBudget
@@ -1796,7 +1798,8 @@ gotCommunityPage ticket result model =
                     sliceFailed ticket err store model
 
 
-{-| The cursor a community request was sent with (`Nothing` for a first page). -}
+{-| The cursor a community request was sent with (`Nothing` for a first page).
+-}
 requestedCursor : Payload.Request -> Maybe String
 requestedCursor req =
     case req of
@@ -1940,7 +1943,8 @@ graphChanged origin model =
         (Cmd.batch [ Api.fetchOverview origin (GotOverview origin), renderCmd m2 ])
 
 
-{-| Re-project the resident graph after the store changed. -}
+{-| Re-project the resident graph after the store changed.
+-}
 refreshGraph : Model -> Model
 refreshGraph model =
     case model.payload of
@@ -2539,7 +2543,8 @@ describeCandidate c =
         ++ String.left 16 c.identity
 
 
-{-| `YYYY-MM-DD HH:MM` UTC. -}
+{-| `YYYY-MM-DD HH:MM` UTC.
+-}
 formatTime : Int -> String
 formatTime ms =
     let
@@ -2988,7 +2993,8 @@ addToastWithCmd level message model cmd =
     ( pushToast { id = model.toastSeq, level = level, message = message, retry = Nothing } model, cmd )
 
 
-{-| A non-blocking error toast that offers to re-issue a failed slice request. -}
+{-| A non-blocking error toast that offers to re-issue a failed slice request.
+-}
 addToastWithRetry : Payload.Request -> String -> Model -> ( Model, Cmd Msg )
 addToastWithRetry req message model =
     ( pushToast { id = model.toastSeq, level = "error", message = message, retry = Just req } model, Cmd.none )
@@ -3417,7 +3423,8 @@ viewTopbar model =
         ]
 
 
-{-| How many slice requests are on the wire (remote mode). -}
+{-| How many slice requests are on the wire (remote mode).
+-}
 viewInFlight : Model -> Html Msg
 viewInFlight model =
     case model.payload of
@@ -3667,7 +3674,8 @@ viewSlicePanel model =
             []
 
 
-{-| `1234567` → `"1,234,567"`. -}
+{-| `1234567` → `"1,234,567"`.
+-}
 formatInt : Int -> String
 formatInt n =
     let
@@ -4112,9 +4120,9 @@ viewDetail model node =
     div [ A.class "studio-detail" ]
         [ UI.panel node.label
             ([ info "id" node.id
-            , info "kind" (Maybe.withDefault "—" node.kind)
-            , info "type" (Graph.fileTypeToString node.fileType)
-            , info "source"
+             , info "kind" (Maybe.withDefault "—" node.kind)
+             , info "type" (Graph.fileTypeToString node.fileType)
+             , info "source"
                 (node.sourceFile
                     ++ (case node.lineStart of
                             Just l ->
@@ -4124,7 +4132,7 @@ viewDetail model node =
                                 ""
                        )
                 )
-            , info "community"
+             , info "community"
                 (case node.communityId of
                     Just cid ->
                         Graph.communityLabel model.graph cid
@@ -4132,7 +4140,7 @@ viewDetail model node =
                     Nothing ->
                         "—"
                 )
-            , info "degree"
+             , info "degree"
                 (String.fromInt
                     (if Payload.isRemote model.payload then
                         -- the served degree counts neighbours that are not resident
@@ -4142,14 +4150,14 @@ viewDetail model node =
                         List.length edges
                     )
                 )
-            , info "bridge"
+             , info "bridge"
                 (if node.isBridge == Just True then
                     "yes"
 
                  else
                     "no"
                 )
-            ]
+             ]
                 ++ (if Payload.isRemote model.payload then
                         [ UI.btn
                             { label =

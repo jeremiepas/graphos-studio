@@ -121,7 +121,8 @@ staleCursorBody =
     """{"error":"cursor was issued for a previous graph; restart paging"}"""
 
 
-{-| A contract node of a community, for synthetic slices. -}
+{-| A contract node of a community, for synthetic slices.
+-}
 node : Int -> String -> Graph.Node
 node cid nid =
     { id = nid
@@ -188,7 +189,8 @@ syntheticPage hash cid r =
     }
 
 
-{-| A whole community delivered as one page. -}
+{-| A whole community delivered as one page.
+-}
 communityPage : String -> Int -> Int -> Slice.CommunityPage
 communityPage hash cid members =
     syntheticPage hash cid { from = 0, count = members, total = members }

@@ -32,7 +32,8 @@ withPage cid members =
     Payload.mapStore (Residency.addCommunityPage (F.communityPage hash cid members))
 
 
-{-| Apply what a position asks for as if every request were in flight. -}
+{-| Apply what a position asks for as if every request were in flight.
+-}
 issue : Position -> Payload -> ( List Request, Payload )
 issue pos payload =
     let

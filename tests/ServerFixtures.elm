@@ -1,4 +1,4 @@
-module ServerFixtures exposing (overview, communityFirst, communityLast, communityCapped, neighborhood, notFound, staleCursor, groupEvaluate, groupResolve)
+module ServerFixtures exposing (communityCapped, communityFirst, communityLast, groupEvaluate, groupResolve, neighborhood, notFound, overview, staleCursor)
 
 {-| Bodies emitted by `graphos serve` built from Graphos `origin/main`
 (791a3ef2, which contains #328) on a synthetic corpus (16,001 nodes, 44 communities; see

@@ -74,7 +74,8 @@ step id status =
 
 
 {-| The six steps of `run-graph.json`, every one passed unless the given list
-names it. -}
+names it.
+-}
 graphSteps : List ( String, String ) -> List Decode.Step
 graphSteps changed =
     List.map
@@ -96,7 +97,8 @@ graphSteps changed =
         [ "plan", "left", "right", "join", "fan", "after" ]
 
 
-{-| A chain `b → d` and `c → d`, the step `d` pending. -}
+{-| A chain `b → d` and `c → d`, the step `d` pending.
+-}
 blockingGraph : Decode.Graph
 blockingGraph =
     { run = runKey
@@ -364,7 +366,8 @@ suite =
                 \_ ->
                     let
                         state =
-                            opened graph "plan"
+                            opened graph
+                                "plan"
                                 [ { id = "plan", status = "pending", reason = Nothing, stepRuns = [], gate = Nothing } ]
                     in
                     debug state

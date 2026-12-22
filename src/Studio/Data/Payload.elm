@@ -40,7 +40,8 @@ type Payload
     | Remote Store
 
 
-{-| A bounded slice request. There is no request for the whole graph. -}
+{-| A bounded slice request. There is no request for the whole graph.
+-}
 type Request
     = FetchCommunity { community : Int, cursor : Maybe String }
     | FetchNeighborhood String
@@ -64,7 +65,8 @@ defaultResidentBudget =
     20000
 
 
-{-| The server's default neighbourhood node cap (`slDefaultNeighborhoodNodes`). -}
+{-| The server's default neighbourhood node cap (`slDefaultNeighborhoodNodes`).
+-}
 defaultNeighborhoodLimit : Int
 defaultNeighborhoodLimit =
     200

@@ -86,7 +86,8 @@ stepWith id status stepRuns =
 
 
 {-| The graph's six steps, the target one with the given status and attempts,
-the others pending. -}
+the others pending.
+-}
 stepsWith : String -> String -> List Decode.StepRun -> List Decode.Step
 stepsWith target status stepRuns =
     let
@@ -316,7 +317,8 @@ suite =
                                     Just
                                         { run = runOf "running" False
                                         , steps =
-                                            stepsWith "join" "running"
+                                            stepsWith "join"
+                                                "running"
                                                 [ stepRunWith "join" "passed", second ]
                                         }
                             }

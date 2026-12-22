@@ -299,7 +299,8 @@ pushDone intent stack =
     { done = intent :: stack.done, undone = [] }
 
 
-{-| Undo: returns the inverse intent to apply plus the new stack. -}
+{-| Undo: returns the inverse intent to apply plus the new stack.
+-}
 undo : UndoStack -> Maybe ( EditIntent, UndoStack )
 undo stack =
     case stack.done of
@@ -310,7 +311,8 @@ undo stack =
             Just ( inverse intent, { done = rest, undone = intent :: stack.undone } )
 
 
-{-| Redo: returns the original intent to re-apply plus the new stack. -}
+{-| Redo: returns the original intent to re-apply plus the new stack.
+-}
 redo : UndoStack -> Maybe ( EditIntent, UndoStack )
 redo stack =
     case stack.undone of

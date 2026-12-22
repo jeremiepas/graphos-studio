@@ -5,8 +5,8 @@ module Studio.Api exposing
     , evaluateGroup
     , evaluateGroupUrl
     , fetchCommunityPage
-    , fetchGroupSet
     , fetchGraphString
+    , fetchGroupSet
     , fetchNeighborhood
     , fetchOverview
     , groupCount
@@ -57,7 +57,8 @@ noCapabilities =
     { query = False, slices = False }
 
 
-{-| Does /api/query answer? (Existing servers: yes under `graphos serve`.) -}
+{-| Does /api/query answer? (Existing servers: yes under `graphos serve`.)
+-}
 probeQuery : String -> (Bool -> msg) -> Cmd msg
 probeQuery origin toMsg =
     Http.get
@@ -88,7 +89,8 @@ probeSlices origin toMsg =
 
 {-| Did the /api/slice/overview probe report the slice API available? Only a
 body that decodes as an Overview counts; both HTTP failures and a malformed
-(undecodable) body are `Err`, so they report NOT available. Pure + tested. -}
+(undecodable) body are `Err`, so they report NOT available. Pure + tested.
+-}
 isSliceProbeOk : Result Http.Error Overview -> Bool
 isSliceProbeOk result =
     case result of
@@ -143,7 +145,8 @@ fetchGraphString origin toMsg =
 -- SLICE API (progressive-graph-interface, `graph-slice-api`)
 
 
-{-| The overview the slice API serves (`Studio.Data.Slice.Overview`). -}
+{-| The overview the slice API serves (`Studio.Data.Slice.Overview`).
+-}
 type alias Overview =
     Slice.Overview
 

@@ -1,7 +1,7 @@
 module Fixtures exposing (chainGraph, contractJson, fixtureJson, mkEdge, mkNode)
 
 {-| Shared test fixtures: a 4-node chain across two communities
-(mod_Auth—fn_verify in 483, mod_Config—doc_readme in 7) plus an isolated
+(mod\_Auth—fn\_verify in 483, mod\_Config—doc\_readme in 7) plus an isolated
 node, mirroring the Lean model's fixture.
 -}
 
@@ -65,7 +65,8 @@ chainGraph =
     { base | aggregates = Graph.synthesizeAggregates base }
 
 
-{-| A graph-json-contract document exercising required + optional fields. -}
+{-| A graph-json-contract document exercising required + optional fields.
+-}
 contractJson : String
 contractJson =
     """
@@ -87,6 +88,7 @@ contractJson =
 , "community_labels": { "483": "Authentication" }
 }
 """
+
 
 {-| The checked-in contract fixture (`studio/tests/fixtures/graph.json`) as a
 constant. Elm tests cannot read files, so this embedded copy is the source of

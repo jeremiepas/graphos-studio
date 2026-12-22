@@ -114,7 +114,19 @@ withApprove change item =
 replaceItem : Approval -> Approvals.Model -> Approvals.Model
 replaceItem item approvals =
     Approvals.accept at
-        { answer | items = List.map (\other -> if other.id == item.id then item else other) answer.items, digest = Just "changed" }
+        { answer
+            | items =
+                List.map
+                    (\other ->
+                        if other.id == item.id then
+                            item
+
+                        else
+                            other
+                    )
+                    answer.items
+            , digest = Just "changed"
+        }
         approvals
 
 
@@ -404,8 +416,8 @@ suite =
                             page loaded |> Query.findAll [ Selector.class "mnemo-approval-card" ] |> Query.index 0
                     in
                     Expect.all
-                        [ \_ -> card |> Query.has [ (hrefOf "https://github.com/acme/repo/pull/87"), Selector.text "open · CI failed · mergeable" ]
-                        , \_ -> card |> Query.has [ (hrefOf "https://github.com/acme/repo/blob/abc1234/openspec/changes/c/design.md") ]
+                        [ \_ -> card |> Query.has [ hrefOf "https://github.com/acme/repo/pull/87", Selector.text "open · CI failed · mergeable" ]
+                        , \_ -> card |> Query.has [ hrefOf "https://github.com/acme/repo/blob/abc1234/openspec/changes/c/design.md" ]
                         , \_ -> card |> Query.has [ Selector.text "3.1 run it against the real gh", Selector.text "acme/repo#87: failed check test" ]
                         ]
                         ()

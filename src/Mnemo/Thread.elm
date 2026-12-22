@@ -70,7 +70,8 @@ requests =
     ]
 
 
-{-| The word the thread shows for the kind of item a step waits on. -}
+{-| The word the thread shows for the kind of item a step waits on.
+-}
 decisionKindText : DecisionKind -> String
 decisionKindText kind =
     case kind of
@@ -99,7 +100,8 @@ answerFields decision =
     fieldsForSchema decision.schema
 
 
-{-| The answer a form posts, in schema order, from the drafts the person typed. -}
+{-| The answer a form posts, in schema order, from the drafts the person typed.
+-}
 answerPairs : List AnswerField -> Dict String String -> List ( String, String )
 answerPairs fields draft =
     List.map
@@ -114,20 +116,22 @@ fieldsReady : List AnswerField -> Dict String String -> Bool
 fieldsReady fields draft =
     List.all
         (\field ->
-            (not field.required)
+            not field.required
                 || not (String.isEmpty (Maybe.withDefault "" (Dict.get field.name draft)))
         )
         fields
 
 
-{-| The drafts of one form, keyed by the field's name. -}
+{-| The drafts of one form, keyed by the field's name.
+-}
 draftFor : String -> State -> Dict String String
 draftFor stepRun state =
     Maybe.withDefault Dict.empty (Dict.get stepRun state.drafts)
 
 
 {-| What the thread knows of one write: waiting, sending, or what the console
-answered. -}
+answered.
+-}
 writeFor : String -> State -> WriteState
 writeFor stepRun state =
     Maybe.withDefault WriteIdle (Dict.get stepRun state.writes)
@@ -147,7 +151,8 @@ setWrite stepRun write state =
     { state | writes = Dict.insert stepRun write state.writes }
 
 
-{-| The inbox items of one run, oldest first as the console gives them. -}
+{-| The inbox items of one run, oldest first as the console gives them.
+-}
 inboxFor : String -> List Decision -> List Decision
 inboxFor run items =
     List.filter (\item -> item.run == run) items
@@ -156,7 +161,8 @@ inboxFor run items =
 {-| One step of the thread: its identifier, its status as the run reports it,
 and the question or gate it waits on, when the inbox holds one for it. A step
 is shown as waiting when its status is `waiting` or when a question or gate
-names it, so the view never has to guess from a colour. -}
+names it, so the view never has to guess from a colour.
+-}
 type alias ThreadStep =
     { id : String
     , status : String
@@ -186,7 +192,8 @@ stepsOf steps decisions =
 
 
 {-| A text the thread shows, as the console wrote it: the path the output named
-and the body after it. -}
+and the body after it.
+-}
 type alias TextItem =
     { path : String
     , body : String
@@ -201,7 +208,7 @@ type alias Texts =
 
 {-| The brainstorm and the proposal from the step-run outputs of the run. An
 output names a file when it carries `brainstorm.md` or `proposal.md`; the text
-after the first `: ` or newline is the body the thread shows read-only. Until
+after the first `:` or newline is the body the thread shows read-only. Until
 an output names one, the thread says it is not written yet.
 -}
 texts : Dict String StepRunDetail -> Texts
@@ -252,7 +259,8 @@ splitOnce separator text =
             )
 
 
-{-| The paths of the texts the thread holds, for the view and its tests. -}
+{-| The paths of the texts the thread holds, for the view and its tests.
+-}
 paths : Texts -> List String
 paths found =
     List.filterMap (\item -> Maybe.map .path item) [ found.brainstorm, found.proposal ]

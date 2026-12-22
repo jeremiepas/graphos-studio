@@ -6,9 +6,9 @@ module Studio.Data.Residency exposing
     , Protection
     , SliceKey(..)
     , Store
+    , acceptsPage
     , addCommunityPage
     , addCommunityPageFor
-    , acceptsPage
     , addNeighborhood
     , clearInFlight
     , communityState
@@ -64,7 +64,8 @@ keyString key =
             "n:" ++ nid
 
 
-{-| How far a community's paging has got, from the latest page's totals. -}
+{-| How far a community's paging has got, from the latest page's totals.
+-}
 type alias Progress =
     { totalMembers : Int
     , totalInternalEdges : Int
@@ -209,7 +210,8 @@ toGraph aggregates store =
 -- UPDATES
 
 
-{-| Mark a slice requested, with a fresh token (`requestToken`). -}
+{-| Mark a slice requested, with a fresh token (`requestToken`).
+-}
 markInFlight : SliceKey -> Store -> Store
 markInFlight key store =
     { store
@@ -223,7 +225,8 @@ clearInFlight key store =
     { store | inFlight = Dict.remove (keyString key) store.inFlight }
 
 
-{-| Mark a slice as just viewed (the LRU clock). -}
+{-| Mark a slice as just viewed (the LRU clock).
+-}
 touch : SliceKey -> Store -> Store
 touch key store =
     let
@@ -240,7 +243,8 @@ touch key store =
         store
 
 
-{-| What became of a community page (`pageOutcome`). -}
+{-| What became of a community page (`pageOutcome`).
+-}
 type PageOutcome
     = Merged
     | Stalled
@@ -291,7 +295,8 @@ pageOutcome requested page store =
                         Merged
 
 
-{-| Whether a page answering the walk's current request is merged. -}
+{-| Whether a page answering the walk's current request is merged.
+-}
 acceptsPage : Slice.CommunityPage -> Store -> Bool
 acceptsPage page store =
     pageOutcome (expectedCursor page.community store) page store == Merged
