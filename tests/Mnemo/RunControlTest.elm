@@ -538,4 +538,47 @@ suite =
                         ]
                         [ "cancel", "resume", "step:b", "negotiate:b" ]
             ]
+        , describe "retry with a note (mnemo-retry-note)"
+            [ test "the retry request is a form POST with the CSRF header and the note" <|
+                \_ ->
+                    Expect.equal
+                        { method = "POST"
+                        , url = "/runs/run%7Cpoc%7Cw-ctl/retry"
+                        , headers = [ ( "X-CSRF-Token", "csrf-token" ), ( "Accept", "application/json" ) ]
+                        , contentType = "application/x-www-form-urlencoded"
+                        , body = "by=ana&step=b&note=use%20the%20other%20file%20%26%20retry"
+                        }
+                        (RunControl.retryRequest "run|poc|w-ctl" "b" { csrf = "csrf-token", by = " ana ", note = " use the other file & retry " })
+            , test "without a note the body has no note field: a plain retry" <|
+                \_ ->
+                    Expect.equal "by=ana&step=b"
+                        (RunControl.retryRequest "run|poc|w-ctl" "b" { csrf = "t", by = "ana", note = "  " }).body
+            , test "the retry is offered on a failed step of a failed run only" <|
+                \_ ->
+                    Expect.equal
+                        [ RunControl.Offered
+                        , RunControl.Absent
+                        , RunControl.Absent
+                        , RunControl.Disabled "A process still holds this run: wait for it to stop, then retry."
+                        , RunControl.Disabled "Type your name to retry: every write names who made it."
+                        ]
+                        [ RunControl.retryAvailability { runStatus = "failed", held = False, stepStatus = "failed", by = "ana" }
+                        , RunControl.retryAvailability { runStatus = "failed", held = False, stepStatus = "passed", by = "ana" }
+                        , RunControl.retryAvailability { runStatus = "running", held = False, stepStatus = "failed", by = "ana" }
+                        , RunControl.retryAvailability { runStatus = "failed", held = True, stepStatus = "failed", by = "ana" }
+                        , RunControl.retryAvailability { runStatus = "failed", held = False, stepStatus = "failed", by = " " }
+                        ]
+            , test "a 409 refusal carries the console's reason, a 200 resume carries the run" <|
+                \_ ->
+                    Expect.equal
+                        [ Ok (RunControl.Refused { status = 409, message = "run is not failed" })
+                        , Ok (RunControl.Refused { status = 409, message = "" })
+                        ]
+                        [ RunControl.outcomeFrom 409 """{"error":"run is not failed"}"""
+                        , RunControl.outcomeFrom 409 ""
+                        ]
+            , test "the target key tells the retry apart from the rerun" <|
+                \_ ->
+                    Expect.equal "retry:b" (RunControl.targetKey (RunControl.RetryStep "b"))
+            ]
         ]

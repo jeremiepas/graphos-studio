@@ -3,6 +3,7 @@ module Mnemo.RunControl exposing
     , Outcome(..)
     , Phase(..)
     , RerunRequest
+    , RetryRequest
     , State
     , Target(..)
     , answerDecoder
@@ -15,6 +16,9 @@ module Mnemo.RunControl exposing
     , phaseFor
     , requeueAvailability
     , requeueSemantics
+    , retryAvailability
+    , retryRequest
+    , retryRoute
     , rerunRequest
     , rerunRoute
     , stepAvailability
@@ -40,6 +44,7 @@ import Url
 type Target
     = RerunStep String
     | NegotiateStep String
+    | RetryStep String
     | RerunLastFailed
     | CancelRun
     | ResumeRun
@@ -56,6 +61,9 @@ targetKey target =
 
         NegotiateStep step ->
             "negotiate:" ++ step
+
+        RetryStep step ->
+            "retry:" ++ step
 
         RerunLastFailed ->
             "last-failed"
@@ -209,6 +217,76 @@ rerunRoute run =
     "/api/runs/" ++ Url.percentEncode run ++ "/rerun"
 
 
+{-| The console's retry route. It is the form route `POST /runs/<run>/retry`
+(the console has no `/api` retry yet, poc-graphos #93): the studio sends the
+form fields and asks for JSON with `Accept`, so a refusal is `{"error"}`.
+-}
+retryRoute : String -> String
+retryRoute run =
+    "/runs/" ++ Url.percentEncode run ++ "/retry"
+
+
+{-| The retry request: the route, the session's CSRF header, and the
+URL-encoded form `by`, `step` and, when one was typed, `note`.
+-}
+type alias RetryRequest =
+    { method : String
+    , url : String
+    , headers : List ( String, String )
+    , contentType : String
+    , body : String
+    }
+
+
+retryRequest : String -> String -> { csrf : String, by : String, note : String } -> RetryRequest
+retryRequest run step config =
+    let
+        note =
+            String.trim config.note
+
+        field ( name, value ) =
+            name ++ "=" ++ Url.percentEncode value
+    in
+    { method = "POST"
+    , url = retryRoute run
+    , headers =
+        [ ( "X-CSRF-Token", config.csrf )
+        , ( "Accept", "application/json" )
+        ]
+    , contentType = "application/x-www-form-urlencoded"
+    , body =
+        ([ ( "by", String.trim config.by ), ( "step", step ) ]
+            ++ (if String.isEmpty note then
+                    []
+
+                else
+                    [ ( "note", note ) ]
+               )
+        )
+            |> List.map field
+            |> String.join "&"
+    }
+
+
+{-| Retry with a note, for the failed step of a failed run, read from the
+board: a step that did not fail, a run that did not fail, a run a process
+holds, or a missing name offers nothing or disables the control.
+-}
+retryAvailability : { runStatus : String, held : Bool, stepStatus : String, by : String } -> Availability
+retryAvailability given =
+    if given.stepStatus /= "failed" || given.runStatus /= "failed" then
+        Absent
+
+    else if given.held then
+        Disabled "A process still holds this run: wait for it to stop, then retry."
+
+    else if String.isEmpty (String.trim given.by) then
+        Disabled "Type your name to retry: every write names who made it."
+
+    else
+        Offered
+
+
 {-| The route of a control of the whole run: Stop cancels, Run resumes. -}
 controlRoute : Target -> String -> String
 controlRoute target run =
@@ -218,6 +296,9 @@ controlRoute target run =
 
         ResumeRun ->
             "/api/runs/" ++ Url.percentEncode run ++ "/resume"
+
+        RetryStep _ ->
+            retryRoute run
 
         _ ->
             rerunRoute run
@@ -254,6 +335,9 @@ rerunRequest run target config =
                 named [ ( "step", E.string step ) ]
 
             NegotiateStep step ->
+                named [ ( "step", E.string step ) ]
+
+            RetryStep step ->
                 named [ ( "step", E.string step ) ]
 
             RerunLastFailed ->

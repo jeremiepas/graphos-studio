@@ -366,6 +366,9 @@ actionEnabled model action =
         NodeActions.Negotiate ->
             not sending && offered rerunTarget
 
+        NodeActions.Retry ->
+            not sending && offered (RunControl.RetryStep (Maybe.withDefault "" model.selectedStep))
+
         NodeActions.Accept ->
             not sending
                 && not settled
@@ -421,6 +424,9 @@ viewRailPanel model detail step =
 
         Just NodeActions.Negotiate ->
             viewSendBackPanel model detail step True
+
+        Just NodeActions.Retry ->
+            viewRetryPanel model detail step
 
         _ ->
             []
@@ -574,6 +580,119 @@ viewSendBackPanel model detail step withNote =
     ]
 
 
+{-| Retry with a note on the failed step of the node: the reason and the last
+lines of the failed attempt's log are shown above the note, so the person can
+say what went wrong or what to try instead. The note reaches `llm` steps as the
+previous note; a command step receives it once poc-graphos #93 lands. -}
+viewRetryPanel : Model -> Decode.RunDetail -> Decode.Step -> List (Html Msg)
+viewRetryPanel model detail step =
+    let
+        target =
+            RunControl.RetryStep step.id
+
+        availability =
+            rerunAvailability target model
+
+        shown =
+            model.stepRun
+
+        reason =
+            case Maybe.andThen .reason shown of
+                Just text_ ->
+                    Just text_
+
+                Nothing ->
+                    step.reason
+
+        tail =
+            shown |> Maybe.andThen .log |> Maybe.map logTail |> Maybe.withDefault ""
+    in
+    [ div [ A.class "mnemo-rail-panel", A.attribute "role" "group", A.attribute "aria-label" "Retry with a note" ]
+        (List.concat
+            [ [ div [ A.class "mnemo-rail-panel-title" ] [ text "Retry the failed step with a note" ]
+              , div [ A.class "mnemo-run-meta" ]
+                    [ text ("Gives " ++ step.id ++ " one more attempt that is told your note, then resumes the run from this step. Passed steps are not run again. The note reaches llm steps today; a command step receives it once the console passes it on (poc-graphos #93).") ]
+              ]
+            , case reason of
+                Just why ->
+                    [ div [ A.class "mnemo-run-meta" ] [ text ("Failure reason: " ++ why) ] ]
+
+                Nothing ->
+                    []
+            , if String.isEmpty tail then
+                []
+
+              else
+                [ div [ A.class "mnemo-run-meta" ] [ text "Last lines of the failed attempt's log:" ]
+                , pre [ A.class "mnemo-step-output" ] [ text tail ]
+                ]
+            , [ UI.field "Your name"
+                    (UI.textInput
+                        { value = model.proposal.by
+                        , placeholder = "who retries"
+                        , onInput = SetBy
+                        }
+                    )
+              , UI.field "Note for the agent (optional)"
+                    (UI.textArea
+                        { value = model.runControl.note
+                        , placeholder = "what went wrong, what to try instead"
+                        , rows = 4
+                        , onInput = SetRerunNote
+                        }
+                    )
+              , div [ A.class "mnemo-rail-actions" ]
+                    [ UI.btnPrimary
+                        { label =
+                            if RunControl.phaseFor detail.run.key target model.runControl == RunControl.Sending then
+                                "Sending…"
+
+                            else
+                                "Retry and resume"
+                        , enabled = availability == RunControl.Offered && not (RunControl.isSending model.runControl)
+                        , onPress = RetryStep step.id
+                        }
+                    , UI.btn { label = "Dismiss", enabled = True, onPress = DismissRail }
+                    ]
+              ]
+            , case availability of
+                RunControl.Absent ->
+                    [ div [ A.class "muted" ]
+                        [ text "The console no longer offers this retry: the step or the run changed. Dismiss and reopen the node." ]
+                    ]
+
+                RunControl.Disabled why ->
+                    [ div [ A.class "muted" ] [ text why ] ]
+
+                RunControl.Offered ->
+                    []
+            , viewPhase model detail.run target
+            ]
+        )
+    ]
+
+
+{-| The last lines of a step run's log: standard error when it has any, else
+standard output. -}
+logTail : Decode.StepRunLog -> String
+logTail log =
+    let
+        source =
+            if String.isEmpty (String.trim log.stderr) then
+                log.stdout
+
+            else
+                log.stderr
+    in
+    source
+        |> String.trim
+        |> String.lines
+        |> List.reverse
+        |> List.take 12
+        |> List.reverse
+        |> String.join "\n"
+
+
 {-| What the console answered to the control of this panel, in words. -}
 viewPhase : Model -> Decode.Run -> RunControl.Target -> List (Html Msg)
 viewPhase model run target =
@@ -597,7 +716,10 @@ viewPhase model run target =
         RunControl.Answered (RunControl.Refused refusal) ->
             [ noticeText "mnemo-notice-error"
                 ("The console refused the "
-                    ++ (if isRerunTarget target then
+                    ++ (if isRetryTarget target then
+                            "retry"
+
+                        else if isRerunTarget target then
                             "rerun"
 
                         else
@@ -617,6 +739,16 @@ viewPhase model run target =
 
         RunControl.Failed message ->
             [ noticeText "mnemo-notice-error" message ]
+
+
+isRetryTarget : RunControl.Target -> Bool
+isRetryTarget target =
+    case target of
+        RunControl.RetryStep _ ->
+            True
+
+        _ ->
+            False
 
 
 isRerunTarget : RunControl.Target -> Bool

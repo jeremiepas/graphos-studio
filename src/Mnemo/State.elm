@@ -256,6 +256,7 @@ type Msg
     | GotApprove String (Result Api.Error Api.WriteResult)
     | SetRerunNote String
     | RerunStep String
+    | RetryStep String
     | NegotiateStep String
     | RequeueRun
     | RailAction NodeActions.Action
@@ -1602,6 +1603,9 @@ update msg model =
         NegotiateStep step ->
             sendControl (RunControl.NegotiateStep step) model.runControl.note model
 
+        RetryStep step ->
+            sendControl (RunControl.RetryStep step) model.runControl.note model
+
         RequeueRun ->
             sendRerun RunControl.RerunLastFailed model
 
@@ -2112,6 +2116,19 @@ rerunAvailability target model =
                 RunControl.NegotiateStep _ ->
                     rerunAvailability (RunControl.RerunStep (Maybe.withDefault "" model.selectedStep)) model
 
+                RunControl.RetryStep _ ->
+                    case model.selectedStep |> Maybe.andThen (\id -> List.head (List.filter (\step -> step.id == id) detail.steps)) of
+                        Nothing ->
+                            RunControl.Absent
+
+                        Just step ->
+                            RunControl.retryAvailability
+                                { runStatus = detail.run.status
+                                , held = detail.run.held
+                                , stepStatus = step.status
+                                , by = model.proposal.by
+                                }
+
                 RunControl.RerunLastFailed ->
                     RunControl.requeueAvailability
                         { runStatus = detail.run.status
@@ -2399,6 +2416,9 @@ railAction action model =
         NodeActions.Negotiate ->
             ( { model | railOpen = Just NodeActions.Negotiate }, Cmd.none )
 
+        NodeActions.Retry ->
+            ( { model | railOpen = Just NodeActions.Retry }, Cmd.none )
+
         NodeActions.Accept ->
             decideFromRail Decode.Approval model
 
@@ -2452,10 +2472,18 @@ sendControl target note model =
 
             else
                 ( { model | runControl = RunControl.begin run target model.runControl }
-                , Api.rerun run
-                    target
-                    { csrf = session.csrf, by = model.proposal.by, note = note }
-                    (GotRerun run target)
+                , case target of
+                    RunControl.RetryStep step ->
+                        Api.retryWithNote run
+                            step
+                            { csrf = session.csrf, by = model.proposal.by, note = note }
+                            (GotRerun run target)
+
+                    _ ->
+                        Api.rerun run
+                            target
+                            { csrf = session.csrf, by = model.proposal.by, note = note }
+                            (GotRerun run target)
                 )
 
         _ ->

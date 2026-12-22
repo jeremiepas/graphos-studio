@@ -5,7 +5,7 @@ the step, its step runs and the inbox the page already holds. Nothing here
 renders or sends a request: `Mnemo.NodeView` draws the list and `Mnemo.State`
 sends it.
 
-The order is fixed (Stop, Run, Rerun, Accept or Answer, Negotiate, Debug) and an
+The order is fixed (Stop, Run, Rerun, Retry, Accept or Answer, Negotiate, Debug) and an
 action the rules do not allow is not shown. An unknown status allows Debug only,
 so a console the page does not understand never offers a write.
 
@@ -21,6 +21,7 @@ type Action
     = Stop
     | Run
     | Rerun
+    | Retry
     | Accept
     | Answer
     | Negotiate
@@ -45,6 +46,9 @@ actionsFor run step stepRuns decisions decided =
                 (latestStatus == Just "passed" || latestStatus == Just "failed")
                     && run.status
                     /= "cancelled"
+
+            retryAllowed =
+                latestStatus == Just "failed" && step.status == "failed" && run.status == "failed"
 
             decision =
                 waitingDecision run step decisions
@@ -76,6 +80,11 @@ actionsFor run step stepRuns decisions decided =
                 Nothing
             , if rerunAllowed then
                 Just Rerun
+
+              else
+                Nothing
+            , if retryAllowed then
+                Just Retry
 
               else
                 Nothing
@@ -154,6 +163,9 @@ label action =
         Rerun ->
             "Rerun"
 
+        Retry ->
+            "Retry with a note"
+
         Accept ->
             "Accept"
 
@@ -180,6 +192,9 @@ help action =
 
         Rerun ->
             "Reopens the step and the steps that depend on it, then launches the run."
+
+        Retry ->
+            "Gives the failed step one more attempt that is told your note, then resumes the run from that step."
 
         Accept ->
             "Records your approval of this step."
