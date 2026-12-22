@@ -146,6 +146,12 @@ mnemo = [
     # `mnemo/test/fixtures/console-api/chat-models.json` (`console-chat`, #125).
     # `chat-stream.txt` is text and is checked below, byte for byte.
     ("console-chat/chat-models", "chatModelsJson"),
+    # `mnemo-trace-links`: byte copies of poc-graphos `console-trace-links` (#128):
+    # the step run with ids (no Grafana template), the one with a template, and
+    # `GET /api/trace/health`.
+    ("console-trace/step-run", "consoleTraceStepRunJson"),
+    ("console-trace/step-run-grafana", "consoleTraceStepRunGrafanaJson"),
+    ("console-trace/trace-health", "traceHealthJson"),
     ("console-config/config", "consoleConfigJson"),
     ("console-config/config-preview", "configPreviewJson"),
     ("console-config/config-apply", "configApplyJson"),

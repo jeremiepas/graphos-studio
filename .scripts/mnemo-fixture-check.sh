@@ -66,6 +66,10 @@ COPIED=(
   "step-run-transcript.json:merged"
   "step-run-transcript-live.json:merged"
   "provisional/step-run-transcript-none.json:written-here"
+  # mnemo-trace-links: console-trace-links (poc-graphos #128).
+  "console-trace/step-run.json:merged:step-run.json"
+  "console-trace/step-run-grafana.json:merged:step-run-grafana.json"
+  "console-trace/trace-health.json:merged:trace-health.json"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

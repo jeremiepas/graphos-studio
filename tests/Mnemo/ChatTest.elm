@@ -97,6 +97,9 @@ detail step status log =
     , page = Nothing
     , trace = Nothing
     , log = log
+    , traceId = Nothing
+    , spanId = Nothing
+    , grafanaUrl = Nothing
     , logPruned = False
     , grants = []
     }

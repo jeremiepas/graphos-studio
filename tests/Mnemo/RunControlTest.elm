@@ -100,6 +100,9 @@ stepRunWith key status =
     , page = Nothing
     , trace = Nothing
     , log = Nothing
+    , traceId = Nothing
+    , spanId = Nothing
+    , grafanaUrl = Nothing
     , logPruned = False
     , grants = []
     }

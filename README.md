@@ -399,12 +399,18 @@ a closed step run or run is dropped.
 - **Output**: the step run's `output`, read-only, a string as its text and any
   other JSON value pretty-printed, in a block that scrolls instead of growing
   the page, with a copy action; "This step run recorded no output." otherwise.
-- **Trace**: the dialog described above, plus a link to the console's step-run
-  page (`page` of `/api/step-runs/<step-run>`), opened in a new tab
-  (`rel="noopener noreferrer"`), with the trace mode, the number of model calls
-  and whether content was recorded. A console older than `poc-graphos`
-  `console-step-run-links` gives no `page`: the panel says the trace is not
-  available and shows no link.
+- **Trace**: the dialog described above, plus the **trace id** of the run
+  (`trace_id`, 32 hex characters, with a copy action) and, when the console
+  answers a `grafana_url` that is an absolute `http(s)` URL, **Open in Grafana**
+  in a new tab (`rel="noopener noreferrer"`). A malformed or relative address is
+  refused with its reason and never becomes a link; without a template the
+  panel says so and keeps the id to paste. **Open the transcript** is the
+  console's step-run page (`page` of `/api/step-runs/<step-run>`), with the
+  trace mode, the number of model calls and whether content was recorded. A
+  console older than `console-trace-links` sends no ids, and one older than
+  `console-step-run-links` no `page` (the panel says the trace is not available
+  and shows no link). The page never builds the Grafana address: the console
+  does, from `trace.grafana.url_template` and the two derived ids.
 - **Grants**: for a step run the console sent back, who asked for it, when, and
   the note.
 - **Rerun step**, for a `failed` or `passed` step run: `POST
@@ -788,6 +794,21 @@ space with unsaved edits asks first. Not offered: credential values. Fixtures:
 `tests/Mnemo/fixtures/console-config/` (`config*.json` are byte copies of
 poc-graphos `mnemo/test/fixtures/console-api/`; `records.json` and the others are
 derived).
+
+The **Trace** section of that page starts with a **Trace health** panel
+(`GET /api/trace/health`, `mnemo-trace-links`): the console's `trace.mode`,
+`trace.dir`, byte caps and retention, whether the Lens and collector sinks and
+Grafana are configured, and each sink's last success and last failure with the
+console's own reason. The results are those of the console process that answered
+(`scope: "process"`): a `null` result is shown as "no push seen by this console",
+never as healthy, and a `404` as "this console does not report trace health yet".
+The `trace.*` leaves, including `trace.dir` and the new `trace.grafana.url_template`,
+are edited like any leaf (preview, then apply, and a restart: `trace.*` is read
+when `mnemo web` starts). The template must be an absolute `http://` or `https://`
+URL naming `{trace_id}`, with `{span_id}` the only other placeholder; the page
+checks that before Preview, and the console checks it again. Fixtures:
+`tests/Mnemo/fixtures/console-trace/`, byte copies of poc-graphos `console-trace-links`
+(#128).
 
 ### To approve
 

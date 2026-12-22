@@ -107,6 +107,9 @@ detailOf step status ended =
     , outputText = Nothing
     , page = Just "/step-runs/x"
     , log = Nothing
+    , traceId = Nothing
+    , spanId = Nothing
+    , grafanaUrl = Nothing
     , logPruned = False
     , grants = []
     , trace = Just { mode = "content", modelCalls = 3, toolCalls = 5, content = True, unavailable = Nothing }
@@ -319,7 +322,7 @@ suite =
                             , Query.has [ Selector.text "3 model calls" ]
                             , Query.has [ Selector.text "5 tool calls" ]
                             , Query.has [ Selector.text "card 1.2k" ]
-                            , Query.has [ Selector.text "Open the trace ↗" ]
+                            , Query.has [ Selector.text "Open the transcript ↗" ]
                             , Query.hasNot [ Selector.text "running for" ]
                             ]
             , test "a running node shows how long it has been running and no end" <|

@@ -40,6 +40,7 @@ port module Mnemo.Api exposing
     , getStepRun
     , getStepRunTranscript
     , getTrace
+    , getTraceHealth
     , getWorkflows
     , orchestratorWrite
     , postConfig
@@ -75,6 +76,7 @@ import Mnemo.BacklogData as BacklogData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
 import Mnemo.RunControl as RunControl
 import Mnemo.SpaceChatData as SpaceChatData
+import Mnemo.TraceHealth as TraceHealth
 import Url
 
 
@@ -402,6 +404,18 @@ getTrace key toMsg =
     Http.get
         { url = "/api/step-runs/" ++ Url.percentEncode key ++ "/trace"
         , expect = expectJson Decode.traceDecoder toMsg
+        }
+
+
+{-| `GET /api/trace/health` (`console-trace-links`): the trace settings and the
+last push of each sink as the answering process saw it. A console older than
+that change answers `404`.
+-}
+getTraceHealth : (Result Error TraceHealth.Health -> msg) -> Cmd msg
+getTraceHealth toMsg =
+    Http.get
+        { url = "/api/trace/health"
+        , expect = expectJson TraceHealth.decoder toMsg
         }
 
 

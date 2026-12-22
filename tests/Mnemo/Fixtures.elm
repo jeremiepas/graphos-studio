@@ -15,6 +15,8 @@ module Mnemo.Fixtures exposing
     , configRefusalUnknownPathJson
     , configRefusedJson
     , consoleConfigJson
+    , consoleTraceStepRunGrafanaJson
+    , consoleTraceStepRunJson
     , controlCancelJson
     , controlRerunJson
     , controlResumeJson
@@ -62,6 +64,7 @@ module Mnemo.Fixtures exposing
     , stepRunProposalJson
     , stepRunTraceJson
     , stepRunTraceSizesJson
+    , traceHealthJson
     , transcriptJson
     , transcriptLiveJson
     , transcriptNoneJson
@@ -1086,4 +1089,34 @@ data: {"completion_tokens":70,"cost":4.35e-3,"model_calls":2,"prompt_tokens":110
 event: done
 data: {}
 
+"""
+
+
+{-| `mnemo-trace-links`: `GET /api/step-runs/<step-run>` with `trace_id` and `span_id` and `grafana_url: null` (no template), a byte copy of poc-graphos
+`mnemo/test/fixtures/console-api/step-run.json` (`console-trace-links`, #128), in
+`tests/Mnemo/fixtures/console-trace/step-run.json`. A `\\u0026` here is the JSON escape of the file, doubled for Elm.
+-}
+consoleTraceStepRunJson : String
+consoleTraceStepRunJson =
+    """{"answered":null,"approval":null,"attempt":1,"card":[{"how":"the first candidate","key":"step|poc|w-passed/a","rank":1,"reason":"the first candidate","score":1,"tier":1,"tokens":10,"type":"shown","via":[]},{"how":"step → fact","key":"fact|poc|left","reason":"no space","score":0.4,"tier":null,"tokens":12,"type":"left_out","via":["step|poc|w-passed/a","fact|poc|left"]}],"card_tokens":10,"cwd":null,"digest":"afaa74e12e7eaebb7975d3059663b108","ended":"2026-11-22T01:00:00Z","grafana_url":null,"grants":[],"item":null,"key":"steprun|poc|passed-1/a/-/1","log":{"bytes":71,"stderr":"warning: one file was skipped\\n","stdout":"built 3 files\\n","truncated":{"stderr":false,"stdout":false}},"output":null,"page":"/step-runs/steprun%7Cpoc%7Cpassed-1%2Fa%2F-%2F1","prompt_tokens":null,"reason":null,"run":"run|poc|passed-1","span_id":"1189308834b178ab","started":"2026-11-22T00:00:00Z","status":"passed","step":"a","trace":null,"trace_id":"8be981e8a9268ba0786bcaf6bb3cea2a"}
+"""
+
+
+{-| `mnemo-trace-links`: the same with a Grafana template and Lens tracing configured: `grafana_url` set, a byte copy of poc-graphos
+`mnemo/test/fixtures/console-api/step-run-grafana.json` (`console-trace-links`, #128), in
+`tests/Mnemo/fixtures/console-trace/step-run-grafana.json`. A `\\u0026` here is the JSON escape of the file, doubled for Elm.
+-}
+consoleTraceStepRunGrafanaJson : String
+consoleTraceStepRunGrafanaJson =
+    """{"answered":null,"approval":null,"attempt":1,"card":[],"card_tokens":null,"cwd":null,"digest":"20e84a805262dd4b226c772515866ea8","ended":"2026-12-22T00:00:00Z","grafana_url":"https://grafana.example/explore?left=%7B%22queries%22:%5B%7B%22query%22:%2273a8faca0f5c388700c8bfbead9a95bd%22%7D%5D%7D\\u0026span=d17dac5d59470d37","grants":[],"item":null,"key":"steprun|poc|r1/think/-/1","log":null,"output":null,"page":"/step-runs/steprun%7Cpoc%7Cr1%2Fthink%2F-%2F1","prompt_tokens":null,"reason":null,"run":"run|poc|r1","span_id":"d17dac5d59470d37","started":"2026-12-22T00:00:00Z","status":"passed","step":"think","trace":null,"trace_id":"73a8faca0f5c388700c8bfbead9a95bd"}
+"""
+
+
+{-| `mnemo-trace-links`: `GET /api/trace/health` of a process that pushed nothing, a byte copy of poc-graphos
+`mnemo/test/fixtures/console-api/trace-health.json` (`console-trace-links`, #128), in
+`tests/Mnemo/fixtures/console-trace/trace-health.json`. A `\\u0026` here is the JSON escape of the file, doubled for Elm.
+-}
+traceHealthJson : String
+traceHealthJson =
+    """{"digest":"b500fdfd0a705380e3728319bc033853","dir":null,"grafana":{"configured":true},"max_bytes_per_call":262144,"max_bytes_per_step":2097152,"mode":"sizes","retain_days":7,"scope":"process","sinks":{"collector":{"configured":false,"last_failure":null,"last_success":null},"lens":{"configured":true,"last_failure":null,"last_success":null}}}
 """
