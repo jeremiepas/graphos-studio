@@ -557,6 +557,23 @@ stylesheet theme =
         , rule ".segmented-button:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".segmented-button-active" ("background:" ++ t.accent ++ ";border-color:" ++ t.accent ++ ";color:" ++ t.accentText)
 
+        , rule ".checkbox" ("display:flex;align-items:center;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";cursor:pointer")
+        , rule ".checkbox input:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+
+        -- the configuration editor (mnemo-config-editor)
+        , rule ".mnemo-config" ("display:flex;flex-direction:column;gap:" ++ px t.s4)
+        , rule ".mnemo-config-bar" ("display:flex;align-items:center;gap:" ++ px t.s3 ++ ";flex-wrap:wrap")
+        , rule ".mnemo-config-section" ("margin-bottom:" ++ px t.s4)
+        , rule ".mnemo-config-record" ("border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";background:" ++ t.surface ++ ";padding:" ++ px t.s3 ++ ";margin-bottom:" ++ px t.s3)
+        , rule ".mnemo-config-leaf" ("display:grid;grid-template-columns:minmax(0,14rem) minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start;padding:" ++ px t.s2 ++ " 0;border-top:1px solid " ++ t.border)
+        , rule ".mnemo-config-key" ("font-family:monospace;font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";word-break:break-word")
+        , rule ".mnemo-config-meta" ("display:flex;align-items:center;flex-wrap:wrap;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted ++ ";margin-top:" ++ px t.s1)
+        , rule ".mnemo-config-value" ("font-family:monospace;font-size:" ++ px t.fontSm ++ ";white-space:pre-wrap;word-break:break-word")
+        , rule ".mnemo-config-error" ("color:" ++ t.danger ++ ";font-size:" ++ px t.fontXs ++ ";margin-top:" ++ px t.s1)
+        , rule ".mnemo-config-changed" ("border-left:3px solid " ++ t.accent ++ ";padding-left:" ++ px t.s2)
+        , rule ".mnemo-config-diff" ("font-family:monospace;font-size:" ++ px t.fontXs ++ ";background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";padding:" ++ px t.s2 ++ ";max-height:24rem;overflow:auto;white-space:pre")
+        , rule ".mnemo-config-actions" ("display:flex;align-items:center;gap:" ++ px t.s2 ++ ";flex-wrap:wrap;position:sticky;bottom:0;background:" ++ t.canvasBg ++ ";padding:" ++ px t.s2 ++ " 0")
+
         -- icon-only buttons (details, retry, dismiss) and the copy button
         , rule ".icon-button,.copy-button"
             ("display:inline-flex;align-items:center;justify-content:center;gap:" ++ px t.s1 ++ ";background:" ++ t.surfaceAlt ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusSm ++ ";cursor:pointer;font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";min-width:" ++ px t.s3 ++ ";height:" ++ px t.s3)

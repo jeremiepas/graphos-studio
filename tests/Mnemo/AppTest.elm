@@ -545,6 +545,8 @@ suite =
                         , "POST /runs/<run>/retry"
                         , "POST /api/runs/<run>/cancel"
                         , "POST /api/runs/<run>/resume"
+                        , "POST /api/config/preview"
+                        , "POST /api/config/apply"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|

@@ -738,7 +738,7 @@ then it says the text is not written yet.
 
 The page never cancels, resumes or retries a run, never edits a file or a step
 output, and writes nothing except the space selection, the note, the start, the
-answer or approval of a thread, the orchestrator controls, and the approval of
+answer or approval of a thread, the orchestrator controls, the configuration (preview and apply), and the approval of
 a delivery. Until `console-start-run` is applied in `poc-graphos`
 the panel hides the workflow picker and says the console does not list startable
 workflows yet; the name field stays, so a gate of an existing run is still
@@ -751,6 +751,32 @@ A rerun sits beside the orchestrator, the graph and each run. It replays a run,
 a workflow or an orchestrator heartbeat from where it stopped. **The rerun routes
 are not served by the pinned console yet, so the page hides the rerun buttons
 until it can reach them.**
+
+### Configuration
+
+The **Configuration** entry (beside *Runs* and *Deliveries*) edits the console's
+global configuration file through `GET /api/config`, `POST /api/config/preview`
+and `POST /api/config/apply` (poc-graphos #48). Every section is listed and
+searchable; each leaf shows its default and whether it comes from the file or
+the default, with an editor by value type (text, number, true/false, enum, list,
+raw JSON). `console.spaces` is a check box list over `GET /api/spaces`.
+Credentials show an entry name and `configured`/`missing`, never a value, and a
+leaf is sent only when edited. Profile and delegate cards show their `slots`
+under the `concurrency` cap.
+
+**Preview** posts the edited leaves and shows the console's diff, validation
+errors and restart scope; **Apply** needs a clean preview and a name (the
+`by` field of the other writes) and sends the CSRF token. The page keeps the
+old values until you reload and never says a change is live while a restart is
+needed. Just before an apply it reads the configuration again; if the file
+changed it writes nothing and asks for a reload (the console has no content
+hash yet, so a short race window remains). A `503` to an apply is shown as
+read-only, a `404` as a console without configuration editing. Leaving the view
+or selecting a space with unsaved edits asks first. Not offered yet: adding or
+removing profiles, delegates or sources, a record whose name holds a dot, and
+credential values. Fixtures: `tests/Mnemo/fixtures/console-config/` (the
+`GET` answer is a trimmed real answer; the rest is derived from the console's
+encoder, as poc-graphos has no file for them).
 
 ## Layout
 
