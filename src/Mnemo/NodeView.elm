@@ -30,6 +30,7 @@ import Mnemo.State exposing (Model, Msg(..), canWrite, rerunAvailability, shownS
 import Mnemo.Status as Status
 import Mnemo.Summary as Summary
 import Mnemo.Thread as Thread
+import Mnemo.TraceLink as TraceLink
 import Studio.DesignSystem.Components as UI
 
 
@@ -1224,15 +1225,20 @@ viewOutput detail =
         )
 
 
-{-| The Trace section: the link to the console's step-run page, which shows the
-model calls, opened in a new tab so the Mnemo page stays where it is. Without a
-`page` (an older console) it says the trace is not available and shows no link.
+{-| The Trace section (`mnemo-trace-links`). It shows the trace id, copyable,
+and, when the console answered a `grafana_url` that is an absolute http(s) URL,
+"Open in Grafana" in a new tab; a malformed or relative address is refused with
+its reason. The console's step-run page, which shows the recorded transcript,
+stays as "Open the transcript". A console older than `console-trace-links`
+sends no id: the section then looks as it did before, with the transcript link.
 -}
 viewTrace : Decode.StepRunDetail -> Html Msg
 viewTrace detail =
     div [ A.class "mnemo-step-section mnemo-step-trace" ]
         (span [ A.class "mnemo-run-title" ] [ text "Trace" ]
-            :: (case detail.page |> Maybe.andThen samePath of
+            :: viewTraceId detail
+            ++ viewGrafana detail
+            ++ (case detail.page |> Maybe.andThen samePath of
                     Nothing ->
                         [ span [ A.class "muted" ] [ text "Not available: this console does not link the step run's page." ] ]
 
@@ -1242,13 +1248,61 @@ viewTrace detail =
                             , A.target "_blank"
                             , A.rel "noopener noreferrer"
                             , A.class "mnemo-run-pr"
-                            , A.attribute "aria-label" "Open the step run's trace in a new tab"
+                            , A.attribute "aria-label" "Open the step run's transcript in a new tab"
                             ]
-                            [ text "Open the trace ↗" ]
+                            [ text "Open the transcript ↗" ]
                         , span [ A.class "mnemo-run-meta" ] [ text (traceText detail.trace) ]
                         ]
                )
         )
+
+
+viewTraceId : Decode.StepRunDetail -> List (Html Msg)
+viewTraceId detail =
+    case detail.traceId of
+        Nothing ->
+            []
+
+        Just traceId ->
+            [ div [ A.class "mnemo-step-output-head", A.id "trace-id" ]
+                [ span [ A.class "mnemo-run-meta" ] [ text "Trace id " ]
+                , span [ A.class "mnemo-config-value" ] [ text traceId ]
+                , UI.copyButton
+                    { value = traceId
+                    , label = "Copy the trace id"
+                    , onPress = CopyDetail traceId
+                    }
+                ]
+            ]
+
+
+viewGrafana : Decode.StepRunDetail -> List (Html Msg)
+viewGrafana detail =
+    case ( detail.grafanaUrl, detail.traceId ) of
+        ( Just url, _ ) ->
+            case TraceLink.grafanaLink url of
+                Ok link ->
+                    [ a
+                        [ A.href link
+                        , A.target "_blank"
+                        , A.rel "noopener noreferrer"
+                        , A.class "mnemo-run-pr"
+                        , A.id "trace-grafana"
+                        , A.attribute "aria-label" "Open the step run's trace in Grafana in a new tab"
+                        ]
+                        [ text "Open in Grafana ↗" ]
+                    ]
+
+                Err why ->
+                    [ noticeText "mnemo-notice mnemo-notice-error" ("No Grafana link: " ++ why ++ ".") ]
+
+        ( Nothing, Just _ ) ->
+            [ span [ A.class "muted", A.id "trace-grafana-none" ]
+                [ text "No Grafana link: this console has no trace.grafana.url_template, or no Lens tracing configured." ]
+            ]
+
+        ( Nothing, Nothing ) ->
+            []
 
 
 {-| A `page` is used as a link only when it is a path on the console's own

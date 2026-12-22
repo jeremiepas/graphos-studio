@@ -1,0 +1,1 @@
+{"digest":"b500fdfd0a705380e3728319bc033853","dir":null,"grafana":{"configured":true},"max_bytes_per_call":262144,"max_bytes_per_step":2097152,"mode":"sizes","retain_days":7,"scope":"process","sinks":{"collector":{"configured":false,"last_failure":null,"last_success":null},"lens":{"configured":true,"last_failure":null,"last_success":null}}}

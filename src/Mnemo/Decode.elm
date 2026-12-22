@@ -334,7 +334,11 @@ reading the thread and the pull request link rely on (a JSON string output);
 `outputText` is the whole output as the panel shows it: a string as its text,
 any other value pretty-printed. `page` is the console's step-run page, and
 `trace` what that page holds; both are absent from a console older than
-`console-step-run-links`.
+`console-step-run-links`. `traceId` (32 hex), `spanId` (16 hex) and
+`grafanaUrl` come with `console-trace-links`; an older console omits them, and
+`grafanaUrl` is `null` when no Grafana template is set or Lens tracing is not
+configured in the console's environment. The page checks `grafanaUrl` before it
+makes a link of it.
 -}
 type alias StepRunDetail =
     { key : String
@@ -349,6 +353,9 @@ type alias StepRunDetail =
     , outputText : Maybe String
     , page : Maybe String
     , trace : Maybe TraceSummary
+    , traceId : Maybe String
+    , spanId : Maybe String
+    , grafanaUrl : Maybe String
     , log : Maybe StepRunLog
     , logPruned : Bool
     , grants : List Grant
@@ -894,6 +901,25 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
+    D.map2
+        (\detail ( traceId, spanId, grafanaUrl ) ->
+            { detail | traceId = traceId, spanId = spanId, grafanaUrl = grafanaUrl }
+        )
+        stepRunBaseDecoder
+        (D.map3 (\a b c -> ( a, b, c ))
+            (optionalString "trace_id")
+            (optionalString "span_id")
+            (optionalString "grafana_url")
+        )
+
+
+optionalString : String -> Decoder (Maybe String)
+optionalString name =
+    D.oneOf [ D.field name (D.nullable D.string), D.succeed Nothing ]
+
+
+stepRunBaseDecoder : Decoder StepRunDetail
+stepRunBaseDecoder =
     D.map8
         (\detail outputText page trace ( started, ended ) log pruned grants ->
             { detail | outputText = outputText, page = page, trace = trace, started = started, ended = ended, log = log, logPruned = pruned, grants = grants }
@@ -912,6 +938,9 @@ stepRunDetailDecoder =
                 , outputText = Nothing
                 , page = Nothing
                 , trace = Nothing
+                , traceId = Nothing
+                , spanId = Nothing
+                , grafanaUrl = Nothing
                 , log = Nothing
                 , logPruned = False
                 , grants = []

@@ -45,6 +45,7 @@ import Mnemo.RunControl as RunControl
 import Mnemo.SpaceChat as SpaceChat
 import Mnemo.Spaces as Spaces
 import Mnemo.Thread as Thread
+import Mnemo.TraceHealth as TraceHealth
 import Set exposing (Set)
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
@@ -102,6 +103,7 @@ type alias Model =
     , approvals : Approvals.Model
     , backlog : Backlog.Model
     , config : Config.Model
+    , traceHealth : TraceHealth.Load
     , spaces : Spaces.State
     , by : String
     , pendingHeldRun : Maybe String
@@ -157,6 +159,7 @@ initialModel =
     , approvals = Approvals.empty
     , backlog = Backlog.empty
     , config = Config.empty
+    , traceHealth = TraceHealth.NotRead
     , spaces = Spaces.initial
     , by = ""
     , pendingHeldRun = Nothing
@@ -235,6 +238,8 @@ type Msg
     | OpenBacklogRun String
     | SelectListView String
     | ConfigMsg Config.Msg
+    | ReloadTraceHealth
+    | GotTraceHealth (Result Api.Error TraceHealth.Health)
     | SpaceChatMsg SpaceChat.Msg
     | SelectDeliveryFilter String
     | SelectDelivery String
@@ -1558,13 +1563,37 @@ updateModel msg model =
                                     ( updated, Cmd.none )
 
                                 else
-                                    update (ConfigMsg Config.Reload) updated
+                                    let
+                                        ( configured, configCommands ) =
+                                            update (ConfigMsg Config.Reload) updated
+
+                                        ( healthy, healthCommands ) =
+                                            update ReloadTraceHealth configured
+                                    in
+                                    ( healthy, Cmd.batch [ configCommands, healthCommands ] )
 
                             Nothing ->
                                 ( updated, Cmd.none )
 
                     _ ->
                         ( updated, Cmd.none )
+
+        ReloadTraceHealth ->
+            ( { model | traceHealth = TraceHealth.Loading }
+            , Api.getTraceHealth GotTraceHealth
+            )
+
+        GotTraceHealth (Ok health) ->
+            ( { model | traceHealth = TraceHealth.Loaded health }, Cmd.none )
+
+        GotTraceHealth (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True, traceHealth = TraceHealth.Failed (Config.describeError "/api/trace/health" Api.Unauthorized) }, Cmd.none )
+
+        GotTraceHealth (Err Api.NotFound) ->
+            ( { model | traceHealth = TraceHealth.NotServed }, Cmd.none )
+
+        GotTraceHealth (Err err) ->
+            ( { model | traceHealth = TraceHealth.Failed (Config.describeError "/api/trace/health" err) }, Cmd.none )
 
         ConfigMsg Config.DiscardEdits ->
             let

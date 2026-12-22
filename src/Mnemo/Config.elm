@@ -26,6 +26,7 @@ module Mnemo.Config exposing
     , changedTexts
     , currentText
     , defaultText
+    , describeError
     , dirty
     , draftErrors
     , editCount
@@ -73,6 +74,7 @@ import Dict exposing (Dict)
 import Json.Decode as D
 import Json.Encode as E
 import Mnemo.Api as Api
+import Mnemo.TraceLink as TraceLink
 
 
 
@@ -696,6 +698,20 @@ type alias Draft =
     }
 
 
+{-| The parse of a draft, with the rule the page can check before the console
+does: `trace.grafana.url_template` is an absolute http(s) URL naming
+`{trace_id}` (`Mnemo.TraceLink.validateTemplate`). The console still decides.
+-}
+parseLeaf : Leaf -> String -> Result String E.Value
+parseLeaf item raw =
+    if item.path == "trace.grafana.url_template" then
+        TraceLink.validateTemplate raw
+            |> Result.map E.string
+
+    else
+        parse (kindOf item) raw
+
+
 parse : Kind -> String -> Result String E.Value
 parse kind raw =
     case kind of
@@ -1099,7 +1115,7 @@ setDraft path raw model =
                             Dict.remove path model.edits
 
                         else
-                            Dict.insert path { text = raw, parsed = parse (kindOf item) raw, segments = item.segments, remove = False } model.edits
+                            Dict.insert path { text = raw, parsed = parseLeaf item raw, segments = item.segments, remove = False } model.edits
                 in
                 { model | edits = edits, phase = Idle }
 

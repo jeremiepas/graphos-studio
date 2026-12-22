@@ -13,6 +13,7 @@ import Json.Encode as E
 import Mnemo.Config as Config exposing (Kind(..), Leaf, Load(..), Phase(..), Plan, Record, Section, Shown(..), Source(..))
 import Mnemo.Spaces as Spaces
 import Mnemo.State exposing (Model, Msg(..))
+import Mnemo.TraceHealthView as TraceHealthView
 import Studio.DesignSystem.Components as UI
 
 
@@ -153,7 +154,12 @@ viewGuard config =
 viewSection : Model -> Section -> Html Msg
 viewSection model section =
     div [ A.class "mnemo-config-section", A.id ("config-section-" ++ section.name) ]
-        [ UI.panel section.name
+        [ if section.name == "trace" then
+            div [ A.class "mnemo-config-section", A.id "trace-health" ] [ TraceHealthView.view model.traceHealth ]
+
+          else
+            text ""
+        , UI.panel section.name
             (sectionHint model section
                 ++ List.map (viewRecord model section) (Config.records section)
                 ++ viewStaged model section
