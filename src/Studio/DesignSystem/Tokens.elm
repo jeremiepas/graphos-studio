@@ -468,6 +468,16 @@ stylesheet theme =
             ("display:block;width:100%;text-align:left;cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit")
         , rule ".mnemo-delivery-row-select:hover .mnemo-run-title" ("color:" ++ t.accent ++ ";text-decoration:underline")
         , rule ".mnemo-delivery-row-select:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+        -- the To approve page (mnemo-to-approve)
+        , rule ".mnemo-approvals" ("display:flex;flex-direction:column;gap:" ++ px t.s3)
+        , rule ".mnemo-approvals-head" ("display:flex;align-items:center;gap:" ++ px t.s2)
+        , rule ".mnemo-approval-card" ("background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-left:3px solid " ++ t.warning ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s3 ++ ";font-size:" ++ px t.fontSm)
+        , rule ".mnemo-approval-title" ("display:flex;align-items:center;flex-wrap:wrap;gap:" ++ px t.s2)
+        , rule ".mnemo-approval-section" ("margin-top:" ++ px t.s2)
+        , rule ".mnemo-approval-list" ("margin:" ++ px t.s1 ++ " 0;padding-left:" ++ px t.s4)
+        , rule ".mnemo-approval-generated" ("display:flex;align-items:center;gap:" ++ px t.s2)
+        , rule ".mnemo-unavailable" "font-style:italic"
+        , rule ".mnemo-approval-control" ("margin-top:" ++ px t.s3 ++ ";display:flex;flex-direction:column;align-items:flex-start;gap:" ++ px t.s1)
         , rule ".mnemo-pr-link" ("color:" ++ t.accent ++ ";text-decoration:underline")
         , rule ".mnemo-pr-link:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-approval-summary"

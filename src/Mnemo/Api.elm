@@ -20,6 +20,9 @@ port module Mnemo.Api exposing
     , getConfig
     , postConfig
     , getDeliveries
+    , getApprovals
+    , sendApproval
+    , WriteOutcomeOf(..)
     , getDelivery
     , getGraph
     , getOrchestrators
@@ -58,6 +61,7 @@ route, each with the session's `X-CSRF-Token` and no credential. -}
 import Http
 import Json.Decode as D
 import Json.Encode as E
+import Mnemo.ApprovalData as ApprovalData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
 import Mnemo.RunControl as RunControl
 import Task
@@ -983,3 +987,72 @@ markResumeRefusal outcome =
 
         accepted ->
             accepted
+
+
+{-| Every approval that waits for a person, in every served space
+(`GET /api/approvals`, poc-graphos `console-approvals`). A console built before
+that route answers `404`, which the page shows as "this console does not offer
+approvals yet".
+-}
+getApprovals : (Result Error ApprovalData.Approvals -> msg) -> Cmd msg
+getApprovals toMsg =
+    Http.get
+        { url = "/api/approvals"
+        , expect = expectJson ApprovalData.approvalsDecoder toMsg
+        }
+
+
+{-| What the console answered to one write of an approval: done on a `2xx`, or
+its refusal (`409` given first, `404`, `4xx`/`5xx`) with its message.
+-}
+type WriteOutcomeOf
+    = WriteDone
+    | WriteRefused Decode.ApprovalRefusal
+
+
+{-| Send one request built from the `approve` descriptor of an item, as it is:
+its method, its path, its headers and its body. Nothing is shown as approved
+before the console answered `2xx`.
+-}
+sendApproval : ApprovalData.Request -> (Result Error WriteOutcomeOf -> msg) -> Cmd msg
+sendApproval request toMsg =
+    Http.request
+        { method = request.method
+        , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+        , url = request.url
+        , body =
+            case request.body of
+                ApprovalData.FormBody text ->
+                    Http.stringBody "application/x-www-form-urlencoded" text
+
+                ApprovalData.JsonBody value ->
+                    Http.jsonBody value
+        , expect = expectWriteOutcome toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+expectWriteOutcome : (Result Error WriteOutcomeOf -> msg) -> Http.Expect msg
+expectWriteOutcome toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        Ok (WriteRefused (Decode.approvalRefusalFrom metadata.statusCode body))
+
+                Http.GoodStatus_ _ _ ->
+                    Ok WriteDone

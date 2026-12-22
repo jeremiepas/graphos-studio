@@ -15,6 +15,7 @@ The session holds the selected space; the only write is its selection.
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A
 import Json.Decode as D
+import Mnemo.ApprovalsView as ApprovalsView
 import Mnemo.ConfigView as ConfigView
 import Mnemo.Deliveries as Deliveries
 import Mnemo.GraphView exposing (viewDetail)
@@ -76,6 +77,9 @@ view model =
 
                      else if model.listView == "config" then
                         ConfigView.view model
+
+                     else if model.listView == "approvals" then
+                        ApprovalsView.view model
 
                      else
                         viewDetail model
