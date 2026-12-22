@@ -120,11 +120,10 @@ Selecting a run SHALL fetch `/api/runs/<run>/graph` once for that run and `/api/
 every poll. The page SHALL draw a directed graph in SVG: one node per `nodes` entry, placed by its
 `layer` and its order in `nodes`; one line per `edges` entry; an `implied` edge lighter or dashed;
 a node's fill and label from the status the run's board holds for the step, with a text label so
-status is not colour alone; a legend. Every node SHALL be selectable, by pointer and by keyboard,
-and selecting it SHALL open the node view of the `mnemo-node-view` capability; the step run of a
-node that has one SHALL be read from `/api/step-runs/<step-run>`, and a node without one SHALL
-request none. The drawing of the graph MUST NOT be a canvas and MUST NOT write (the actions of a
-node belong to its view), and MUST keep the graph when only a step's status changes. A run whose
+status is not colour alone; a legend. A node whose step has a step run SHALL be clickable and SHALL
+open the node inspector of `mnemo-node-inspector` for that step run, read from
+`/api/step-runs/<step-run>`; a node without one SHALL not be clickable. The graph MUST NOT be a
+canvas, MUST NOT write, and MUST keep the graph when only a step's status changes. A run whose
 graph route answers `404` or an error SHALL show that error in place of the graph. The `run` of
 `/api/runs/<run>` SHALL decode with the same rules as a run of `/api/runs`: a `run` without
 `tokens`, or with `tokens` lacking `card` or `prompt`, SHALL decode, the graph SHALL be drawn, and
@@ -149,12 +148,8 @@ each missing total SHALL be shown as `—`.
 #### Scenario: A node's step run
 
 - **WHEN** a node's step has a step run and the person clicks the node
-- **THEN** the node view opens and shows that step run's status, attempt and card and prompt tokens
-
-#### Scenario: A node without a step run
-
-- **WHEN** a node's step has no step run and the person clicks the node
-- **THEN** the node view opens, says the step has not run, and no step run is requested
+- **THEN** the node inspector opens with that step run's status, attempt, card and prompt tokens,
+  the run's progress and the step run's trace
 
 #### Scenario: A fan-out step
 
@@ -247,8 +242,9 @@ Each run row SHALL show the run's short id (the last `|`-separated segment of `k
 `key` as a tooltip and in a copy action. It SHALL show the start time relative to now (for example
 `12 min ago`) with the absolute UTC time as a tooltip, and the duration from `started` to `ended`,
 or the time elapsed since `started` for a run without `ended`. The page SHALL offer a status filter
-with the choices all, running, waiting, failed and passed, each with the number of runs it would
-show. The filter SHALL hide only rows and never change what is fetched. Each workflow header SHALL
+with the choices all, running, waiting, queued, failed and passed, each with the number of runs it
+would show. `queued` SHALL show the runs stopped by `queued` (status `stopped` with `stopped_by`
+`queued`, or a status `queued`), and their status badge SHALL read `queued` with the warning tone. The filter SHALL hide only rows and never change what is fetched. Each workflow header SHALL
 show the workflow's run count and the sum of the token totals its runs report; a total that no run
 reports SHALL show `—`. The filter choice SHALL be kept while the page is open and SHALL reset to
 all on reload.
@@ -275,6 +271,13 @@ all on reload.
 
 - **WHEN** none of a workflow's runs reports `tokens`
 - **THEN** its header shows the run count and `—` for the token totals
+
+#### Scenario: Filter on queued
+
+- **WHEN** the space holds one run with status `stopped` and `stopped_by` `queued`, and three other
+  runs
+- **THEN** the filter shows `queued (1)`, picking it shows only that run with a `queued` badge, `all`
+  still counts four, and the polling is unchanged
 
 ### Requirement: Notices are dismissible banners with details
 
@@ -328,9 +331,11 @@ The graph SHALL be drawn in a viewport that the person can zoom (zoom-in and zoo
 Ctrl or ⌘ with the wheel) between 25% and 400%, and pan (drag, or the arrow keys when the graph has
 focus). A "fit" action SHALL scale and center the whole graph in the viewport, and the graph SHALL
 be fitted when a run is first selected. The zoom and pan SHALL be kept when the run's statuses are
-polled again, and reset when another run is selected. The selected node's step run SHALL be shown
-in a side panel next to the graph on a wide screen, and below the graph on a narrow screen. The
-legend SHALL list every status the graph can show and the implied-edge style.
+polled again, when the node inspector opens or closes, and reset when another run is selected. The
+node inspector SHALL be shown in a side panel next to the graph on a wide screen, and below the
+graph on a narrow screen; with no inspector open, the graph SHALL take the full width of the detail area, which takes the page while a run is selected (the spaces and runs columns are hidden until the run is closed). The viewport SHALL be as tall as the fitted graph needs, at most 70% of the window height, and a long chain SHALL wrap into bands so that Fit stays readable, as `mnemo-node-inspector` specifies. The graph
+view SHALL offer a control that closes the run, as `mnemo-node-inspector` specifies. The legend
+SHALL list every status the graph can show and the implied-edge style.
 
 #### Scenario: A large workflow
 
@@ -350,5 +355,53 @@ legend SHALL list every status the graph can show and the implied-edge style.
 #### Scenario: Side panel
 
 - **WHEN** the viewport is at least 1100 px wide and the person clicks a node with a step run
-- **THEN** the step run's status, attempt and tokens show in a panel to the right of the graph
+- **THEN** the node inspector shows in a panel to the right of the graph
+
+#### Scenario: No inspector
+
+- **WHEN** a run is selected and no node is open
+- **THEN** the graph takes the full width of the graph view
+
+### Requirement: A gate of the run thread shows what is approved
+
+An approval gate of the run thread SHALL draw, before its Approve control, a read-only summary
+naming the run with its workflow and status, the exact step run, the gated step and its state,
+what the gate asks, how many steps of the run passed, the steps that block it, the recent step runs
+of the other steps newest first, and the change of the run's loaded proposal. What the run payload
+does not carry (the step title, the pull requests) and what is not loaded SHALL read "not
+available". The Approve control MUST NOT be drawn without the summary.
+
+#### Scenario: An approval gate
+
+- **WHEN** the thread holds the approval `steprun|poc|waiting-1/gate/-/1` asking "Sign the report."
+- **THEN** a summary names that step run, the question and the gate's state, and it is the first
+  element of the controls, before "Approve"
+
+### Requirement: The Spaces panel lists every space of the memory graph
+
+With a session, the page SHALL read `GET /api/spaces` and list the served spaces first, each
+selectable as before, with its counts (runs, waiting, failed, deliveries, last activity), then,
+under "Not served by this console", every other space with its counts and the console's hint to add
+it to `console.spaces`, with no control. A space the session serves SHALL stay selectable whatever
+the list says. Counts the console does not give SHALL read "counts not available". A console that
+answers `404` SHALL leave the panel as before, served spaces only and no counts; a failed read SHALL
+keep the served spaces and say the list is not available. Listing MUST NOT select, create or
+delete a space; selecting a served space keeps `POST /api/session/space`.
+
+#### Scenario: A space that is not served
+
+- **WHEN** the list holds `console` and `graphos-studio`, served, and `homelab`, not served
+- **THEN** `console` and `graphos-studio` are buttons with their counts, and `homelab` is listed
+  with its counts and the `console.spaces` hint and no button
+
+#### Scenario: A console without the route
+
+- **WHEN** `GET /api/spaces` answers `404`
+- **THEN** the panel shows the served spaces as buttons and no counts
+
+#### Scenario: A failed read
+
+- **WHEN** `GET /api/spaces` fails
+- **THEN** the served spaces stay selectable and the panel says the list of every space is not
+  available
 

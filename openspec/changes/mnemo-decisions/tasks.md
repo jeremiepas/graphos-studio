@@ -63,3 +63,23 @@ No test reaches a console: the answers come from the fixtures. Decision numbers 
 - [ ] 10.2 With `devenv up`, in a space made for the check: a workflow with an approval, a question with three options and a step that fails. From the page, by keyboard only: approve, answer, resume, grant one more attempt with a note. Record each write and the console's answer, and that `mnemo status` shows the same decisions with their author.
 - [ ] 10.3 Two browsers on the same item: the second decision gets the `409` and shows the first. Record it.
 - [ ] 10.4 After two weeks of use, repeat the query of 1.3 and record the two figures next to the baseline. They are an observation of one person's use, not a result for the hypothesis.
+
+## Status on main (2026-12-22)
+
+Implemented elsewhere (not ticked, as the plan differs): approve and answer are in the node inspector
+(change `mnemo-inspector-decisions`, archived) and the run thread (`Mnemo.Thread`: inbox decoding,
+`answerFields` form from the answer schema, `Api.answerQuestion` and `Api.approveGate`, tests in
+`tests/Mnemo/ThreadTest.elm` and `InspectorDecisionTest.elm`); resume is `RunControl.ResumeRun` in
+the action rail. There is no dedicated decisions view.
+
+Missing, so this change is not archived and is left as is:
+
+- the decisions view with its count, order and `digest` rule (groups 3 and 8.2 to 8.4);
+- the attention list and the retry write for a failed step with a note (group 7);
+- asking for another solution at an approval (group 9, `revise`);
+- the JSON fallback for a schema the form cannot draw (4.1/4.2 draw enum, boolean and string fields only
+  through `Thread.answerFields`);
+- groups 1.1 to 1.3 and 10 (baseline, live checks, the two-week figures).
+
+`ThreadTest` "the thread never cancels, resumes or retries a run" still holds for the thread, which
+contradicts group 6 and 7 of this change: reconcile before reviving it.

@@ -35,5 +35,5 @@ live chat of the selected node under the graph instead of a Trace section in the
 - [x] 3.1 Check in the browser on a real run: open a node, close the inspector, close the run,
       Escape twice. Done on 2026-12-21 on `openspec-release-20261201T124917-e8d2` (headless
       screenshots, port 7496).
-- [ ] 3.2 Update the README Mnemo section. All tests are green and
+- [x] 3.2 Update the README Mnemo section (done 2026-12-22, "Node inspector, Decision and node chat"). All tests are green and
       `openspec validate mnemo-node-inspector --strict` passes.

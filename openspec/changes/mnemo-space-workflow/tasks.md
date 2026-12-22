@@ -65,3 +65,22 @@ to `design.md`; requirement and scenario names are those of the two specs. Each 
   page.
 - [x] 5.2 `README.md`: add the section, the note and what it writes, and the reruns beside them.
 - [x] 5.3 Run `devenv tasks run studio:ci` green.
+
+## Status on main (2026-12-22)
+
+Groups 2 and 3 and 5.2/5.3 are implemented (the space note and its save in `src/Mnemo/State.elm`
+and `Api.saveNote`, tested in `tests/Mnemo/AppTest.elm`; the orchestrator and graph in `Api.getOrchestrator`
+and `Api.getGraph`). Superseded, not ticked, because the mechanism changed:
+
+- 4.1 to 4.4 (reruns beside the section): the run and step reruns are `Api.rerun` with
+  `Mnemo.RunControl` (change `mnemo-step-run-actions`, archived), and the heartbeat controls are
+  `Api.startOrchestrator`, `stopOrchestrator` and `beatOrchestrator` (spec `mnemo-orchestrator-view`
+  and `mnemo-heartbeats-view`), all against the real console and not the assumed
+  `POST /api/orchestrator/heartbeat`.
+
+Still open, so this change is not archived:
+
+- 1.3: `mnemo orchestrate status --json` outputs from a `poc-graphos` build for the three states
+  (`tests/Mnemo/fixtures/orchestrator/` holds `live`, `gone`, `never` fixtures, but the recorded exit
+  codes and the field comparison are not written down).
+- 5.1: the live check against a console with the note write route (the pin is now mnemo 0.1.0.24).

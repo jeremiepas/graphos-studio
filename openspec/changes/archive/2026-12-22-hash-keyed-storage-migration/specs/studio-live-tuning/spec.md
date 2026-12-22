@@ -2,7 +2,7 @@
 
 ### Requirement: Carried tuning is stored under the new identity
 
-When the tuning is carried to a new graph identity (a mid-session replacement of the server's
+The Studio SHALL store carried tuning under the new identity. When the tuning is carried to a new graph identity (a mid-session replacement of the server's
 graph, or the migration of stored state to a new version of the same graph), the Studio SHALL
 apply it to the running canvas and the next requests as a tuning change would, and SHALL store
 it under the new identity, so it applies from the first render after a reload.

@@ -5,9 +5,7 @@ Let a person start a proposal from a prompt, in the selected space of the Mnemo 
 as a conversation, answering or approving its questions and gates without leaving the page. The start
 and the questions come from the console (`console-start-run` in `poc-graphos`); the answers reuse the
 answer and approve forms of `mnemo-decisions` when they are present.
-
 ## Requirements
-
 ### Requirement: The New proposal panel lists the workflows the console may start
 
 For the selected space, the page SHALL list the workflows the console may start, from
@@ -122,90 +120,6 @@ one write. A decided run goes to the conversation thread.
 - **WHEN** the run is stored and the launcher cannot start a process
 - **THEN** the answer is `503` with the stored run, still `queued`, and the panel shows it
 
-### Requirement: The thread follows the run as it passes
-
-The page SHALL show the run as a thread of its steps, in the order of the workflow, each marked with
-its status as it passes (`queued`, `running`, `passed`, `failed`, or any other the console names). A
-step that reaches a human gate SHALL be marked as waiting, with a text and not by colour alone. The
-page SHALL refresh the run at the poll interval, and a step that changes status SHALL show it within
-two intervals. Selecting a run of the run list SHALL open its thread in the panel.
-
-#### Scenario: Steps pass in order
-
-- **WHEN** a run's workflow is `pinned`, `tree`, `brainstorm`, `direction` in order
-- **THEN** the thread shows them in that order, each marked with its status as it passes
-
-#### Scenario: A step waits
-
-- **WHEN** the `direction` step of a run reaches a human gate
-- **THEN** the thread marks it as waiting and the question of the gate is shown
-
-#### Scenario: A status changes
-
-- **WHEN** a step of a thread changes from `running` to `passed` while the page is open
-- **THEN** the thread shows `passed` within two poll intervals
-
-### Requirement: The thread shows the brainstorm and the proposal texts
-
-The page SHALL show the text of the brainstorm and of the proposal in the thread when a step output
-of the run names a file of the change, or when a step output names the text itself (for example
-`brainstorm.md` and `proposal.md` of the worktree). It SHALL show the text as the file holds it, with
-the file's path, and MUST NOT edit a file or a step output. Until a step output names the file, the
-thread SHALL say that the brainstorm or the proposal is not written yet.
-
-#### Scenario: A step output names the proposal file
-
-- **WHEN** the proposal step's output names `openspec/changes/<change>/proposal.md`
-- **THEN** the thread shows the text of that file with its path
-
-#### Scenario: The brainstorm is not written yet
-
-- **WHEN** no step output of the run has named the brainstorm file
-- **THEN** the thread says that the brainstorm is not written yet
-
-#### Scenario: A file is not editable
-
-- **WHEN** a person selects the proposal text shown in the thread
-- **THEN** the text is shown, and it is shown read-only
-
-### Requirement: A question or a gate is shown with an inline answer or approve control
-
-The page SHALL show, in the thread, every question or gate the run waits on: its kind (a question or
-an approval), its text or its ask, and an inline control to answer or to approve. The control SHALL
-post to the console's own write route for that gate, with the session's `X-CSRF-Token`. For a
-question, the form SHALL be drawn from the answer schema, reusing the answer form of `mnemo-decisions`
-when that capability is present and providing its own when it is not. For an approval, the control
-SHALL be the approve form, again reusing `mnemo-decisions` when present. The page SHALL show an item
-as answered or approved only after the console answered `200`, with the author and the time it
-recorded. On `409` it SHALL show the decision that won and its author; on `422` the console's
-message; on `401` the session-expired message. While a write is in flight the control SHALL be
-disabled.
-
-#### Scenario: The mnemo-plan direction question
-
-- **WHEN** the `direction` step asks, with an answer schema holding `direction` as a string
-- **THEN** the thread shows the ask, a field for `direction`, and posting it writes the answer
-
-#### Scenario: The accept-proposal gate
-
-- **WHEN** a gate asks an approval, with no answer form
-- **THEN** the thread shows the ask and an approve control, and approving writes the approval
-
-#### Scenario: Another decision won
-
-- **WHEN** the console answers `409` to an answer posted from the thread
-- **THEN** the thread shows the decision that won and its author, and offers no action again
-
-#### Scenario: An answer that does not fit
-
-- **WHEN** the console answers `422` to an answer posted from the thread
-- **THEN** the thread shows the console's message next to the form and keeps the typed answer
-
-#### Scenario: The forms are reused when present
-
-- **WHEN** the `mnemo-decisions` capability is present and a question of the run needs an answer
-- **THEN** the thread draws the form from the answer form of `mnemo-decisions`
-
 ### Requirement: The view follows the design system and is tested
 
 The view SHALL use the token stylesheet and the components of `Studio.DesignSystem`; no colour literal
@@ -230,3 +144,4 @@ each step and gate of a thread. `elm-review` and the CI build of the Mnemo entry
 
 - **WHEN** a module of the view holds a colour literal
 - **THEN** the token lint fails
+
