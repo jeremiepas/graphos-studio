@@ -14,6 +14,7 @@ import Html.Attributes as A
 import Mnemo.ApprovalData as Data exposing (Approval, Evidence, Kind(..), PlanFile, PullRequest)
 import Mnemo.Approvals as Approvals
 import Mnemo.Format as Format
+import Mnemo.IssueProposalsView as IssueProposalsView
 import Mnemo.State exposing (Model, Msg(..))
 import Studio.DesignSystem.Components as UI
 
@@ -102,6 +103,7 @@ viewAnswer model answer =
             else
                 List.map (viewCard model) answer.items
            )
+        ++ [ Html.map IssueMsg (IssueProposalsView.approvalsSection model.issues answer.issueProposals) ]
 
 
 viewSpaceError : Data.SpaceRead -> Html Msg

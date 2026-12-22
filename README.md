@@ -836,6 +836,19 @@ control: the console has no refuse route. A console built before #116 answers `4
 "does not offer approvals yet". Fixture: `tests/Mnemo/fixtures/console-approvals/approvals.json`,
 a byte copy of the console's file.
 
+#### Proposed issues
+
+Agents propose issues in other repositories (poc-graphos `issue-proposals`, #131, console API v3); only a
+person creates them. The node inspector shows a **Proposed issues** section for the shown step run
+(`GET /api/step-runs/<key>/issue-proposals`): repository, title, labels, evidence, status and the body
+folded. **Create…** reads the similar open issues of the target repository and lists them, then asks for
+*Your name*; with similar issues (or when they could not be read) the button says **Create anyway** and only
+then does the request carry `acknowledge_similar`. **Discard…** asks a name and a reason. A created proposal
+links its issue in a new tab, only for an `https://github.com/` address. The *To approve* page lists the
+`issue_proposals` still proposed in every space under the approvals, without changing their count. The studio
+never creates or discards on its own; the fixtures are byte copies in
+`tests/Mnemo/fixtures/console-issue-proposals/`, checked by `.scripts/fixture-drift-check.sh`.
+
 ### Backlog
 
 The **Backlog** entry (beside *To approve*) lists the workflows of the selected space that were

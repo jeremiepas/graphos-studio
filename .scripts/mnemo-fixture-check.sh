@@ -70,6 +70,15 @@ COPIED=(
   "console-trace/step-run.json:merged:step-run.json"
   "console-trace/step-run-grafana.json:merged:step-run-grafana.json"
   "console-trace/trace-health.json:merged:trace-health.json"
+  # mnemo-issue-proposals: issue-proposals (poc-graphos #131).
+  "console-issue-proposals/issue-proposals.json:merged:issue-proposals.json"
+  "console-issue-proposals/step-run-issue-proposals.json:merged:step-run-issue-proposals.json"
+  "console-issue-proposals/issue-proposal-similar.json:merged:issue-proposal-similar.json"
+  "console-issue-proposals/issue-proposal-created.json:merged:issue-proposal-created.json"
+  "console-issue-proposals/issue-proposal-decided.json:merged:issue-proposal-decided.json"
+  "console-issue-proposals/issue-proposal-create-similar.json:merged:issue-proposal-create-similar.json"
+  "console-issue-proposals/issue-proposal-discarded.json:merged:issue-proposal-discarded.json"
+  "console-issue-proposals/approvals-issue-proposals.json:merged:approvals-issue-proposals.json"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"
