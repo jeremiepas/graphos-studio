@@ -1,0 +1,3 @@
+# Formatting-only commits, skipped by `git blame` (git config blame.ignoreRevsFile .git-blame-ignore-revs)
+# chore: format the Elm sources and gate on elm-format in CI (#78)
+08b46bd421d69e674cb571ce19c81821a842b1d9

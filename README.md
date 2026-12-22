@@ -102,6 +102,7 @@ The individual commands remain available:
 elm make src/Main.elm --optimize --output=public/studio.js
 elm-test
 elm-format --validate --elm-version=0.19 src tests   # CI gate; `--yes` instead of `--validate` rewrites
+git config blame.ignoreRevsFile .git-blame-ignore-revs   # once: blame skips the formatting commit
 python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:8090
 ```
 
