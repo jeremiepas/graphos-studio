@@ -1,5 +1,7 @@
 module Mnemo.Config exposing
-    ( Context
+    ( AddForm
+    , Addition
+    , Context
     , Draft
     , Effect(..)
     , Kind(..)
@@ -12,12 +14,16 @@ module Mnemo.Config exposing
     , Plan
     , Record
     , Refusal
+    , Removal
     , Section
     , Shown(..)
     , Source(..)
+    , addFields
+    , addProblem
     , applyBody
     , canApply
     , canPreview
+    , changedTexts
     , currentText
     , defaultText
     , dirty
@@ -25,8 +31,11 @@ module Mnemo.Config exposing
     , editCount
     , empty
     , isEnum
+    , isRecordSection
+    , isRemoved
     , kindOf
     , leaf
+    , leafDecoder
     , locked
     , originalText
     , planDecoder
@@ -49,10 +58,14 @@ The console, not this module, validates and writes. An edit is only ever a
 proposal sent to `POST /api/config/preview` and `/apply`; the page shows the
 console's diff, errors and restart scope, and never claims a change is live.
 
-The contract has no schema and no content hash, so the editor type of a leaf
-comes from its value and default (and a short list of known enums), and a
-concurrent edit of the file is caught by reading the configuration again just
-before an apply and comparing it with the read the page started from.
+The contract (`config-edit-in-place`, poc-graphos #122) addresses a leaf by an
+array of segments, so a record named `ornith-1.5-9b` is editable. The read
+carries the content `hash` of the file, which preview and apply send back: a
+`409` means the file changed since the page read it, and the page does not
+read the file again before an apply. Each leaf carries its `type` and `enum`,
+and the top level `read_only`; a console that sends none of them (an older
+console) still reads: a string `path` is split on dots, the editor kind is
+inferred from the value, and read-only is learned from a `503`.
 
 -}
 
@@ -80,11 +93,19 @@ type Shown
     | Credential { entry : String, status : String }
 
 
+{-| `path` is the dotted text (`path_text`), used to name a leaf in the page;
+`segments` is the exact address the console takes, so a name that holds a dot
+stays one segment. `valueType` and `options` are the console's `type` and
+`enum` (`Nothing` and `[]` from an older console).
+-}
 type alias Leaf =
     { path : String
+    , segments : List String
     , shown : Shown
     , default : Maybe E.Value
     , source : Source
+    , valueType : Maybe String
+    , options : List String
     }
 
 
@@ -120,12 +141,46 @@ keyed by the rest of their path, or, for a key that has no children
 -}
 viewDecoder : D.Decoder (List Section)
 viewDecoder =
-    D.keyValuePairs sectionBody
-        |> D.map
+    D.keyValuePairs D.value
+        |> D.andThen
             (\pairs ->
-                List.map (\( name, leaves ) -> { name = name, leaves = leaves }) pairs
-                    |> List.sortBy (\section -> sectionRank section.name)
+                pairs
+                    |> List.filter (\( name, _ ) -> name /= "hash" && name /= "read_only")
+                    |> List.foldr
+                        (\( name, value ) acc ->
+                            D.map2 (\leaves rest -> { name = name, leaves = leaves } :: rest)
+                                (D.decodeValue sectionBody value |> resultDecoder)
+                                acc
+                        )
+                        (D.succeed [])
+                    |> D.map (List.sortBy (\section -> sectionRank section.name))
             )
+
+
+resultDecoder : Result D.Error a -> D.Decoder a
+resultDecoder result =
+    case result of
+        Ok value ->
+            D.succeed value
+
+        Err why ->
+            D.fail (D.errorToString why)
+
+
+{-| The top level of `GET /api/config` besides the sections: the content hash
+of the file and the read-only flag. Both are absent from an older console.
+-}
+type alias Meta =
+    { hash : Maybe String
+    , readOnly : Bool
+    }
+
+
+metaDecoder : D.Decoder Meta
+metaDecoder =
+    D.map2 Meta
+        (D.maybe (D.field "hash" D.string))
+        (D.oneOf [ D.field "read_only" D.bool, D.succeed False ])
 
 
 sectionRank : String -> ( Int, String )
@@ -148,11 +203,43 @@ sectionBody =
 
 leafDecoder : D.Decoder Leaf
 leafDecoder =
-    D.map4 Leaf
-        (D.field "path" D.string)
+    D.map5
+        (\( segments, text ) shown default source ( valueType, options ) ->
+            { path = text
+            , segments = segments
+            , shown = shown
+            , default = default
+            , source = source
+            , valueType = valueType
+            , options = options
+            }
+        )
+        pathDecoder
         (D.field "value" shownDecoder)
         (D.field "default" (D.nullable D.value))
         (D.field "source" sourceDecoder)
+        (D.map2 Tuple.pair
+            (D.maybe (D.field "type" D.string))
+            (D.oneOf [ D.field "enum" (D.list D.string), D.succeed [] ])
+        )
+
+
+{-| The segments and the dotted text of a leaf: `path` is an array and
+`path_text` its text; an older console sends `path` as the dotted string, which
+is split on dots (a name that holds a dot cannot be told apart there).
+-}
+pathDecoder : D.Decoder ( List String, String )
+pathDecoder =
+    D.oneOf
+        [ D.field "path" (D.list D.string)
+            |> D.andThen
+                (\segments ->
+                    D.oneOf [ D.field "path_text" D.string, D.succeed (String.join "." segments) ]
+                        |> D.map (Tuple.pair segments)
+                )
+        , D.field "path" D.string
+            |> D.map (\text -> ( String.split "." text, text ))
+        ]
 
 
 shownDecoder : D.Decoder Shown
@@ -196,114 +283,63 @@ leaf path sections =
 
 {-| A group of leaves the file keeps together: a profile, a delegate, a source,
 or the leaves of a section that has no repeated record (`name` is empty).
-`editable` is false for a record whose name holds a dot: the console addresses
-a leaf by a dotted path, so it cannot name such a record yet.
+`path` is the record's address (`["profiles", "ornith-1.5-9b"]`), which a
+removal sends; it is empty for a section without records.
 -}
 type alias Record =
     { name : String
+    , path : List String
     , leaves : List ( String, Leaf )
-    , editable : Bool
     }
 
 
-{-| Group a section's leaves by record. A profile is a record whose `kind` key
-exists, a delegate one whose `argv` exists, and a source or any other list
-entry the numeric segment after the section name.
+{-| The sections whose entries are records a person can add and remove.
+-}
+isRecordSection : String -> Bool
+isRecordSection name =
+    List.member name [ "profiles", "delegates", "sources" ]
+
+
+{-| Group a section's leaves by record: the second segment of a leaf's path is
+the record's name (a profile or a delegate) or its index (a source), whatever
+characters it holds.
 -}
 records : Section -> List Record
 records section =
-    let
-        prefix =
-            section.name ++ "."
+    if isRecordSection section.name then
+        section.leaves
+            |> List.foldl
+                (\item acc ->
+                    case item.segments of
+                        _ :: name :: rest ->
+                            Dict.update name
+                                (\old -> Just (( String.join "." rest, item ) :: Maybe.withDefault [] old))
+                                acc
 
-        keyed =
-            List.map (\item -> ( stripPrefix prefix item.path, item )) section.leaves
-
-        marker =
-            case section.name of
-                "profiles" ->
-                    Just "kind"
-
-                "delegates" ->
-                    Just "argv"
-
-                _ ->
-                    Nothing
-
-        names =
-            case marker of
-                Just word ->
-                    keyed
-                        |> List.filterMap
-                            (\( key, _ ) ->
-                                if String.endsWith ("." ++ word) key then
-                                    Just (String.dropRight (String.length word + 1) key)
-
-                                else
-                                    Nothing
-                            )
-                        |> List.sortBy (\name -> negate (String.length name))
-
-                Nothing ->
-                    keyed
-                        |> List.filterMap
-                            (\( key, _ ) ->
-                                case String.split "." key of
-                                    first :: _ :: _ ->
-                                        if String.all Char.isDigit first then
-                                            Just first
-
-                                        else
-                                            Nothing
-
-                                    _ ->
-                                        Nothing
-                            )
-                        |> unique
-
-        belongs key name =
-            String.startsWith (name ++ ".") key
-
-        recordOf key =
-            names |> List.filter (belongs key) |> List.head |> Maybe.withDefault ""
-
-        grouped =
-            keyed
-                |> List.foldl
-                    (\( key, item ) acc ->
-                        let
-                            name =
-                                recordOf key
-
-                            rest =
-                                if name == "" then
-                                    key
-
-                                else
-                                    String.dropLeft (String.length name + 1) key
-                        in
-                        Dict.update name (\old -> Just (( rest, item ) :: Maybe.withDefault [] old)) acc
-                    )
-                    Dict.empty
-    in
-    Dict.toList grouped
-        |> List.map
-            (\( name, items ) ->
-                { name = name
-                , leaves = List.reverse items
-                , editable = not (String.contains "." name)
-                }
-            )
-        |> List.sortBy (\record -> ( boolRank (record.name == ""), record.name ))
-
-
-boolRank : Bool -> Int
-boolRank flag =
-    if flag then
-        1
+                        _ ->
+                            acc
+                )
+                Dict.empty
+            |> Dict.toList
+            |> List.sortBy (\( name, _ ) -> ( Maybe.withDefault 0 (String.toInt name), name ))
+            |> List.map
+                (\( name, items ) ->
+                    { name = name
+                    , path = [ section.name, name ]
+                    , leaves = List.reverse items
+                    }
+                )
 
     else
-        0
+        let
+            prefix =
+                section.name ++ "."
+        in
+        [ { name = ""
+          , path = []
+          , leaves = List.map (\item -> ( stripPrefix prefix item.path, item )) section.leaves
+          }
+        ]
 
 
 stripPrefix : String -> String -> String
@@ -315,18 +351,138 @@ stripPrefix prefix text =
         text
 
 
-unique : List String -> List String
-unique items =
-    List.foldr
-        (\item acc ->
-            if List.member item acc then
-                acc
+
+-- ADDING AND REMOVING A RECORD
+
+
+{-| A record the person asked to add: its address and the leaves of the form,
+sent as one object set at that address.
+-}
+type alias Addition =
+    { section : String
+    , name : String
+    , path : List String
+    , values : List ( String, E.Value )
+    }
+
+
+{-| A record the person asked to remove.
+-}
+type alias Removal =
+    { section : String
+    , name : String
+    , path : List String
+    }
+
+
+{-| The "Add" form of a record section: the record's name and the text of each
+leaf the form asks for.
+-}
+type alias AddForm =
+    { name : String
+    , values : Dict String String
+    }
+
+
+{-| The leaves an "Add" form asks for, in order, with the editor of each. The
+console's leaf table does not say which leaves a record needs, so these are the
+ones its validation refused to go without when this form was written; the
+preview still tells what is missing.
+-}
+addFields : String -> List ( String, Kind )
+addFields section =
+    case section of
+        "profiles" ->
+            [ ( "url", Text )
+            , ( "model", Text )
+            , ( "request_size", Number )
+            , ( "reserved_output", Number )
+            , ( "card_cap", Number )
+            ]
+
+        "delegates" ->
+            [ ( "argv", Lines ) ]
+
+        "sources" ->
+            [ ( "name", Text ), ( "url", Text ) ]
+
+        _ ->
+            []
+
+
+isRemoved : Model -> List String -> Bool
+isRemoved model path =
+    List.any (\removal -> removal.path == path) model.removals
+
+
+{-| The record name a staged addition or an existing record would take: the
+text typed, or for a source (a list item) the next index.
+-}
+nextName : Model -> String -> String
+nextName model section =
+    let
+        existing =
+            List.filter (\candidate -> candidate.name == section) model.sections
+                |> List.head
+                |> Maybe.map (records >> List.map .name)
+                |> Maybe.withDefault []
+
+        staged =
+            List.filter (\addition -> addition.section == section) model.additions
+                |> List.map .name
+
+        highest =
+            (existing ++ staged)
+                |> List.filterMap String.toInt
+                |> List.maximum
+    in
+    String.fromInt (Maybe.withDefault -1 highest + 1)
+
+
+{-| Why the form of a section cannot be staged yet, or `Nothing` when it can.
+-}
+addProblem : Model -> String -> Maybe String
+addProblem model section =
+    let
+        form =
+            Dict.get section model.addForms |> Maybe.withDefault { name = "", values = Dict.empty }
+
+        name =
+            String.trim form.name
+
+        taken =
+            List.filter (\candidate -> candidate.name == section) model.sections
+                |> List.head
+                |> Maybe.map (records >> List.map .name)
+                |> Maybe.withDefault []
+                |> (\held -> held ++ List.map .name (List.filter (\addition -> addition.section == section) model.additions))
+
+        fieldProblem ( leafName, kind ) =
+            let
+                raw =
+                    Dict.get leafName form.values |> Maybe.withDefault ""
+            in
+            if String.isEmpty (String.trim raw) then
+                Just (leafName ++ " is required")
 
             else
-                item :: acc
-        )
-        []
-        items
+                case parse kind raw of
+                    Err why ->
+                        Just (leafName ++ ": " ++ why)
+
+                    Ok _ ->
+                        Nothing
+    in
+    if section /= "sources" && String.isEmpty name then
+        Just "a name is required"
+
+    else if section /= "sources" && List.member name taken then
+        Just ("there is already a " ++ String.dropRight 1 section ++ " named " ++ name)
+
+    else
+        addFields section
+            |> List.filterMap fieldProblem
+            |> List.head
 
 
 
@@ -367,14 +523,79 @@ kindOf item =
             if item.path == "console.spaces" then
                 Spaces
 
-            else if item.path == "trace.mode" then
-                Choice [ "off", "sizes", "content" ]
-
-            else if String.startsWith "profiles." item.path && String.endsWith ".kind" item.path then
-                Choice [ "chat", "decision" ]
+            else if not (List.isEmpty item.options) then
+                Choice item.options
 
             else
-                kindOfValue (isNull value) (Maybe.withDefault value item.default)
+                case item.valueType of
+                    Just name ->
+                        kindOfType name value item.default
+
+                    Nothing ->
+                        inferredKind item value
+
+
+{-| The editor of a leaf the console typed: `string`, `integer` and `number`,
+`boolean`, `list` (a list of strings is one entry per line, any other list is
+JSON) and `entry` (a credentials entry name). A type this page does not know is
+inferred from the value, as for an older console.
+-}
+kindOfType : String -> E.Value -> Maybe E.Value -> Kind
+kindOfType name value default =
+    case name of
+        "string" ->
+            Text
+
+        "integer" ->
+            Number
+
+        "number" ->
+            Number
+
+        "boolean" ->
+            Flag
+
+        "entry" ->
+            CredentialName
+
+        "list" ->
+            case nullTo default value of
+                Nothing ->
+                    Lines
+
+                Just held ->
+                    if isNull held || ok (D.decodeValue (D.list D.string) held) then
+                        Lines
+
+                    else
+                        RawJson
+
+        _ ->
+            kindOfValue (isNull value) (Maybe.withDefault value default)
+
+
+nullTo : Maybe E.Value -> E.Value -> Maybe E.Value
+nullTo default value =
+    if isNull value then
+        default
+
+    else
+        Just value
+
+
+{-| An older console sends no `type` and no `enum`: the kind is read from the
+value, the default and a short table of the enums it knew then.
+-}
+inferredKind : Leaf -> E.Value -> Kind
+inferredKind item value =
+    if item.path == "trace.mode" then
+        Choice [ "off", "sizes", "content" ]
+
+    else if String.startsWith "profiles." item.path && String.endsWith ".kind" item.path then
+        Choice [ "chat", "decision" ]
+
+    else
+        kindOfValue (isNull value) (Maybe.withDefault value item.default)
 
 
 kindOfValue : Bool -> E.Value -> Kind
@@ -464,11 +685,14 @@ defaultText item =
 
 
 {-| A draft: what the person typed, and what it means once parsed, or why it
-cannot be sent.
+cannot be sent. `segments` is the leaf's address; `remove` is a reset to the
+default, sent as a removal of the key (`text` then shows the default).
 -}
 type alias Draft =
     { text : String
     , parsed : Result String E.Value
+    , segments : List String
+    , remove : Bool
     }
 
 
@@ -570,10 +794,10 @@ type Phase
     = Idle
     | Previewing
     | Previewed Plan
-    | Rechecking Plan
     | Applying Plan
     | Applied Plan (Maybe String)
     | Conflict
+    | NotInPlace String
     | Refused Refusal
     | Failed String
 
@@ -589,7 +813,8 @@ type alias Refusal =
 
 
 {-| The console's plan of a change: the YAML, the diff, the validation
-messages, the changed paths and the restart scope (`none`, `console`,
+messages, the changed paths (as dotted texts, and as arrays of segments when the
+console sends `changed_paths`) and the restart scope (`none`, `console`,
 `orchestrators`).
 -}
 type alias Plan =
@@ -598,6 +823,7 @@ type alias Plan =
     , errors : List String
     , warnings : List String
     , changed : List String
+    , changedPaths : List (List String)
     , restart : List String
     }
 
@@ -613,8 +839,11 @@ type Pending
 type alias Model =
     { load : Load
     , sections : List Section
-    , baseline : String
+    , hash : Maybe String
     , edits : Dict String Draft
+    , additions : List Addition
+    , removals : List Removal
+    , addForms : Dict String AddForm
     , search : String
     , phase : Phase
     , readOnly : Maybe String
@@ -626,8 +855,11 @@ empty : Model
 empty =
     { load = NotRead
     , sections = []
-    , baseline = ""
+    , hash = Nothing
     , edits = Dict.empty
+    , additions = []
+    , removals = []
+    , addForms = Dict.empty
     , search = ""
     , phase = Idle
     , readOnly = Nothing
@@ -637,12 +869,12 @@ empty =
 
 editCount : Model -> Int
 editCount model =
-    Dict.size model.edits
+    Dict.size model.edits + List.length model.additions + List.length model.removals
 
 
 dirty : Model -> Bool
 dirty model =
-    not (Dict.isEmpty model.edits)
+    editCount model > 0
 
 
 {-| The editors are frozen once a change is applied: the page shows the old
@@ -736,33 +968,79 @@ canApply by model =
 -- REQUESTS
 
 
-proposal : Model -> List ( String, E.Value )
+{-| The `fields` of a preview or an apply: the edited leaves (a value, or a
+removal for a reset to the default), then the added records, then the removed
+ones. A removal of a list item is sent after the others and from the highest
+index down, so one removal never moves the item another one names.
+-}
+proposal : Model -> E.Value
 proposal model =
-    Dict.toList model.edits
-        |> List.filterMap
-            (\( path, draft ) ->
-                case draft.parsed of
-                    Ok value ->
-                        Just ( path, value )
-
-                    Err _ ->
-                        Nothing
-            )
+    E.list identity
+        (List.filterMap editEntry (Dict.values model.edits)
+            ++ List.map additionEntry model.additions
+            ++ List.map removalEntry (List.sortBy removalRank model.removals)
+        )
 
 
-{-| The body of `POST /api/config/preview`: the edited leaves by dotted path.
+editEntry : Draft -> Maybe E.Value
+editEntry draft =
+    if draft.remove then
+        Just (E.object [ ( "path", E.list E.string draft.segments ), ( "remove", E.bool True ) ])
+
+    else
+        case draft.parsed of
+            Ok value ->
+                Just (E.object [ ( "path", E.list E.string draft.segments ), ( "value", value ) ])
+
+            Err _ ->
+                Nothing
+
+
+additionEntry : Addition -> E.Value
+additionEntry addition =
+    E.object [ ( "path", E.list E.string addition.path ), ( "value", E.object addition.values ) ]
+
+
+removalEntry : Removal -> E.Value
+removalEntry removal =
+    E.object [ ( "path", E.list E.string removal.path ), ( "remove", E.bool True ) ]
+
+
+removalRank : Removal -> ( String, Int, String )
+removalRank removal =
+    ( removal.section
+    , negate (Maybe.withDefault 0 (String.toInt removal.name))
+    , removal.name
+    )
+
+
+withHash : Model -> List ( String, E.Value ) -> E.Value
+withHash model members =
+    E.object
+        (case model.hash of
+            Just hash ->
+                members ++ [ ( "hash", E.string hash ) ]
+
+            Nothing ->
+                members
+        )
+
+
+{-| The body of `POST /api/config/preview`: the edits as path arrays and the
+`hash` of the read, so the console refuses a file that changed since.
 -}
 previewBody : Model -> E.Value
 previewBody model =
-    E.object [ ( "fields", E.object (proposal model) ) ]
+    withHash model [ ( "fields", proposal model ) ]
 
 
-{-| The body of `POST /api/config/apply`: the same leaves and who applies them.
+{-| The body of `POST /api/config/apply`: the same edits, the hash and who
+applies them.
 -}
 applyBody : String -> Model -> E.Value
 applyBody by model =
-    E.object
-        [ ( "fields", E.object (proposal model) )
+    withHash model
+        [ ( "fields", proposal model )
         , ( "by", E.string (String.trim by) )
         ]
 
@@ -772,7 +1050,6 @@ applyBody by model =
 type Effect
     = NoEffect
     | Fetch
-    | Recheck
     | Send String E.Value
 
 
@@ -786,6 +1063,12 @@ type Msg
     = Edit String String
     | ToggleSpace String Bool
     | Reset String
+    | AddName String String
+    | AddField String String String
+    | StageAdd String
+    | CancelAdd Int
+    | StageRemove String String
+    | UndoRemove String String
     | Search String
     | PressPreview
     | PressApply
@@ -794,7 +1077,6 @@ type Msg
     | DiscardEdits
     | GotView (Result Api.Error E.Value)
     | GotPreview (Result Api.Error Api.ConfigAnswer)
-    | GotRecheck (Result Api.Error E.Value)
     | GotApply (Result Api.Error Api.ConfigAnswer)
 
 
@@ -817,7 +1099,7 @@ setDraft path raw model =
                             Dict.remove path model.edits
 
                         else
-                            Dict.insert path { text = raw, parsed = parse (kindOf item) raw } model.edits
+                            Dict.insert path { text = raw, parsed = parse (kindOf item) raw, segments = item.segments, remove = False } model.edits
                 in
                 { model | edits = edits, phase = Idle }
 
@@ -852,17 +1134,32 @@ update context msg model =
                     ( setDraft "console.spaces" (String.join "\n" next) model, NoEffect )
 
         Reset path ->
-            case leaf path model.sections of
-                Just item ->
-                    case defaultText item of
-                        Just text ->
-                            ( setDraft path text model, NoEffect )
+            ( reset path model, NoEffect )
 
-                        Nothing ->
-                            ( model, NoEffect )
+        AddName section name ->
+            ( updateForm section (\form -> { form | name = name }) model, NoEffect )
 
-                Nothing ->
-                    ( model, NoEffect )
+        AddField section name raw ->
+            ( updateForm section (\form -> { form | values = Dict.insert name raw form.values }) model, NoEffect )
+
+        StageAdd section ->
+            ( stageAdd section model, NoEffect )
+
+        CancelAdd index ->
+            ( { model | additions = List.indexedMap Tuple.pair model.additions |> List.filter (\( at, _ ) -> at /= index) |> List.map Tuple.second, phase = Idle }
+            , NoEffect
+            )
+
+        StageRemove section name ->
+            ( stageRemove section name model, NoEffect )
+
+        UndoRemove section name ->
+            ( { model
+                | removals = List.filter (\removal -> not (removal.section == section && removal.name == name)) model.removals
+                , phase = Idle
+              }
+            , NoEffect
+            )
 
         Search text ->
             ( { model | search = text }, NoEffect )
@@ -883,7 +1180,7 @@ update context msg model =
             case model.phase of
                 Previewed plan ->
                     if canApply context.by model && context.csrf /= Nothing then
-                        ( { model | phase = Rechecking plan }, Recheck )
+                        ( { model | phase = Applying plan }, Send "apply" (applyBody context.by model) )
 
                     else
                         ( model, NoEffect )
@@ -892,7 +1189,7 @@ update context msg model =
                     ( model, NoEffect )
 
         Reload ->
-            ( { model | load = Loading, edits = Dict.empty, phase = Idle, leaving = Nothing }
+            ( { model | load = Loading, edits = Dict.empty, additions = [], removals = [], addForms = Dict.empty, phase = Idle, leaving = Nothing }
             , Fetch
             )
 
@@ -900,22 +1197,34 @@ update context msg model =
             ( { model | leaving = Nothing }, NoEffect )
 
         DiscardEdits ->
-            ( { model | edits = Dict.empty, phase = Idle, leaving = Nothing }, NoEffect )
+            ( { model | edits = Dict.empty, additions = [], removals = [], addForms = Dict.empty, phase = Idle, leaving = Nothing }, NoEffect )
 
         GotView (Ok value) ->
-            case D.decodeValue viewDecoder value of
-                Ok sections ->
+            case ( D.decodeValue viewDecoder value, D.decodeValue metaDecoder value ) of
+                ( Ok sections, Ok meta ) ->
                     ( { model
                         | load = Loaded
                         , sections = sections
-                        , baseline = E.encode 0 value
+                        , hash = meta.hash
+                        , readOnly =
+                            if meta.readOnly then
+                                Just readOnlyReason
+
+                            else
+                                Nothing
                         , edits = Dict.empty
+                        , additions = []
+                        , removals = []
+                        , addForms = Dict.empty
                         , phase = Idle
                       }
                     , NoEffect
                     )
 
-                Err why ->
+                ( Err why, _ ) ->
+                    ( { model | load = LoadFailed ("the configuration did not decode: " ++ D.errorToString why) }, NoEffect )
+
+                ( _, Err why ) ->
                     ( { model | load = LoadFailed ("the configuration did not decode: " ++ D.errorToString why) }, NoEffect )
 
         GotView (Err Api.NotFound) ->
@@ -928,28 +1237,6 @@ update context msg model =
             case model.phase of
                 Previewing ->
                     ( receivePreview result model, NoEffect )
-
-                _ ->
-                    ( model, NoEffect )
-
-        GotRecheck result ->
-            case model.phase of
-                Rechecking plan ->
-                    case result of
-                        Ok value ->
-                            if E.encode 0 value == model.baseline then
-                                ( { model | phase = Applying plan }
-                                , Send "apply" (applyBody context.by model)
-                                )
-
-                            else
-                                ( { model | phase = Conflict }, NoEffect )
-
-                        Err Api.NotFound ->
-                            ( { model | load = NotServed, phase = Idle }, NoEffect )
-
-                        Err err ->
-                            ( { model | phase = Failed (describeError "/api/config" err) }, NoEffect )
 
                 _ ->
                     ( model, NoEffect )
@@ -970,23 +1257,16 @@ receivePreview result model =
             { model | phase = Failed (describeError "/api/config/preview" err) }
 
         Ok answer ->
-            case answer.status of
-                200 ->
-                    case D.decodeString planDecoder answer.body of
-                        Ok plan ->
-                            { model | phase = Previewed plan }
+            if answer.status == 200 then
+                case D.decodeString planDecoder answer.body of
+                    Ok plan ->
+                        { model | phase = Previewed plan }
 
-                        Err why ->
-                            { model | phase = Failed ("the preview did not decode: " ++ D.errorToString why) }
+                    Err why ->
+                        { model | phase = Failed ("the preview did not decode: " ++ D.errorToString why) }
 
-                404 ->
-                    { model | load = NotServed, phase = Idle }
-
-                403 ->
-                    { model | phase = Failed csrfMessage }
-
-                _ ->
-                    { model | phase = Refused (refusalOf answer) }
+            else
+                refuse answer model
 
 
 receiveApply : Plan -> Result Api.Error Api.ConfigAnswer -> Model -> Model
@@ -1005,12 +1285,6 @@ receiveApply plan result model =
                         Err _ ->
                             { model | phase = Applied plan Nothing }
 
-                404 ->
-                    { model | load = NotServed, phase = Idle }
-
-                403 ->
-                    { model | phase = Failed csrfMessage }
-
                 503 ->
                     let
                         refusal =
@@ -1021,10 +1295,151 @@ receiveApply plan result model =
                         { model | phase = Applied plan (Just refusal.message) }
 
                     else
+                        -- An older console learns "read only" here; a current one says it in the read.
                         { model | phase = Idle, readOnly = Just refusal.message }
 
                 _ ->
-                    { model | phase = Refused (refusalOf answer) }
+                    refuse answer model
+
+
+{-| What a status other than a good answer means, for a preview and an apply
+alike: `404` no route, `403` the CSRF token, `409` the file changed since the
+read (the stale `hash`), `422` with `in_place` false an edit the console cannot
+place without rewriting the file, and any other status the console's message.
+-}
+refuse : Api.ConfigAnswer -> Model -> Model
+refuse answer model =
+    case answer.status of
+        404 ->
+            { model | load = NotServed, phase = Idle }
+
+        403 ->
+            { model | phase = Failed csrfMessage }
+
+        409 ->
+            { model | phase = Conflict }
+
+        _ ->
+            let
+                refusal =
+                    refusalOf answer
+            in
+            if answer.status == 422 && D.decodeString (D.field "in_place" D.bool) answer.body == Ok False then
+                { model | phase = NotInPlace refusal.message }
+
+            else
+                { model | phase = Refused refusal }
+
+
+readOnlyReason : String
+readOnlyReason =
+    "the console has no write environment, or the file is missing, a symbolic link or not writable"
+
+
+{-| A reset to the default: the key is removed from the file (the console
+then reports the default again), for a leaf the file sets and that has a
+default; a leaf that already shows its default only goes back to it.
+-}
+reset : String -> Model -> Model
+reset path model =
+    case leaf path model.sections of
+        Nothing ->
+            model
+
+        Just item ->
+            case ( item.default, defaultText item ) of
+                ( Just fallback, Just text ) ->
+                    if locked model then
+                        model
+
+                    else if item.source == FromFile && not (isNull fallback) then
+                        { model
+                            | edits = Dict.insert path { text = text, parsed = Ok fallback, segments = item.segments, remove = True } model.edits
+                            , phase = Idle
+                        }
+
+                    else
+                        setDraft path text model
+
+                _ ->
+                    model
+
+
+updateForm : String -> (AddForm -> AddForm) -> Model -> Model
+updateForm section change model =
+    if locked model then
+        model
+
+    else
+        { model
+            | addForms =
+                Dict.update section
+                    (\old -> Just (change (Maybe.withDefault { name = "", values = Dict.empty } old)))
+                    model.addForms
+        }
+
+
+{-| Stage the form of a section as a record to add, once it holds a name and
+every leaf it asks for. The record is sent at preview, like any other edit.
+-}
+stageAdd : String -> Model -> Model
+stageAdd section model =
+    case ( addProblem model section, locked model ) of
+        ( Nothing, False ) ->
+            let
+                form =
+                    Dict.get section model.addForms |> Maybe.withDefault { name = "", values = Dict.empty }
+
+                name =
+                    if section == "sources" then
+                        nextName model section
+
+                    else
+                        String.trim form.name
+
+                values =
+                    addFields section
+                        |> List.filterMap
+                            (\( leafName, kind ) ->
+                                Dict.get leafName form.values
+                                    |> Maybe.andThen (\raw -> parse kind raw |> Result.toMaybe)
+                                    |> Maybe.map (Tuple.pair leafName)
+                            )
+            in
+            { model
+                | additions = model.additions ++ [ { section = section, name = name, path = [ section, name ], values = values } ]
+                , addForms = Dict.remove section model.addForms
+                , phase = Idle
+            }
+
+        _ ->
+            model
+
+
+{-| Stage the removal of a record. The edits of its leaves are dropped: they
+would write into a record that is going away.
+-}
+stageRemove : String -> String -> Model -> Model
+stageRemove section name model =
+    if locked model || isRemoved model [ section, name ] then
+        model
+
+    else
+        { model
+            | removals = model.removals ++ [ { section = section, name = name, path = [ section, name ] } ]
+            , edits =
+                Dict.filter
+                    (\_ draft ->
+                        case draft.segments of
+                            first :: second :: _ ->
+                                not (first == section && second == name)
+
+                            _ ->
+                                True
+                    )
+                    model.edits
+            , phase = Idle
+        }
 
 
 csrfMessage : String
@@ -1069,13 +1484,31 @@ refusalOf answer =
 
 planDecoder : D.Decoder Plan
 planDecoder =
-    D.map6 Plan
-        (D.field "yaml" D.string)
-        (D.field "diff" D.string)
-        (D.field "errors" (D.list D.string))
-        (D.oneOf [ D.field "warnings" (D.list D.string), D.succeed [] ])
-        (D.field "changed" (D.list D.string))
-        (D.field "restart" (D.list D.string))
+    D.map2 (\build paths -> build paths)
+        (D.map6
+            (\yaml diff errors warnings changed restart paths -> { yaml = yaml, diff = diff, errors = errors, warnings = warnings, changed = changed, changedPaths = paths, restart = restart })
+            (D.field "yaml" D.string)
+            (D.field "diff" D.string)
+            (D.field "errors" (D.list D.string))
+            (D.oneOf [ D.field "warnings" (D.list D.string), D.succeed [] ])
+            (D.field "changed" (D.list D.string))
+            (D.field "restart" (D.list D.string))
+        )
+        (D.oneOf [ D.field "changed_paths" (D.list (D.list D.string)), D.succeed [] ])
+
+
+{-| The changed paths of a plan as the page shows them: the segments of each
+`changed_paths` entry joined with a middle dot between segments, so a name that
+holds a dot reads as one name; the dotted `changed` texts from a console that
+sends no array.
+-}
+changedTexts : Plan -> List String
+changedTexts plan =
+    if List.isEmpty plan.changedPaths then
+        plan.changed
+
+    else
+        List.map (String.join " › ") plan.changedPaths
 
 
 {-| The restart scope in words. The page never says a change is live when a

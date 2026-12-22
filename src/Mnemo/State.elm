@@ -3157,9 +3157,6 @@ configUnauthorized msg =
         Config.GotPreview (Err Api.Unauthorized) ->
             True
 
-        Config.GotRecheck (Err Api.Unauthorized) ->
-            True
-
         Config.GotApply (Err Api.Unauthorized) ->
             True
 
@@ -3175,9 +3172,6 @@ configCommand session effect =
 
         Config.Fetch ->
             Api.getConfig (\result -> ConfigMsg (Config.GotView result))
-
-        Config.Recheck ->
-            Api.getConfig (\result -> ConfigMsg (Config.GotRecheck result))
 
         Config.Send route body ->
             case session of

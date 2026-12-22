@@ -1,1 +1,0 @@
-{"changed":["trace.retain_days"],"diff":"--- /srv/mnemo/config.yaml\n+++ /srv/mnemo/config.yaml (proposed)\n@@ -10,7 +10,7 @@\n trace:\n   mode: content\n   max_bytes_per_call: 262144\n-  retain_days: 90\n+  retain_days: 0\n concurrency: 1\n","errors":["trace: retain_days must be at least 1"],"restart":["console"],"warnings":[],"yaml":"trace:\n  retain_days: 0\n"}
