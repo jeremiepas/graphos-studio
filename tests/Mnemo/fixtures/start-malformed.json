@@ -1,1 +1,1 @@
-{"error":"the body must be a JSON object with exactly workflow (text), params (an object of text values) and by (text)"}
+{"error":"the body must be a JSON object with workflow (text), params (an object of text values) and by (text), and optionally queue (true or false)"}

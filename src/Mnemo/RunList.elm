@@ -11,6 +11,7 @@ import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
 import Mnemo.ApprovalsView as ApprovalsView
+import Mnemo.BacklogView as BacklogView
 import Mnemo.Decode as Decode exposing (Orchestrator, Run)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.Format as Format
@@ -283,6 +284,9 @@ viewRuns model =
                 else if model.listView == "config" then
                     [ UI.emptyState "The configuration is open on the right." ]
 
+                else if model.listView == "backlog" then
+                    [ UI.emptyState "The backlog is open on the right." ]
+
                 else if model.listView == "approvals" then
                     [ UI.emptyState "The approvals are open on the right." ]
 
@@ -300,7 +304,7 @@ viewListViewSwitch model =
     div [ A.class "mnemo-list-switch" ]
         [ UI.segmented
             { value = model.listView
-            , options = [ ( "runs", "Runs" ), ( "deliveries", "Deliveries" ), ( "approvals", ApprovalsView.navLabel model ), ( "config", "Configuration" ) ]
+            , options = [ ( "runs", "Runs" ), ( "deliveries", "Deliveries" ), ( "approvals", ApprovalsView.navLabel model ), ( "backlog", BacklogView.navLabel model ), ( "config", "Configuration" ) ]
             , onSelect = SelectListView
             }
         ]

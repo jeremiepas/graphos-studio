@@ -20,6 +20,10 @@ port module Mnemo.Api exposing
     , getConfig
     , postConfig
     , getDeliveries
+    , getBacklog
+    , startFromBacklog
+    , BacklogOutcome(..)
+    , queueBody
     , getApprovals
     , sendApproval
     , WriteOutcomeOf(..)
@@ -62,6 +66,7 @@ import Http
 import Json.Decode as D
 import Json.Encode as E
 import Mnemo.ApprovalData as ApprovalData
+import Mnemo.BacklogData as BacklogData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
 import Mnemo.RunControl as RunControl
 import Task
@@ -1056,3 +1061,97 @@ expectWriteOutcome toMsg =
 
                 Http.GoodStatus_ _ _ ->
                     Ok WriteDone
+
+
+{-| The backlog of the selected space (`GET /api/workflows/backlog`, poc-graphos
+`console-workflow-backlog`), read whole: the page filters it, so `counts` and
+the nav never depend on the toggle. A console built before that route answers
+`404`, which the page shows as "this console does not offer the backlog yet".
+-}
+getBacklog : (Result Error BacklogData.Backlog -> msg) -> Cmd msg
+getBacklog toMsg =
+    Http.get
+        { url = "/api/workflows/backlog"
+        , expect = expectJson BacklogData.backlogDecoder toMsg
+        }
+
+
+{-| What the console answered to a Start or Queue from the backlog: `202` with
+the run (and its launch, `null` when queued), or a refusal. -}
+type BacklogOutcome
+    = BacklogAccepted BacklogData.Started
+    | BacklogRefused Decode.Refusal
+
+
+{-| The queued start's body: the start's body and `"queue": true`. The console
+stores the run `stopped` by `queued` and launches nothing. -}
+queueBody : { workflow : String, params : List ( String, String ), by : String } -> E.Value
+queueBody config =
+    E.object
+        [ ( "workflow", E.string config.workflow )
+        , ( "params", E.object (List.map (\( name, value ) -> ( name, E.string value )) config.params) )
+        , ( "by", E.string config.by )
+        , ( "queue", E.bool True )
+        ]
+
+
+{-| Start or queue a workflow of the backlog through the one route of the New
+proposal panel, `POST /api/runs`, with the session's `X-CSRF-Token`. -}
+startFromBacklog :
+    { csrf : String, workflow : String, params : List ( String, String ), by : String, queue : Bool }
+    -> (Result Error BacklogOutcome -> msg)
+    -> Cmd msg
+startFromBacklog config toMsg =
+    let
+        body =
+            { workflow = config.workflow, params = config.params, by = config.by }
+    in
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = "/api/runs"
+        , body =
+            Http.jsonBody
+                (if config.queue then
+                    queueBody body
+
+                 else
+                    startBody body
+                )
+        , expect = expectBacklogStart toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+expectBacklogStart : (Result Error BacklogOutcome -> msg) -> Http.Expect msg
+expectBacklogStart toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    if metadata.statusCode == 401 then
+                        Err Unauthorized
+
+                    else
+                        Ok (BacklogRefused (refusalOf metadata.statusCode body))
+
+                Http.GoodStatus_ _ body ->
+                    case D.decodeString BacklogData.startedDecoder body of
+                        Ok started ->
+                            Ok (BacklogAccepted started)
+
+                        Err err ->
+                            Err (BadBody (D.errorToString err))

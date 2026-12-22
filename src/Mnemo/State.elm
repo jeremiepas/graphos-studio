@@ -29,6 +29,8 @@ import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.ApprovalData as ApprovalData
 import Mnemo.Approvals as Approvals
+import Mnemo.Backlog as Backlog
+import Mnemo.BacklogData as BacklogData
 import Mnemo.Chat as Chat exposing (Chat)
 import Mnemo.Config as Config
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
@@ -97,6 +99,7 @@ type alias Model =
     , heartbeats : Heartbeats.Model
     , deliveries : Deliveries.Model
     , approvals : Approvals.Model
+    , backlog : Backlog.Model
     , config : Config.Model
     , spaces : Spaces.State
     , by : String
@@ -138,6 +141,7 @@ initialModel =
     , runProposal = Proposal.Loading
     , deliveries = Deliveries.empty
     , approvals = Approvals.empty
+    , backlog = Backlog.empty
     , config = Config.empty
     , spaces = Spaces.initial
     , by = ""
@@ -205,6 +209,13 @@ type Msg
     | GotApprovalSelect String (Result Api.Error Api.WriteOutcomeOf)
     | GotApprovalWrite String (Result Api.Error Api.WriteOutcomeOf)
     | GotApprovalRestore (Result Api.Error Session)
+    | FetchBacklog Time.Posix
+    | GotBacklog Time.Posix (Result Api.Error BacklogData.Backlog)
+    | SetBacklogFilter String
+    | SetBacklogParam String String String
+    | SendBacklog Bool String
+    | GotBacklogSend String Bool (Result Api.Error Api.BacklogOutcome)
+    | OpenBacklogRun String
     | SelectListView String
     | ConfigMsg Config.Msg
     | SelectDeliveryFilter String
@@ -353,6 +364,7 @@ update msg model =
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
                  , Task.perform FetchApprovals Time.now
+                 , Task.perform FetchBacklog Time.now
                  ]
                     ++ (if model.listView == "deliveries" then
                             [ Task.perform FetchDeliveries Time.now ]
@@ -422,6 +434,7 @@ update msg model =
                         , thread = Thread.initial
                         , runProposal = Proposal.Loading
                         , deliveries = Deliveries.empty
+                        , backlog = Backlog.reset model.backlog
                         , pendingHeldRun = Nothing
                     }
 
@@ -447,6 +460,7 @@ update msg model =
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
                  , Task.perform FetchApprovals Time.now
+                 , Task.perform FetchBacklog Time.now
                  ]
                     ++ (if model.listView == "deliveries" then
                             [ Task.perform FetchDeliveries Time.now ]
@@ -1244,6 +1258,105 @@ update msg model =
         GotApprovalRestore _ ->
             ( model, Cmd.none )
 
+        FetchBacklog posix ->
+            ( { model | now = posix }
+            , Api.getBacklog (GotBacklog posix)
+            )
+
+        GotBacklog readAt (Ok answer) ->
+            ( { model | now = readAt, backlog = Backlog.accept readAt answer model.backlog }
+            , Cmd.none
+            )
+
+        GotBacklog _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }, Cmd.none )
+
+        GotBacklog _ (Err Api.NotFound) ->
+            ( { model | backlog = Backlog.notServed model.backlog }, Cmd.none )
+
+        GotBacklog readAt (Err err) ->
+            ( { model
+                | backlog =
+                    Backlog.fail readAt
+                        (describeError "/api/workflows/backlog" err
+                            ++ (if Backlog.data model.backlog == Nothing then
+                                    " No backlog could be loaded."
+
+                                else
+                                    " The last backlog stays."
+                               )
+                        )
+                        model.backlog
+              }
+            , Cmd.none
+            )
+
+        SetBacklogFilter key ->
+            let
+                backlog =
+                    model.backlog
+            in
+            ( { model | backlog = { backlog | filter = BacklogData.filterFromKey key } }, Cmd.none )
+
+        SetBacklogParam workflow name value ->
+            ( { model | backlog = Backlog.setParam workflow name value model.backlog }, Cmd.none )
+
+        SendBacklog queue workflow ->
+            case ( model.session, Backlog.data model.backlog |> Maybe.andThen (\answer -> List.filter (\item -> item.workflow == workflow) answer.workflows |> List.head) ) of
+                ( Just session, Just item ) ->
+                    if Backlog.actionBlocked model.proposal.by item model.backlog == Nothing then
+                        ( { model | backlog = Backlog.begin workflow queue model.backlog }
+                        , Api.startFromBacklog
+                            { csrf = session.csrf
+                            , workflow = workflow
+                            , params = Backlog.params item model.backlog
+                            , by = String.trim model.proposal.by
+                            , queue = queue
+                            }
+                            (GotBacklogSend workflow queue)
+                        )
+
+                    else
+                        ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotBacklogSend workflow queue result ->
+            let
+                updated =
+                    { model | backlog = Backlog.finish workflow queue result model.backlog }
+            in
+            case result of
+                Err Api.Unauthorized ->
+                    ( { updated | sessionExpired = True }, Cmd.none )
+
+                Ok (Api.BacklogAccepted _) ->
+                    ( updated
+                    , Cmd.batch [ Task.perform FetchBacklog Time.now, Api.getRuns GotRuns ]
+                    )
+
+                Ok (Api.BacklogRefused _) ->
+                    ( updated, Task.perform FetchBacklog Time.now )
+
+                Err _ ->
+                    ( updated, Cmd.none )
+
+        OpenBacklogRun key ->
+            let
+                ( shown, shownCommand ) =
+                    update (SelectListView "runs") model
+            in
+            if shown.listView == "runs" then
+                let
+                    ( selected, selectCommand ) =
+                        selectRun key shown
+                in
+                ( selected, Cmd.batch [ shownCommand, selectCommand ] )
+
+            else
+                ( shown, shownCommand )
+
         SelectListView next ->
             if next == model.listView then
                 ( model, Cmd.none )
@@ -1265,6 +1378,18 @@ update msg model =
 
                                 else
                                     ( updated, Task.perform FetchDeliveries Time.now )
+
+                            Nothing ->
+                                ( updated, Cmd.none )
+
+                    "backlog" ->
+                        case model.session of
+                            Just _ ->
+                                if model.sessionExpired then
+                                    ( updated, Cmd.none )
+
+                                else
+                                    ( updated, Task.perform FetchBacklog Time.now )
 
                             Nothing ->
                                 ( updated, Cmd.none )
@@ -1449,6 +1574,7 @@ update msg model =
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: Api.getOrchestrators (GotOrchestrators posix)
                             :: approvalPollCommands posix model
+                            ++ backlogPollCommands posix model
                             ++ deliveryPollCommands posix model
                             ++ (case model.selectedRun of
                                     Just key ->
@@ -1868,7 +1994,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now, Task.perform FetchApprovals Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now, Task.perform FetchApprovals Time.now, Task.perform FetchBacklog Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -2103,6 +2229,20 @@ approvalPollCommands posix model =
 
         _ ->
             [ Api.getApprovals (GotApprovals posix) ]
+
+
+{-| The backlog read of one poll: the nav shows the count whatever view is open,
+so it is read on every poll. A console that answered `404` is not asked again by
+a poll, the view offers a retry instead.
+-}
+backlogPollCommands : Time.Posix -> Model -> List (Cmd Msg)
+backlogPollCommands posix model =
+    case model.backlog.list of
+        Backlog.NotServed ->
+            []
+
+        _ ->
+            [ Api.getBacklog (GotBacklog posix) ]
 
 
 {-| Put the session's space back after an approval selected another one, so the
