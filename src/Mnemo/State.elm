@@ -1650,6 +1650,9 @@ updateModel msg model =
                 Just (Config.LeaveTo next) ->
                     update (SelectListView next) discarded
 
+                Just (Config.ChangeScope scope) ->
+                    update (ConfigMsg (Config.SelectScope scope)) discarded
+
                 Just (Config.SwitchSpace name) ->
                     update (SelectSpace name) discarded
 
@@ -1669,7 +1672,7 @@ updateModel msg model =
 
               else
                 next
-            , configCommand model.session effect
+            , configCommand model.session config.scope effect
             )
 
         SelectDeliveryFilter key ->
@@ -3381,14 +3384,14 @@ configUnauthorized msg =
             False
 
 
-configCommand : Maybe Session -> Config.Effect -> Cmd Msg
-configCommand session effect =
+configCommand : Maybe Session -> Maybe String -> Config.Effect -> Cmd Msg
+configCommand session scope effect =
     case effect of
         Config.NoEffect ->
             Cmd.none
 
         Config.Fetch ->
-            Api.getConfig (\result -> ConfigMsg (Config.GotView result))
+            Api.getConfig scope (\result -> ConfigMsg (Config.GotView result))
 
         Config.Send route body ->
             case session of

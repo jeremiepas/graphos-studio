@@ -204,13 +204,19 @@ expectOrchestratorWrite decoder toMsg =
 
 
 {-| The console's effective configuration (`GET /api/config`, `mnemo-config-editor`),
-kept as the JSON value so the page can decode it and compare two reads. A console
+or the file of one served space (`?space=S`, `mnemo-space-config`), kept as the JSON value so the page can decode it and compare two reads. A console
 without the route answers `404`.
 -}
-getConfig : (Result Error D.Value -> msg) -> Cmd msg
-getConfig toMsg =
+getConfig : Maybe String -> (Result Error D.Value -> msg) -> Cmd msg
+getConfig scope toMsg =
     Http.get
-        { url = "/api/config"
+        { url =
+            case scope of
+                Just space ->
+                    "/api/config?space=" ++ Url.percentEncode space
+
+                Nothing ->
+                    "/api/config"
         , expect = expectJson D.value toMsg
         }
 

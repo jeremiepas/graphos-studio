@@ -18,6 +18,7 @@ module Mnemo.Config exposing
     , Section
     , Shown(..)
     , Source(..)
+    , SpaceFile
     , addFields
     , addProblem
     , applyBody
@@ -147,7 +148,7 @@ viewDecoder =
         |> D.andThen
             (\pairs ->
                 pairs
-                    |> List.filter (\( name, _ ) -> name /= "hash" && name /= "read_only")
+                    |> List.filter (\( name, _ ) -> name /= "hash" && name /= "read_only" && name /= "config_file")
                     |> List.foldr
                         (\( name, value ) acc ->
                             D.map2 (\leaves rest -> { name = name, leaves = leaves } :: rest)
@@ -175,14 +176,42 @@ of the file and the read-only flag. Both are absent from an older console.
 type alias Meta =
     { hash : Maybe String
     , readOnly : Bool
+    , file : Maybe SpaceFile
     }
 
 
 metaDecoder : D.Decoder Meta
 metaDecoder =
-    D.map2 Meta
+    D.map3 Meta
         (D.maybe (D.field "hash" D.string))
         (D.oneOf [ D.field "read_only" D.bool, D.succeed False ])
+        (D.maybe (D.field "config_file" fileDecoder))
+
+
+{-| The file a space's configuration comes from (`GET /api/config?space=S`,
+`console-space-config`, console API v4): the space it belongs to, its `path`
+(`Nothing` when the space has no file of its own), whether it `own`s the
+console's loaded file, its last `modified` time and, when the console cannot
+edit it, the `reason`. A file the console cannot read or that belongs to
+another space still answers with a reason, never with another file's values.
+-}
+type alias SpaceFile =
+    { space : String
+    , path : Maybe String
+    , own : Bool
+    , modified : Maybe String
+    , reason : Maybe String
+    }
+
+
+fileDecoder : D.Decoder SpaceFile
+fileDecoder =
+    D.map5 SpaceFile
+        (D.field "space" D.string)
+        (D.oneOf [ D.field "path" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "own" D.bool, D.succeed False ])
+        (D.oneOf [ D.field "modified" (D.nullable D.string), D.succeed Nothing ])
+        (D.oneOf [ D.field "reason" (D.nullable D.string), D.succeed Nothing ])
 
 
 sectionRank : String -> ( Int, String )
@@ -850,6 +879,7 @@ of the guard.
 type Pending
     = LeaveTo String
     | SwitchSpace String
+    | ChangeScope (Maybe String)
 
 
 type alias Model =
@@ -864,6 +894,8 @@ type alias Model =
     , phase : Phase
     , readOnly : Maybe String
     , leaving : Maybe Pending
+    , scope : Maybe String
+    , file : Maybe SpaceFile
     }
 
 
@@ -880,6 +912,8 @@ empty =
     , phase = Idle
     , readOnly = Nothing
     , leaving = Nothing
+    , scope = Nothing
+    , file = Nothing
     }
 
 
@@ -1032,13 +1066,22 @@ removalRank removal =
 
 withHash : Model -> List ( String, E.Value ) -> E.Value
 withHash model members =
+    let
+        scoped =
+            case model.scope of
+                Just space ->
+                    members ++ [ ( "space", E.string space ) ]
+
+                Nothing ->
+                    members
+    in
     E.object
         (case model.hash of
             Just hash ->
-                members ++ [ ( "hash", E.string hash ) ]
+                scoped ++ [ ( "hash", E.string hash ) ]
 
             Nothing ->
-                members
+                scoped
         )
 
 
@@ -1089,6 +1132,7 @@ type Msg
     | PressPreview
     | PressApply
     | Reload
+    | SelectScope (Maybe String)
     | KeepEditing
     | DiscardEdits
     | GotView (Result Api.Error E.Value)
@@ -1209,6 +1253,31 @@ update context msg model =
             , Fetch
             )
 
+        SelectScope scope ->
+            if scope == model.scope then
+                ( model, NoEffect )
+
+            else if dirty model then
+                ( { model | leaving = Just (ChangeScope scope) }, NoEffect )
+
+            else
+                ( { model
+                    | scope = scope
+                    , load = Loading
+                    , sections = []
+                    , hash = Nothing
+                    , file = Nothing
+                    , readOnly = Nothing
+                    , edits = Dict.empty
+                    , additions = []
+                    , removals = []
+                    , addForms = Dict.empty
+                    , phase = Idle
+                    , leaving = Nothing
+                  }
+                , Fetch
+                )
+
         KeepEditing ->
             ( { model | leaving = Nothing }, NoEffect )
 
@@ -1218,24 +1287,25 @@ update context msg model =
         GotView (Ok value) ->
             case ( D.decodeValue viewDecoder value, D.decodeValue metaDecoder value ) of
                 ( Ok sections, Ok meta ) ->
-                    ( { model
-                        | load = Loaded
-                        , sections = sections
-                        , hash = meta.hash
-                        , readOnly =
-                            if meta.readOnly then
-                                Just readOnlyReason
+                    if not (answersScope model.scope meta.file) then
+                        -- The read of a scope the page has left since: not this page's.
+                        ( model, NoEffect )
 
-                            else
-                                Nothing
-                        , edits = Dict.empty
-                        , additions = []
-                        , removals = []
-                        , addForms = Dict.empty
-                        , phase = Idle
-                      }
-                    , NoEffect
-                    )
+                    else
+                        ( { model
+                            | load = Loaded
+                            , sections = sections
+                            , hash = meta.hash
+                            , file = meta.file
+                            , readOnly = readOnlyOf meta
+                            , edits = Dict.empty
+                            , additions = []
+                            , removals = []
+                            , addForms = Dict.empty
+                            , phase = Idle
+                          }
+                        , NoEffect
+                        )
 
                 ( Err why, _ ) ->
                     ( { model | load = LoadFailed ("the configuration did not decode: " ++ D.errorToString why) }, NoEffect )
@@ -1244,7 +1314,12 @@ update context msg model =
                     ( { model | load = LoadFailed ("the configuration did not decode: " ++ D.errorToString why) }, NoEffect )
 
         GotView (Err Api.NotFound) ->
-            ( { model | load = NotServed }, NoEffect )
+            case model.scope of
+                Just space ->
+                    ( { model | load = LoadFailed ("this console does not serve the space " ++ space ++ " (GET /api/config?space=" ++ space ++ " answered 404)") }, NoEffect )
+
+                Nothing ->
+                    ( { model | load = NotServed }, NoEffect )
 
         GotView (Err err) ->
             ( { model | load = LoadFailed (describeError "/api/config" err) }, NoEffect )
@@ -1345,6 +1420,39 @@ refuse answer model =
 
             else
                 { model | phase = Refused refusal }
+
+
+{-| A read answers the scope the page asked for: the console's own file for the
+global scope (no `config_file`), the named space's file for a space.
+-}
+answersScope : Maybe String -> Maybe SpaceFile -> Bool
+answersScope scope file =
+    case ( scope, file ) of
+        ( Nothing, Nothing ) ->
+            True
+
+        ( Just space, Just known ) ->
+            known.space == space
+
+        _ ->
+            False
+
+
+{-| Why the page cannot write: the file's own reason when the console gave one,
+else the general one when it says `read_only`.
+-}
+readOnlyOf : Meta -> Maybe String
+readOnlyOf meta =
+    case meta.file |> Maybe.andThen .reason of
+        Just reason ->
+            Just reason
+
+        Nothing ->
+            if meta.readOnly then
+                Just readOnlyReason
+
+            else
+                Nothing
 
 
 readOnlyReason : String

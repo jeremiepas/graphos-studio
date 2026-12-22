@@ -62,13 +62,13 @@ suite =
                             , spaces = [ "console", "graphos-studio" ]
                             , poll = 2
                             , csrf = "csrf-token-of-the-session"
-                            , apiVersion = Just 3
+                            , apiVersion = Just 4
                             }
                             session
         , test "session: the console's api_version is read when it is there and read from the fixture" <|
             \_ ->
                 Expect.equal
-                    [ Ok (Just 1), Ok (Just 3) ]
+                    [ Ok (Just 1), Ok (Just 4) ]
                     [ decode Decode.sessionDecoder """{"api_version":1,"csrf":"<csrf>","digest":"<digest>","poll_interval":2,"space":"poc","spaces":["poc"]}"""
                         |> Result.map .apiVersion
                     , decode Decode.sessionDecoder Fixtures.sessionJson

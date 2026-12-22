@@ -783,7 +783,7 @@ differ, so a manifest bump and this constant move together.
 -}
 expectedApiVersion : Int
 expectedApiVersion =
-    3
+    4
 
 
 {-| The muted line for a console whose `api_version` is not the one the studio expects.
