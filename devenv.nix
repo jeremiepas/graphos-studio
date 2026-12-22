@@ -108,10 +108,22 @@ in
       ];
     };
 
-    # The copied sources are not elm-format-clean yet, so this task rewrites
-    # them on demand instead of validating; CI does not gate on formatting.
+    # The sources are elm-format-clean (elm-format 0.8.8; it reads no config
+    # file, so `--elm-version=0.19` is passed explicitly and covers 0.19.2).
+    # This task rewrites them on demand; `studio:format-check` and CI validate.
     "studio:format" = {
-      exec = "elm-format --yes src tests";
+      exec = "elm-format --yes --elm-version=0.19 src tests";
+      execIfModified = [
+        "src/**/*.elm"
+        "tests/**/*.elm"
+      ];
+    };
+
+    # Same check as the "Format (elm-format --validate)" step of studio.yml:
+    # an Elm file that elm-format would change fails, so formatting diffs never
+    # reach a review.
+    "studio:format-check" = {
+      exec = "elm-format --validate --elm-version=0.19 src tests";
       execIfModified = [
         "src/**/*.elm"
         "tests/**/*.elm"
@@ -154,6 +166,7 @@ in
         elm make src/Main.elm --optimize --output=public/studio.js
         elm-test
         elm-review
+        elm-format --validate --elm-version=0.19 src tests
         .scripts/fixture-drift-check.sh
         .scripts/mnemo-fixture-check.sh
         .scripts/mnemo-entry-check.sh

@@ -17,13 +17,15 @@ type OverviewFetch
     | FetchFailed String
 
 
-{-| An overview answer from `origin` is taken only while it is awaited. -}
+{-| An overview answer from `origin` is taken only while it is awaited.
+-}
 acceptsOverview : OverviewFetch -> String -> Bool
 acceptsOverview fetch origin =
     fetch == Fetching origin
 
 
-{-| The origin whose overview fetch failed (offered for a retry). -}
+{-| The origin whose overview fetch failed (offered for a retry).
+-}
 failedOrigin : OverviewFetch -> Maybe String
 failedOrigin fetch =
     case fetch of

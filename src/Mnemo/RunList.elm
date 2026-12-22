@@ -136,22 +136,24 @@ startable workflows, so a gate of a run can still be answered from the thread.
 -}
 viewNameField : NewProposal.State -> Html Msg
 viewNameField proposal =
-    UI.field "Your name" (UI.textInput
-        { value = proposal.by
-        , placeholder = "ana"
-        , onInput = SetBy
-        }
-    )
+    UI.field "Your name"
+        (UI.textInput
+            { value = proposal.by
+            , placeholder = "ana"
+            , onInput = SetBy
+            }
+        )
 
 
 viewProposalForm : NewProposal.State -> List (Html Msg)
 viewProposalForm proposal =
-    [ UI.field "The prompt" (UI.textInput
-        { value = proposal.prompt
-        , placeholder = "What should the run do?"
-        , onInput = SetPrompt
-        }
-      )
+    [ UI.field "The prompt"
+        (UI.textInput
+            { value = proposal.prompt
+            , placeholder = "What should the run do?"
+            , onInput = SetPrompt
+            }
+        )
     , div [ A.class "mnemo-workflow-list" ]
         (List.map viewWorkflowChoice (NewProposal.orderedWorkflows proposal.workflows))
     ]
@@ -202,12 +204,13 @@ viewWorkflowChoice entry =
 
 viewParamField : NewProposal.State -> String -> Html Msg
 viewParamField proposal name =
-    UI.field (name ++ " *") (UI.textInput
-        { value = Maybe.withDefault "" (Dict.get name proposal.params)
-        , placeholder = name
-        , onInput = SetParam name
-        }
-    )
+    UI.field (name ++ " *")
+        (UI.textInput
+            { value = Maybe.withDefault "" (Dict.get name proposal.params)
+            , placeholder = name
+            , onInput = SetParam name
+            }
+        )
 
 
 viewStartAnswer : NewProposal.StartState -> List (Html Msg)
@@ -387,7 +390,8 @@ countStatus status runs =
 
 
 {-| The status a run row shows and filters on: `queued` for a run stopped by
-`queued`, its own status otherwise. -}
+`queued`, its own status otherwise.
+-}
 shownStatus : Run -> String
 shownStatus run =
     Status.ofRun run.status run.stoppedBy
@@ -402,8 +406,10 @@ filterRuns : String -> List Run -> List Run
 filterRuns filter runs =
     List.filter
         (\run ->
-            filter == "all"
-                || shownStatus run == filter
+            filter
+                == "all"
+                || shownStatus run
+                == filter
                 || matchesFolded filter run.workflow
                 || matchesFolded filter (Format.runName run.workflow run.key run.params)
                 || matchesFolded filter run.key
@@ -657,7 +663,13 @@ viewDeliveryRow model delivery =
         [ button
             [ A.class "mnemo-delivery-row-select"
             , A.type_ "button"
-            , A.attribute "aria-current" (if selected then "true" else "false")
+            , A.attribute "aria-current"
+                (if selected then
+                    "true"
+
+                 else
+                    "false"
+                )
             , Ev.onClick (SelectDelivery delivery.workflow)
             ]
             [ div [ A.class "mnemo-run-head" ]
@@ -1053,7 +1065,8 @@ viewByField model =
 
 {-| The origin the writes go to: the console that serves this page. It is
 passed to the entry as a flag, so the view never asks for an origin and cannot
-write anywhere else. -}
+write anywhere else.
+-}
 viewOrigin : Model -> Html Msg
 viewOrigin model =
     if String.isEmpty model.origin then
@@ -1440,9 +1453,15 @@ viewGroupHeader group =
         [ text group.workflow
         , span [ A.class "muted" ]
             [ text " · "
-            , text (String.fromInt count
-                    ++ (if count == 1 then " run" else " runs")
-                   )
+            , text
+                (String.fromInt count
+                    ++ (if count == 1 then
+                            " run"
+
+                        else
+                            " runs"
+                       )
+                )
             , text " · "
             , span [ A.title (String.fromInt (Maybe.withDefault 0 card) ++ " card tokens") ]
                 [ text ("card " ++ Format.formatTokens card) ]
@@ -1517,12 +1536,11 @@ viewRun now selectedRun word run =
         ]
         [ div [ A.class "mnemo-run-head" ]
             [ span [ A.class "mnemo-run-title" ] [ text name ]
-            , (if name == secondary then
+            , if name == secondary then
                 text ""
 
               else
                 span [ A.class "mnemo-run-subtitle", A.title run.key ] [ text secondary ]
-              )
             , UI.copyButton { value = run.key, label = "Copy the run key", onPress = CopyKey run.key }
             , span [ A.class "mnemo-orchestrator-badges" ]
                 (statusBadge (shownStatus run)
@@ -1544,7 +1562,17 @@ viewRun now selectedRun word run =
         , div [ A.class "mnemo-run-meta" ]
             [ span [ A.title run.started ] [ text ("started " ++ Format.relative now run.started) ]
             , text " · "
-            , span [ A.title (Format.duration now run.started run.ended ++ (if run.ended == Nothing then ", still going" else "")) ]
+            , span
+                [ A.title
+                    (Format.duration now run.started run.ended
+                        ++ (if run.ended == Nothing then
+                                ", still going"
+
+                            else
+                                ""
+                           )
+                    )
+                ]
                 [ text ("duration " ++ Format.duration now run.started run.ended) ]
             ]
         , div [ A.class "mnemo-run-meta" ]

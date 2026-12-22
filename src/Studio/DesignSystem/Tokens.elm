@@ -465,9 +465,10 @@ stylesheet theme =
         , rule ".mnemo-delivery-row"
             ("display:block;width:100%;text-align:left;background:" ++ t.surface ++ ";color:" ++ t.text ++ ";border:1px solid " ++ t.border ++ ";border-radius:" ++ px t.radiusMd ++ ";padding:" ++ px t.s2 ++ " " ++ px t.s3 ++ ";margin-top:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm)
         , rule ".mnemo-delivery-row-select"
-            ("display:block;width:100%;text-align:left;cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit")
+            "display:block;width:100%;text-align:left;cursor:pointer;background:transparent;color:inherit;border:0;padding:0;font:inherit"
         , rule ".mnemo-delivery-row-select:hover .mnemo-run-title" ("color:" ++ t.accent ++ ";text-decoration:underline")
         , rule ".mnemo-delivery-row-select:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
+
         -- the Backlog page (mnemo-backlog)
         , rule ".mnemo-backlog" ("display:flex;flex-direction:column;gap:" ++ px t.s3)
         , rule ".mnemo-backlog-head" ("display:flex;align-items:center;flex-wrap:wrap;gap:" ++ px t.s2)
@@ -476,6 +477,7 @@ stylesheet theme =
         , rule ".mnemo-backlog-blocked" ("color:" ++ t.danger)
         , rule ".mnemo-backlog-control" ("margin-top:" ++ px t.s2 ++ ";display:flex;flex-direction:column;align-items:flex-start;gap:" ++ px t.s1)
         , rule ".mnemo-backlog-actions" ("display:flex;gap:" ++ px t.s2)
+
         -- the To approve page (mnemo-to-approve)
         , rule ".mnemo-approvals" ("display:flex;flex-direction:column;gap:" ++ px t.s3)
         , rule ".mnemo-approvals-head" ("display:flex;align-items:center;gap:" ++ px t.s2)
@@ -546,7 +548,7 @@ stylesheet theme =
         , rule ".mnemo-graph-toolbar"
             ("display:flex;align-items:center;gap:" ++ px t.s1 ++ ";margin-bottom:" ++ px t.s2)
         , rule ".mnemo-graph"
-            ("display:block;cursor:grab;touch-action:none")
+            "display:block;cursor:grab;touch-action:none"
         , rule ".mnemo-graph:active" "cursor:grabbing"
         , rule ".mnemo-graph:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:2px")
         , rule ".mnemo-node" "cursor:default"
@@ -574,7 +576,6 @@ stylesheet theme =
             ("background:none;border:1px solid transparent;color:" ++ t.text ++ ";cursor:pointer;font-size:" ++ px t.fontXs ++ ";padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-radius:" ++ px t.radiusSm ++ ";font-weight:600")
         , rule ".segmented-button:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".segmented-button-active" ("background:" ++ t.accent ++ ";border-color:" ++ t.accent ++ ";color:" ++ t.accentText)
-
         , rule ".checkbox" ("display:flex;align-items:center;gap:" ++ px t.s2 ++ ";font-size:" ++ px t.fontSm ++ ";color:" ++ t.text ++ ";cursor:pointer")
         , rule ".checkbox input:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
 
@@ -598,7 +599,6 @@ stylesheet theme =
         , rule ".icon-button:hover,.copy-button:hover" ("border-color:" ++ t.accent)
         , rule ".icon-button:focus-visible,.copy-button:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".icon-button:disabled,.copy-button:disabled" "opacity:0.45;cursor:not-allowed"
-
         , rule ".mnemo-detail-title" ("font-size:" ++ px t.fontLg ++ ";font-weight:600;margin-bottom:" ++ px t.s2)
         , rule ".mnemo-thread" ("margin-top:" ++ px t.s4)
         , rule ".mnemo-thread-steps" ("margin:" ++ px t.s2 ++ " 0")
@@ -627,6 +627,7 @@ stylesheet theme =
 
         -- mnemo-node-inspector: the inspector, its rows and the progress bar
         , rule ".mnemo-inspector" "min-width:0"
+
         -- mnemo-node-chat: the chat of the open node, under the graph
         , rule ".mnemo-chat" ("margin-top:" ++ px t.s3 ++ ";min-width:0")
         , rule ".mnemo-chat-head" ("display:flex;align-items:center;flex-wrap:wrap;gap:" ++ px t.s2 ++ ";margin-bottom:" ++ px t.s2)

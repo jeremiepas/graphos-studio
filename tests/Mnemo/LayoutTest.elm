@@ -67,7 +67,8 @@ suite =
             \_ ->
                 let
                     graph =
-                        Graph "r" "w"
+                        Graph "r"
+                            "w"
                             [ GraphNode "a" "llm" 0 False
                             , GraphNode "b" "llm" 1 False
                             , GraphNode "c" "llm" 2 False
@@ -82,7 +83,8 @@ suite =
             \_ ->
                 let
                     graph =
-                        Graph "r" "w"
+                        Graph "r"
+                            "w"
                             [ GraphNode "a" "llm" 0 False
                             , GraphNode "b" "llm" 1 False
                             , GraphNode "c" "llm" 1 False
@@ -134,7 +136,8 @@ suite =
             \_ ->
                 let
                     graph =
-                        Graph "r" "w"
+                        Graph "r"
+                            "w"
                             (List.indexedMap
                                 (\index _ ->
                                     GraphNode ("n" ++ String.fromInt index) "llm" (modBy 9 index) False
@@ -153,16 +156,20 @@ suite =
                         Layout.fit size result
 
                     inside position =
-                        toFloat position.x * viewport.scale
+                        toFloat position.x
+                            * viewport.scale
                             + viewport.x
                             >= 0
-                            && toFloat position.y * viewport.scale
+                            && toFloat position.y
+                            * viewport.scale
                             + viewport.y
                             >= 0
-                            && (toFloat position.x + toFloat Layout.nodeWidth) * viewport.scale
+                            && (toFloat position.x + toFloat Layout.nodeWidth)
+                            * viewport.scale
                             + viewport.x
                             <= size.width
-                            && (toFloat position.y + toFloat Layout.nodeHeight) * viewport.scale
+                            && (toFloat position.y + toFloat Layout.nodeHeight)
+                            * viewport.scale
                             + viewport.y
                             <= size.height
                 in

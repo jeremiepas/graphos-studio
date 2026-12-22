@@ -142,7 +142,8 @@ bounds param =
             { min = 0, max = 20000 }
 
 
-{-| A parameter's value in slider units. -}
+{-| A parameter's value in slider units.
+-}
 sliderValue : Param -> Tuning -> Int
 sliderValue param t =
     case param of
@@ -171,7 +172,8 @@ sliderValue param t =
             t.lodCap
 
 
-{-| Set a parameter from slider units, clamped to its bounds. -}
+{-| Set a parameter from slider units, clamped to its bounds.
+-}
 set : Param -> Int -> Tuning -> Tuning
 set param raw t =
     let
@@ -251,7 +253,8 @@ networkOptions t =
         ]
 
 
-{-| A drill-down node's size value: its degree, or one size for all. -}
+{-| A drill-down node's size value: its degree, or one size for all.
+-}
 nodeValue : Tuning -> Maybe Int -> Int
 nodeValue t degree =
     if t.degreeScaling then

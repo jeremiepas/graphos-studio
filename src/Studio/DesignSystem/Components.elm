@@ -1,6 +1,6 @@
 module Studio.DesignSystem.Components exposing
-    ( banner
-    , badge
+    ( badge
+    , banner
     , btn
     , btnDanger
     , btnPrimary
@@ -12,12 +12,12 @@ module Studio.DesignSystem.Components exposing
     , iconButton
     , navItem
     , panel
+    , secretInput
     , segmented
     , selectInput
     , slider
     , textArea
     , textInput
-    , secretInput
     , toast
     )
 
@@ -73,7 +73,8 @@ field labelText control =
         ]
 
 
-{-| A text input whose value is not shown (an API token). -}
+{-| A text input whose value is not shown (an API token).
+-}
 secretInput : { value : String, placeholder : String, onInput : String -> msg } -> Html msg
 secretInput cfg =
     input
@@ -99,7 +100,8 @@ textInput cfg =
         []
 
 
-{-| A multi-line text field, styled as `textInput`. -}
+{-| A multi-line text field, styled as `textInput`.
+-}
 textArea : { value : String, placeholder : String, rows : Int, onInput : String -> msg } -> Html msg
 textArea cfg =
     textarea
@@ -125,7 +127,8 @@ selectInput cfg =
 
 
 {-| A labelled check box (a served space, a switch): a real input, so keyboard
-focus and the space key come for free. -}
+focus and the space key come for free.
+-}
 checkbox : { label : String, checked : Bool, onToggle : Bool -> msg } -> Html msg
 checkbox cfg =
     label [ A.class "checkbox" ]
@@ -206,7 +209,13 @@ navItem cfg =
                    )
             )
         , A.type_ "button"
-        , A.attribute "aria-current" (if cfg.selected then "true" else "false")
+        , A.attribute "aria-current"
+            (if cfg.selected then
+                "true"
+
+             else
+                "false"
+            )
         , Ev.onClick cfg.onPress
         ]
         [ text cfg.label ]
@@ -427,10 +436,21 @@ segmented cfg =
                 button
                     [ A.class
                         ("segmented-button"
-                            ++ (if v == cfg.value then " segmented-button-active" else "")
+                            ++ (if v == cfg.value then
+                                    " segmented-button-active"
+
+                                else
+                                    ""
+                               )
                         )
                     , A.type_ "button"
-                    , A.attribute "aria-pressed" (if v == cfg.value then "true" else "false")
+                    , A.attribute "aria-pressed"
+                        (if v == cfg.value then
+                            "true"
+
+                         else
+                            "false"
+                        )
                     , Ev.onClick (cfg.onSelect v)
                     ]
                     [ text label ]

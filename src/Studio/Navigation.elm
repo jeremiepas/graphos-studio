@@ -35,7 +35,8 @@ import Url
 -- TYPES
 
 
-{-| The three breadcrumb levels. -}
+{-| The three breadcrumb levels.
+-}
 type Position
     = Overview
     | Community Int
@@ -92,7 +93,8 @@ rank pos =
             2
 
 
-{-| The trail: Overview ▸ community ▸ node. -}
+{-| The trail: Overview ▸ community ▸ node.
+-}
 breadcrumb : Position -> List Position
 breadcrumb pos =
     case pos of

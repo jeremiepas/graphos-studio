@@ -280,6 +280,7 @@ suite =
             ]
         ]
 
+
 bag : List ( String, D.Value ) -> Dict String D.Value
 bag =
     Dict.fromList

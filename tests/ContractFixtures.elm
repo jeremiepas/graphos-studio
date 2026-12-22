@@ -13,7 +13,9 @@ Placeholder state: no fixtures embedded yet. Regenerate with
 `.github/workflows/contract.yml` for how the fixtures are produced). With an
 empty list the contract suite contributes no tests; the `graphos-fixture`
 payload makes it decode real binary output.
+
 -}
+
 
 fixtures : List ( String, String )
 fixtures =

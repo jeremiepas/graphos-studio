@@ -11,7 +11,10 @@ import Studio.DesignSystem.Tokens as Tokens exposing (Tokens)
 import Test exposing (Test, describe, test)
 
 
+
 --| The text on each status badge, paired with the status colour it sits on.
+
+
 statusPairs : Tokens -> List ( String, String, String )
 statusPairs t =
     [ ( "passed", t.accentText, t.success )
@@ -22,7 +25,10 @@ statusPairs t =
     ]
 
 
+
 --| The WCAG relative luminance of one hex colour.
+
+
 luminance : String -> Float
 luminance hex =
     let
@@ -91,7 +97,8 @@ luminance hex =
                 list =
                     String.toList hex6
             in
-            digit (Maybe.withDefault '0' (List.head (List.drop (i * 2) list))) * 16
+            digit (Maybe.withDefault '0' (List.head (List.drop (i * 2) list)))
+                * 16
                 + digit (Maybe.withDefault '0' (List.head (List.drop (i * 2 + 1) list)))
 
         linear c =
@@ -106,12 +113,18 @@ luminance hex =
                 ((s + 0.055) / 1.055)
                     ^ 2.4
     in
-    0.2126 * linear (channel 0)
-        + 0.7152 * linear (channel 1)
-        + 0.0722 * linear (channel 2)
+    0.2126
+        * linear (channel 0)
+        + 0.7152
+        * linear (channel 1)
+        + 0.0722
+        * linear (channel 2)
+
 
 
 --| The contrast ratio between two hex colours (1 = same, 21 = black on white).
+
+
 contrastRatio : String -> String -> Float
 contrastRatio fg bg =
     let
@@ -121,17 +134,23 @@ contrastRatio fg bg =
         lo =
             min (luminance fg) (luminance bg)
     in
-    ( hi + 0.05 )
-        / ( lo + 0.05 )
+    (hi + 0.05)
+        / (lo + 0.05)
+
 
 
 --| The threshold from the requirement: 4.5:1 for small status text.
+
+
 minimumRatio : Float
 minimumRatio =
     4.5
 
 
+
 --| Check one pair in one theme, named so a failure names the colour and theme.
+
+
 checkPair : Tokens.Theme -> String -> String -> String -> Test
 checkPair theme label fg bg =
     test (themeName theme ++ " · " ++ label) <|

@@ -1,93 +1,93 @@
 module Mnemo.Decode exposing
     ( AnswerField
-    , DeclaredApproval
     , ApprovalRefusal
     , Board
+    , Card
     , CardItem
     , Decision
     , DecisionKind(..)
+    , DeclaredApproval
+    , Deliveries
     , Delivery
     , DeliveryEvent
     , DeliveryStep
-    , Deliveries
-    , PullRequest
-    , SpaceCounts
-    , SpaceEntry
-    , SpaceList
     , Given
+    , Grant
     , Graph
     , GraphEdge
     , GraphNode
+    , Heartbeat
+    , HeldRun
+    , Holder
+    , LastExit
     , Launch
     , Orchestrator
     , OrchestratorRun
+    , Orchestrators
+    , Proposal
+    , PullRequest
     , Refusal
-    , SavedNote
-    , Schema
-    , StartAnswer
     , Run
     , RunDetail
+    , SavedNote
+    , Schema
     , Session
+    , SpaceCounts
+    , SpaceEntry
+    , SpaceList
+    , StartAnswer
     , Step
     , StepRun
     , StepRunDetail
     , StepRunLog
-    , Transcript
-    , Turn
-    , TurnKind(..)
-    , transcriptDecoder
-    , TraceSummary
     , Tokens
-    , WorkflowEntry
-    , Write
-    , Card
-    , Holder
-    , Heartbeat
-    , LastExit
-    , HeldRun
-    , decodeCards
-    , Orchestrators
-    , WriteOutcome(..)
-    , Proposal
-    , writeOutcomeDecoder
-    , cardItemDecoder
-    , decisionDecoder
-    , decodeRuns
-    , fieldsForSchema
-    , inboxDecoder
-    , launchDecoder
-    , graphDecoder
-    , orchestratorDecoder
-    , refusalDecoder
-    , runDecoder
-    , runDetailDecoder
-    , saveNoteDecoder
-    , startAnswerDecoder
-    , runsDecoder
-    , sessionDecoder
-    , stepDecoder
-    , stepRunDetailDecoder
-    , Grant
     , Trace
     , TraceCall
     , TraceMessage
+    , TraceSummary
     , TraceToolCall
-    , traceDecoder
+    , Transcript
+    , Turn
+    , TurnKind(..)
+    , WorkflowEntry
+    , Write
+    , WriteOutcome(..)
+    , approvalRefusalFrom
+    , approvalsDecoder
+    , boardDecoder
+    , cardDecoder
+    , cardItemDecoder
+    , decisionDecoder
+    , decodeCards
+    , decodeRuns
+    , deliveriesDecoder
+    , deliveryDecoder
+    , fieldsForSchema
     , grantDecoder
+    , graphDecoder
+    , heldRunDecoder
+    , inboxDecoder
+    , launchDecoder
+    , orchestratorDecoder
+    , orchestratorsDecoder
+    , proposalDecoder
+    , pullRequestDecoder
+    , refusalDecoder
+    , runDecoder
+    , runDetailDecoder
+    , runsDecoder
+    , saveNoteDecoder
+    , sessionDecoder
+    , spaceListDecoder
+    , startAnswerDecoder
+    , stepDecoder
+    , stepRunDetailDecoder
+    , traceDecoder
+    , transcriptDecoder
     , workflowDecoder
     , workflowsDecoder
     , writeDecoder
-    , cardDecoder
-    , heldRunDecoder
-    , orchestratorsDecoder
-    , proposalDecoder
-    , approvalsDecoder
-    , approvalRefusalFrom
-    , boardDecoder
-    , deliveriesDecoder
-    , deliveryDecoder
-    , pullRequestDecoder
-    , spaceListDecoder
+    , writeOutcomeDecoder
     )
 
 {-| The shapes of the console's `/api` routes (`mnemo-console-in-studio` and
@@ -232,7 +232,8 @@ type alias Write =
 
 
 {-| Whether a gate the run waits on is a question, answered from a schema, or
-an approval. -}
+an approval.
+-}
 type DecisionKind
     = Question
     | Approval
@@ -245,6 +246,7 @@ schema, shown as the empty schema.
 
 `Schema` is a `type`, not an alias: a property of an object schema is itself a
 schema, and Elm refuses a cycle of aliases.
+
 -}
 type Schema
     = Schema
@@ -255,27 +257,31 @@ type Schema
         }
 
 
-{-| The type a schema declares, `"object"` when it declares none. -}
+{-| The type a schema declares, `"object"` when it declares none.
+-}
 schemaType : Schema -> String
 schemaType (Schema details) =
     details.type_
 
 
 {-| The properties an object schema declares, in the order the console gives
-them. -}
+them.
+-}
 schemaProperties : Schema -> List ( String, Schema )
 schemaProperties (Schema details) =
     details.properties
 
 
-{-| The names the schema requires of an answer. -}
+{-| The names the schema requires of an answer.
+-}
 schemaRequired : Schema -> List String
 schemaRequired (Schema details) =
     details.required
 
 
 {-| A field of the answer form, drawn from a schema: its name, a label, and
-whether the schema requires it. -}
+whether the schema requires it.
+-}
 type alias AnswerField =
     { name : String
     , label : String
@@ -350,7 +356,8 @@ type alias StepRunDetail =
 
 
 {-| A grant the step run lists: who asked for the new attempt, when, and the
-note that said what to do differently. -}
+note that said what to do differently.
+-}
 type alias Grant =
     { by : String
     , at : String
@@ -383,7 +390,8 @@ type alias TraceSummary =
 
 {-| The dialog a step run had with the model, read from the trace route: the
 mode the console recorded, why the content is unavailable when it is, and the
-model calls in order. -}
+model calls in order.
+-}
 type alias Trace =
     { key : String
     , mode : Maybe String
@@ -488,7 +496,8 @@ type alias Holder =
     }
 
 
-{-| The last heartbeat of the space's orchestrator node. -}
+{-| The last heartbeat of the space's orchestrator node.
+-}
 type alias Heartbeat =
     { at : String
     , sequence : Int
@@ -560,7 +569,8 @@ type alias Proposal =
     }
 
 
-{-| Who gave an approval, and when. -}
+{-| Who gave an approval, and when.
+-}
 type alias Given =
     { by : String
     , at : String
@@ -675,7 +685,8 @@ type alias Board =
     }
 
 
-{-| What one space holds, as `GET /api/spaces` counts it. -}
+{-| What one space holds, as `GET /api/spaces` counts it.
+-}
 type alias SpaceCounts =
     { nodes : Int
     , runs : Int
@@ -767,14 +778,14 @@ runDecoder =
                 , held = False
                 }
             )
-                (D.field "key" D.string)
-                (D.field "workflow" D.string)
-                (D.field "status" D.string)
-                (D.field "started" D.string)
-                (D.maybe (D.field "ended" D.string))
-                (D.field "step_runs" D.int)
-                (D.field "waiting" D.int)
-                (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
+            (D.field "key" D.string)
+            (D.field "workflow" D.string)
+            (D.field "status" D.string)
+            (D.field "started" D.string)
+            (D.maybe (D.field "ended" D.string))
+            (D.field "step_runs" D.int)
+            (D.field "waiting" D.int)
+            (D.oneOf [ D.field "tokens" tokensDecoder, D.succeed Nothing ])
         )
         (D.maybe (D.field "params" (D.keyValuePairs D.string)))
         (D.oneOf [ D.field "stopped_by" (D.nullable D.string), D.succeed Nothing ])
@@ -935,7 +946,8 @@ grantDecoder =
 
 
 {-| The trace route's answer. Fields the page does not know are ignored and a
-missing optional field is absent; the calls keep the console's order. -}
+missing optional field is absent; the calls keep the console's order.
+-}
 traceDecoder : Decoder Trace
 traceDecoder =
     D.map4 Trace
@@ -1369,7 +1381,8 @@ workflowsDecoder =
         ]
 
 
-{-| The `launch` a start `202` records with the run. -}
+{-| The `launch` a start `202` records with the run.
+-}
 launchDecoder : Decoder Launch
 launchDecoder =
     D.map2 Launch
@@ -1405,7 +1418,8 @@ refusalDecoder =
 {-| A JSON schema of the answer form of a question or the null schema of an
 approval, decoded lazily so a property of a schema can be another schema. The
 `type` defaults to `object`, the `required` list to empty, the `properties`
-map to empty, and a missing `item_type` to `null`. -}
+map to empty, and a missing `item_type` to `null`.
+-}
 schemaFrom : String -> List String -> List ( String, Schema ) -> Maybe String -> Schema
 schemaFrom type_ required properties itemType =
     Schema { type_ = type_, required = required, properties = properties, itemType = itemType }
@@ -1494,20 +1508,27 @@ emptySchema =
 
 {-| The answer form of a question, one field per schema property the person
 can fill: a string property, an array of strings, or an object's own string
-properties, each marked required when the schema requires it. -}
+properties, each marked required when the schema requires it.
+-}
 fieldsForSchema : Schema -> List AnswerField
 fieldsForSchema schema =
     List.concatMap
-        (\(name, fieldSchema) ->
+        (\( name, fieldSchema ) ->
             let
-                required = List.member name (schemaRequired schema)
+                required =
+                    List.member name (schemaRequired schema)
             in
             case fieldSchema of
                 Schema _ ->
                     case schemaType fieldSchema of
-                        "string" -> [ AnswerField name (humanize name) required ]
-                        "array" -> [ AnswerField name (humanize name) required ]
-                        _ -> []
+                        "string" ->
+                            [ AnswerField name (humanize name) required ]
+
+                        "array" ->
+                            [ AnswerField name (humanize name) required ]
+
+                        _ ->
+                            []
         )
         (schemaProperties schema)
 
@@ -1529,7 +1550,8 @@ humanize name =
 
 
 {-| Who gave an approval and when, as the list, the board and a `409` carry
-it. -}
+it.
+-}
 givenDecoder : Decoder Given
 givenDecoder =
     D.map2 Given
@@ -1539,7 +1561,8 @@ givenDecoder =
 
 {-| One declared approval: its id, its label, the step it gates, who gave it
 (or nothing), and whether the delivery reached it. The list answer omits
-`reached`, so it decodes as false there. -}
+`reached`, so it decodes as false there.
+-}
 approvalDecoder : Decoder DeclaredApproval
 approvalDecoder =
     D.map5 DeclaredApproval
@@ -1593,7 +1616,8 @@ deliveryTailDecoder =
         pullRequestsDecoder
 
 
-{-| One linked pull request. `url` is `null` when the console knows no link. -}
+{-| One linked pull request. `url` is `null` when the console knows no link.
+-}
 pullRequestDecoder : Decoder PullRequest
 pullRequestDecoder =
     D.map6 PullRequest
@@ -1606,7 +1630,8 @@ pullRequestDecoder =
 
 
 {-| The `pull_requests` of a delivery or a board; none from a console that
-does not serve the field. -}
+does not serve the field.
+-}
 pullRequestsDecoder : Decoder (List PullRequest)
 pullRequestsDecoder =
     D.oneOf
@@ -1734,7 +1759,8 @@ spaceEntryDecoder =
         (D.field "hint" (D.nullable D.string))
 
 
-{-| The `GET /api/spaces` answer (`console-delivery-links-spaces`). -}
+{-| The `GET /api/spaces` answer (`console-delivery-links-spaces`).
+-}
 spaceListDecoder : Decoder SpaceList
 spaceListDecoder =
     D.map3 SpaceList
@@ -1744,7 +1770,8 @@ spaceListDecoder =
 
 
 {-| The person an approval refusal names, from the body's `given`, its top-level
-`by`/`at`, or its `recorded` object. -}
+`by`/`at`, or its `recorded` object.
+-}
 refusalGivenDecoder : Decoder (Maybe Given)
 refusalGivenDecoder =
     D.oneOf
@@ -1760,7 +1787,8 @@ refusalGivenDecoder =
 
 
 {-| The declared approvals a `404` names, as ids: a list of strings or a list
-of objects with an `id`. -}
+of objects with an `id`.
+-}
 declaredDecoder : Decoder (List String)
 declaredDecoder =
     D.oneOf
@@ -1786,7 +1814,8 @@ approvalRefusalDecoder =
 
 
 {-| A refusal read from the body of a `4xx`/`5xx` answer: the status the page
-read, the console's message, who gave it first, and the declared approvals. -}
+read, the console's message, who gave it first, and the declared approvals.
+-}
 approvalRefusalFrom : Int -> String -> ApprovalRefusal
 approvalRefusalFrom status body =
     case D.decodeString approvalRefusalDecoder body of

@@ -18,6 +18,7 @@ the fields the chosen workflow's parameters draw.
 
 The start itself is never optimistic (decision 7): `StartState` holds what the
 console answered, and the view changes only when `GotStart` arrives.
+
 -}
 
 import Dict exposing (Dict)
@@ -25,7 +26,8 @@ import Mnemo.Decode exposing (Refusal, StartAnswer, WorkflowEntry)
 
 
 {-| What the panel knows about the last start: nothing sent, one write in
-flight, the console's `202` (and its run), its refusal, or no answer at all. -}
+flight, the console's `202` (and its run), its refusal, or no answer at all.
+-}
 type StartState
     = Idle
     | Sending
@@ -62,8 +64,8 @@ initial =
 
 
 {-| Every non-`GET` request the panel can produce. The page starts a run and
-nothing else: it never cancels, resumes or retries one (`mnemo-workbench`, *A
-start or an answer is refused*).
+nothing else: it never cancels, resumes or retries one (`mnemo-workbench`, _A
+start or an answer is refused_).
 -}
 requests : List String
 requests =
@@ -72,7 +74,8 @@ requests =
 
 {-| The console's configuration order, with the workflows a person may start
 first and the ones it would refuse, with their reason, after them. The order
-inside each group is the one the console gives. -}
+inside each group is the one the console gives.
+-}
 orderedWorkflows : List WorkflowEntry -> List WorkflowEntry
 orderedWorkflows entries =
     let
@@ -92,7 +95,8 @@ chosenEntry state =
 {-| The fields the chosen workflow's parameters draw, filled from the prompt:
 `change` with the suggested kebab-case name, `idea` with the prompt for a
 workflow that asks for an idea (`openspec-release`), `topic` with the prompt
-for one that asks for a topic (`mnemo-plan`), every other parameter empty. -}
+for one that asks for a topic (`mnemo-plan`), every other parameter empty.
+-}
 fieldsFor : { params : List String, prompt : String } -> Dict String String
 fieldsFor config =
     let
@@ -113,7 +117,6 @@ fieldsFor config =
                         config.prompt
 
                     else
-
                         ""
 
                 _ ->
@@ -125,7 +128,8 @@ fieldsFor config =
 
 
 {-| A kebab-case change name from the prompt: lower-case ASCII letters, digits
-and single hyphens, no leading or trailing hyphen and no repeated hyphen. -}
+and single hyphens, no leading or trailing hyphen and no repeated hyphen.
+-}
 suggestName : String -> String
 suggestName prompt =
     prompt
@@ -166,7 +170,8 @@ dropTrailingHyphen name =
 
 {-| The start's parameters, in the order the workflow declares them, with the
 value the person typed or left empty. The console validates them; the page
-only refuses to post a blank one. -}
+only refuses to post a blank one.
+-}
 startParams : State -> List ( String, String )
 startParams state =
     case chosenEntry state of
@@ -178,7 +183,8 @@ startParams state =
 
 
 {-| A start is ready when a workflow is chosen and available, every declared
-parameter is filled, the person typed a name and no write is in flight. -}
+parameter is filled, the person typed a name and no write is in flight.
+-}
 startReady : State -> Bool
 startReady state =
     not (isSending state.start)

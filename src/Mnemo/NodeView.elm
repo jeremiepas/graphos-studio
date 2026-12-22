@@ -78,7 +78,8 @@ progress steps maybeStep =
 
 {-| The node view for the selected node. Escape in it closes it; the key is
 handled here and not on the document, so Escape in a text field of a form keeps
-its meaning elsewhere. -}
+its meaning elsewhere.
+-}
 view : Model -> Html Msg
 view model =
     div
@@ -142,7 +143,8 @@ viewHeader model =
 
 
 {-| What the graph says of the node, and its status as a text so it is never
-colour alone. -}
+colour alone.
+-}
 viewMeta : Model -> List (Html Msg)
 viewMeta model =
     case stepOfModel model of
@@ -170,7 +172,8 @@ viewMeta model =
 
 {-| The attempts and items of the step, the shown one marked. A step without a
 step run says it has not run; the latest attempt is shown by default and any
-other can be selected. -}
+other can be selected.
+-}
 viewAttempts : Model -> List (Html Msg)
 viewAttempts model =
     case stepOfModel model of
@@ -230,7 +233,8 @@ viewAttempt model record =
 
 
 {-| The sections of the shown step run. A read that failed keeps the head, the
-attempts and the rail, and shows the notice with its retry. -}
+attempts and the rail, and shows the notice with its retry.
+-}
 viewBody : Model -> List (Html Msg)
 viewBody model =
     case model.stepRunNotice of
@@ -263,7 +267,8 @@ viewBody model =
 
 {-| The rail of actions on the right of the node view, in the fixed order, each
 with a help text. A control already pending disables the actions that post one;
-Debug stays reachable. -}
+Debug stays reachable.
+-}
 viewRail : Model -> Html Msg
 viewRail model =
     case ( model.runDetail, stepOfModel model ) of
@@ -313,7 +318,8 @@ every action that posts or asks a control, not Debug. Stop, Rerun and Negotiate
 open the panel that asks for the name, the reason or the note, so they are
 pressed before those are typed: the confirmation inside the panel is what waits
 for them. Accept and Answer need the form of the decision to be ready, and are
-not offered again once the console answered or refused that write. -}
+not offered again once the console answered or refused that write.
+-}
 actionEnabled : Model -> NodeActions.Action -> Bool
 actionEnabled model action =
     let
@@ -385,7 +391,8 @@ actionEnabled model action =
                 && not settled
                 && (case decision of
                         Just item ->
-                            item.kind == Decode.Question
+                            item.kind
+                                == Decode.Question
                                 && canWrite model (Thread.answerFields item) (Thread.draftFor item.stepRun model.thread)
 
                         Nothing ->
@@ -394,7 +401,8 @@ actionEnabled model action =
 
 
 {-| The answer to a control whose panel is closed: a refusal or a failure
-stays in view beside the rail so the person can read the console's reason. -}
+stays in view beside the rail so the person can read the console's reason.
+-}
 viewLooseOutcome : Model -> Decode.Run -> List (Html Msg)
 viewLooseOutcome model run =
     case model.runControl.target of
@@ -476,7 +484,8 @@ viewStopPanel model detail =
 
 {-| Rerun, or Negotiate when `withNote`, on the step of the node: the steps the
 rerun reopens are listed before the confirmation, and Negotiate requires the
-note that says what to do differently. -}
+note that says what to do differently.
+-}
 viewSendBackPanel : Model -> Decode.RunDetail -> Decode.Step -> Bool -> List (Html Msg)
 viewSendBackPanel model detail step withNote =
     let
@@ -583,7 +592,8 @@ viewSendBackPanel model detail step withNote =
 {-| Retry with a note on the failed step of the node: the reason and the last
 lines of the failed attempt's log are shown above the note, so the person can
 say what went wrong or what to try instead. The note reaches `llm` steps as the
-previous note; a command step receives it once poc-graphos #93 lands. -}
+previous note; a command step receives it once poc-graphos #93 lands.
+-}
 viewRetryPanel : Model -> Decode.RunDetail -> Decode.Step -> List (Html Msg)
 viewRetryPanel model detail step =
     let
@@ -673,7 +683,8 @@ viewRetryPanel model detail step =
 
 
 {-| The last lines of a step run's log: standard error when it has any, else
-standard output. -}
+standard output.
+-}
 logTail : Decode.StepRunLog -> String
 logTail log =
     let
@@ -693,7 +704,8 @@ logTail log =
         |> String.join "\n"
 
 
-{-| What the console answered to the control of this panel, in words. -}
+{-| What the console answered to the control of this panel, in words.
+-}
 viewPhase : Model -> Decode.Run -> RunControl.Target -> List (Html Msg)
 viewPhase model run target =
     case RunControl.phaseFor run.key target model.runControl of
@@ -795,7 +807,8 @@ nodeOfModel model =
 decision in the run's inbox. An approval shows what is approved, then the name
 field and Approve; a question shows the form of its answer schema, then the name
 field and the answer control. The rail's Accept and Answer press the same
-write. -}
+write.
+-}
 viewDecisionSection : Model -> Html Msg
 viewDecisionSection model =
     case shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
@@ -1000,7 +1013,8 @@ row name value =
 
 
 {-| The grants the step run lists: who asked for it, when, and the note. A
-step run with no grant says nothing. -}
+step run with no grant says nothing.
+-}
 viewGrants : Decode.StepRunDetail -> Html Msg
 viewGrants detail =
     case detail.grants of

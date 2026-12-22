@@ -209,6 +209,7 @@ heartbeatAge now time =
         |> Format.millisFromIso
         |> Maybe.map
             (\thenMillis ->
-                (Time.posixToMillis now - thenMillis) // 1000
+                (Time.posixToMillis now - thenMillis)
+                    // 1000
                     |> Format.describeAge
             )

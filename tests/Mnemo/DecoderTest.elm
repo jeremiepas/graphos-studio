@@ -654,7 +654,6 @@ suite =
                         Ok _ ->
                             Expect.fail "a renamed summary field still decoded"
             ]
-
         , describe "deliveries"
             [ test "the emitted list: SOL-1 at lc with w3 given, SOL-2 at wt with w3 pending" <|
                 \_ ->
@@ -716,7 +715,7 @@ suite =
                                         , \_ -> Expect.equal (Just { by = "Jeremie", at = "2026-12-01T10:07:23Z" }) (List.head first.approvals |> Maybe.andThen .given)
                                         , \_ -> Expect.equal "SOL-2" second.workflow
                                         , \_ -> Expect.equal Nothing (List.head second.approvals |> Maybe.andThen .given)
-                                        , \_ -> Expect.equal ["the pull request #14 has a failed check"] second.blockers
+                                        , \_ -> Expect.equal [ "the pull request #14 has a failed check" ] second.blockers
                                         , \_ -> Expect.equal Nothing third.linear
                                         , \_ -> Expect.equal Nothing fourth.current
                                         ]
@@ -831,7 +830,7 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal 404 refusal.status
-                        , \_ -> Expect.equal ["w3"] refusal.declared
+                        , \_ -> Expect.equal [ "w3" ] refusal.declared
                         , \_ -> Expect.equal Nothing refusal.given
                         , \_ ->
                             Expect.equal
@@ -920,6 +919,7 @@ suite =
                                         (Just "The tool returned the file.")
                                 ]
                                 ()
+
                         Err err ->
                             Expect.fail err
             , test "a mode without content: no call and the console's reason" <|
@@ -932,6 +932,7 @@ suite =
                                 , \_ -> Expect.equal (value.unavailable /= Nothing) True
                                 ]
                                 ()
+
                         Err err ->
                             Expect.fail err
             , test "a trace with no call decodes to an empty list" <|
@@ -944,6 +945,7 @@ suite =
                                 , \_ -> Expect.equal value.unavailable Nothing
                                 ]
                                 ()
+
                         Err err ->
                             Expect.fail err
             , test "a renamed key field fails the decoder" <|

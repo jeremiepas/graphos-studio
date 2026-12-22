@@ -11,11 +11,11 @@ import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
-import Mnemo.State as State
 import Mnemo.Decode as Decode exposing (Orchestrator, Run, Session)
 import Mnemo.Fixtures as Fixtures
 import Mnemo.Format as Format
 import Mnemo.Orchestrator as Orchestrator
+import Mnemo.State as State
 import Test exposing (Test, describe, test)
 import Test.Html.Event as Event
 import Test.Html.Query as Query
@@ -32,8 +32,8 @@ session =
 runsFixture : List Run
 runsFixture =
     D.decodeString Decode.runsDecoder Fixtures.runsJson
-        |> Result.map (Decode.decodeRuns)
-        |> Result.map (.runs)
+        |> Result.map Decode.decodeRuns
+        |> Result.map .runs
         |> Result.withDefault []
 
 

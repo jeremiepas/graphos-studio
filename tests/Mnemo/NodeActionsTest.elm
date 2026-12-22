@@ -108,13 +108,17 @@ suite =
             , test "a waiting approval offers Stop, Accept and Debug" <|
                 \_ ->
                     Expect.equal [ Stop, Accept, Debug ]
-                        (actions "waiting" "waiting" [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
+                        (actions "waiting"
+                            "waiting"
+                            [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
                             (oneDecision Decode.Approval "b" "run|poc|w")
                         )
             , test "a waiting question offers Stop, Answer and Debug" <|
                 \_ ->
                     Expect.equal [ Stop, Answer, Debug ]
-                        (actions "waiting" "waiting" [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
+                        (actions "waiting"
+                            "waiting"
+                            [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
                             (oneDecision Decode.Question "b" "run|poc|w")
                         )
             , test "a pending node of a stopped run offers Run and Debug" <|
@@ -151,13 +155,17 @@ suite =
             , test "a waiting item of another step is not this node's decision" <|
                 \_ ->
                     Expect.equal [ Stop, Debug ]
-                        (actions "waiting" "waiting" [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
+                        (actions "waiting"
+                            "waiting"
+                            [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
                             (oneDecision Decode.Approval "other" "run|poc|w")
                         )
             , test "a waiting item of another run is not this node's decision" <|
                 \_ ->
                     Expect.equal [ Stop, Debug ]
-                        (actions "waiting" "waiting" [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
+                        (actions "waiting"
+                            "waiting"
+                            [ stepRunWith "steprun|poc|w/b/-/1" "waiting" ]
                             (oneDecision Decode.Approval "b" "run|poc|other")
                         )
             , test "a recorded decision offers Run while the step still waits" <|

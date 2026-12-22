@@ -14,8 +14,8 @@ import Mnemo.Chat as Chat
 import Mnemo.DebugView as DebugView
 import Mnemo.Decode as Decode exposing (Graph)
 import Mnemo.Format as Format
-import Mnemo.NodeView as NodeView
 import Mnemo.Layout as Layout
+import Mnemo.NodeView as NodeView
 import Mnemo.Parts exposing (noticeText, viewNotice)
 import Mnemo.Proposal as Proposal
 import Mnemo.RunControl as RunControl
@@ -213,7 +213,6 @@ viewGraph model graph =
 
         inspectorOpen =
             model.selectedStep /= Nothing
-
     in
     div []
         [ div [ A.class "mnemo-detail-title" ]

@@ -1,6 +1,7 @@
 module GraphTest exposing (suite)
 
-{-| graph-json-contract decoding, aggregate synthesis, traversal, identity. -}
+{-| graph-json-contract decoding, aggregate synthesis, traversal, identity.
+-}
 
 import Dict
 import Expect

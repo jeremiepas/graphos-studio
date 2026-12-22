@@ -1,9 +1,12 @@
 port module Mnemo.Api exposing
-    ( Error(..)
+    ( ApprovalOutcome(..)
+    , BacklogOutcome(..)
+    , ConfigAnswer
+    , Error(..)
+    , OrchestratorWrite
     , RunList
-    , copyString
     , StartOutcome(..)
-    , ApprovalOutcome(..)
+    , WriteOutcomeOf(..)
     , WriteResult
     , answerBody
     , answerQuestion
@@ -12,30 +15,19 @@ port module Mnemo.Api exposing
     , approveDelivery
     , approveGate
     , approveRoute
+    , beatOrchestrator
+    , copyString
     , deliveryApproval
     , deliveryApprovalRoute
-    , OrchestratorWrite
-    , beatOrchestrator
-    , ConfigAnswer
-    , getConfig
-    , postConfig
-    , getDeliveries
-    , getBacklog
-    , startFromBacklog
-    , BacklogOutcome(..)
-    , queueBody
     , getApprovals
-    , sendApproval
-    , WriteOutcomeOf(..)
+    , getBacklog
+    , getConfig
+    , getDeliveries
     , getDelivery
     , getGraph
-    , getOrchestrators
-    , orchestratorWrite
-    , startOrchestrator
-    , stopOrchestrator
-    , writes
     , getInbox
     , getOrchestrator
+    , getOrchestrators
     , getProposal
     , getRun
     , getRuns
@@ -44,15 +36,23 @@ port module Mnemo.Api exposing
     , getStepRun
     , getStepRunTranscript
     , getTrace
-    , transcriptUrl
     , getWorkflows
+    , orchestratorWrite
+    , postConfig
+    , queueBody
     , rerun
     , retryWithNote
     , saveNote
     , saveTheme
     , selectSpace
+    , sendApproval
     , startBody
+    , startFromBacklog
+    , startOrchestrator
     , startRun
+    , stopOrchestrator
+    , transcriptUrl
+    , writes
     )
 
 {-| The console's `/api` client. Every read keeps the same-origin session
@@ -60,14 +60,15 @@ cookie; the writes are the session's space selection (`X-CSRF-Token`), the
 note and its tags on the same route, and the writes of `mnemo-new-proposal`
 (`mnemo-workbench`): the start of a run through `POST /api/runs`, and the
 answer or approval of a question or gate through the console's own write
-route, each with the session's `X-CSRF-Token` and no credential. -}
+route, each with the session's `X-CSRF-Token` and no credential.
+-}
 
 import Http
 import Json.Decode as D
 import Json.Encode as E
 import Mnemo.ApprovalData as ApprovalData
 import Mnemo.BacklogData as BacklogData
-import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
+import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
 import Mnemo.RunControl as RunControl
 import Task
 import Url
@@ -342,7 +343,8 @@ deliveryRoute issue =
 
 
 {-| The console's own approval route: `POST
-/api/deliveries/<issue>/approvals/<approval>`. -}
+/api/deliveries/<issue>/approvals/<approval>`.
+-}
 deliveryApprovalRoute : String -> String -> String
 deliveryApprovalRoute issue approval =
     deliveryRoute issue ++ "/approvals/" ++ Url.percentEncode approval
@@ -389,7 +391,8 @@ getProposal key toMsg =
 
 {-| The dialog of a step run, read on demand when Debug opens or the shown step
 run changes (`GET /api/step-runs/<step-run>/trace`). A read: it is not in
-`writes`. A console that does not serve the route answers `404`. -}
+`writes`. A console that does not serve the route answers `404`.
+-}
 getTrace : String -> (Result Error Decode.Trace -> msg) -> Cmd msg
 getTrace key toMsg =
     Http.get
@@ -411,7 +414,8 @@ transcriptUrl key after =
     "/api/step-runs/" ++ Url.percentEncode key ++ "/transcript?after=" ++ String.fromInt after
 
 
-{-| One page of a step run's transcript: the turns from index `after`. -}
+{-| One page of a step run's transcript: the turns from index `after`.
+-}
 getStepRunTranscript : String -> Int -> (Result Error Decode.Transcript -> msg) -> Cmd msg
 getStepRunTranscript key after toMsg =
     Http.get
@@ -461,13 +465,14 @@ saveNote config toMsg =
             , Http.header "Accept" "application/json"
             ]
         , url = "/api/session/space"
-        , body = Http.jsonBody
-            (E.object
-                [ ( "space", E.string config.space )
-                , ( "note", noteField config.note )
-                , ( "tags", E.list E.string config.tags )
-                ]
-            )
+        , body =
+            Http.jsonBody
+                (E.object
+                    [ ( "space", E.string config.space )
+                    , ( "note", noteField config.note )
+                    , ( "tags", E.list E.string config.tags )
+                    ]
+                )
         , expect = expectJson Decode.saveNoteDecoder toMsg
         , timeout = Nothing
         , tracker = Nothing
@@ -486,6 +491,8 @@ Studio already reads, so both pages open in the same theme. The boot glue wraps
 the write in try/catch: a browser without storage does not fail the page.
 -}
 port saveTheme : String -> Cmd msg
+
+
 {-| The result of a write of a question or gate: the status the console read,
 its message when it says one, and the author and time it recorded. A `200`
 records the author and the time; a `409` names the decision that won and its
@@ -496,7 +503,8 @@ type alias WriteResult =
 
 
 {-| The two answers a start of a run can take: the console accepted (`202`,
-the run and its launch), or it refused with a status and what it said. -}
+the run and its launch), or it refused with a status and what it said.
+-}
 type StartOutcome
     = Accepted Decode.StartAnswer
     | Refused Decode.Refusal
@@ -517,7 +525,8 @@ approveRoute stepRun =
 
 
 {-| The start's body, no key beyond `workflow`, `params` and `by`: the body
-`POST /api/runs` takes, the `by` the person typed. -}
+`POST /api/runs` takes, the `by` the person typed.
+-}
 startBody : { workflow : String, params : List ( String, String ), by : String } -> E.Value
 startBody config =
     E.object
@@ -528,7 +537,8 @@ startBody config =
 
 
 {-| A form field, URL-encoded: the console's write routes read a URL-encoded
-body, as its pages post it. -}
+body, as its pages post it.
+-}
 formField : ( String, String ) -> String
 formField ( name, value ) =
     Url.percentEncode name ++ "=" ++ Url.percentEncode value
@@ -542,7 +552,8 @@ answerBody config =
     String.join "&" (List.map formField (config.answer ++ [ ( "by", config.by ) ]))
 
 
-{-| The body an approval carries: the `by` of the person who approves. -}
+{-| The body an approval carries: the `by` of the person who approves.
+-}
 approveBody : { by : String } -> String
 approveBody config =
     String.join "&" [ formField ( "by", config.by ) ]
@@ -555,7 +566,8 @@ writeResultDecoder =
 
 {-| The `GET /api/workflows` read: for the selected space, the startable
 workflows in the order the console gives them. A console that does not serve
-the route answers `404`, which the page shows as "not served". -}
+the route answers `404`, which the page shows as "not served".
+-}
 getWorkflows : (Result Error (List Decode.WorkflowEntry) -> msg) -> Cmd msg
 getWorkflows toMsg =
     Http.get
@@ -596,7 +608,8 @@ expectStart toMsg =
 
 
 {-| The refusal a start took, from the body when the console said one, from
-the status alone when it said nothing. -}
+the status alone when it said nothing.
+-}
 refusalOf : Int -> String -> Decode.Refusal
 refusalOf status body =
     case D.decodeString Decode.refusalDecoder body of
@@ -609,7 +622,8 @@ refusalOf status body =
 
 {-| The write of a start of a run: `POST /api/runs` with the session's
 `X-CSRF-Token`, the workflow, its parameters and the `by`. A `202` answers the
-run and its launch; every refusal is a status and what the console said. -}
+run and its launch; every refusal is a status and what the console said.
+-}
 startRun :
     { csrf : String, workflow : String, params : List ( String, String ), by : String }
     -> (Result Error StartOutcome -> msg)
@@ -655,7 +669,8 @@ expectWrite toMsg =
                     Ok (written 200 body)
 
 
-{-| What a write recorded, from the body when the console said one. -}
+{-| What a write recorded, from the body when the console said one.
+-}
 written : Int -> String -> WriteResult
 written status body =
     case D.decodeString writeResultDecoder body of
@@ -668,7 +683,8 @@ written status body =
 
 {-| The write of a question's answer, on the console's own route for the gate
 the run waits on, with the session's `X-CSRF-Token`. An item is answered only
-after the console answered `200`. -}
+after the console answered `200`.
+-}
 answerQuestion :
     { csrf : String, stepRun : String, answer : List ( String, String ), by : String }
     -> (Result Error WriteResult -> msg)
@@ -689,7 +705,8 @@ answerQuestion config toMsg =
 
 
 {-| The write of an approval, on the console's own route for the gate, with
-the session's `X-CSRF-Token`. -}
+the session's `X-CSRF-Token`.
+-}
 approveGate :
     { csrf : String, stepRun : String, by : String }
     -> (Result Error WriteResult -> msg)
@@ -1077,14 +1094,16 @@ getBacklog toMsg =
 
 
 {-| What the console answered to a Start or Queue from the backlog: `202` with
-the run (and its launch, `null` when queued), or a refusal. -}
+the run (and its launch, `null` when queued), or a refusal.
+-}
 type BacklogOutcome
     = BacklogAccepted BacklogData.Started
     | BacklogRefused Decode.Refusal
 
 
 {-| The queued start's body: the start's body and `"queue": true`. The console
-stores the run `stopped` by `queued` and launches nothing. -}
+stores the run `stopped` by `queued` and launches nothing.
+-}
 queueBody : { workflow : String, params : List ( String, String ), by : String } -> E.Value
 queueBody config =
     E.object
@@ -1096,7 +1115,8 @@ queueBody config =
 
 
 {-| Start or queue a workflow of the backlog through the one route of the New
-proposal panel, `POST /api/runs`, with the session's `X-CSRF-Token`. -}
+proposal panel, `POST /api/runs`, with the session's `X-CSRF-Token`.
+-}
 startFromBacklog :
     { csrf : String, workflow : String, params : List ( String, String ), by : String, queue : Bool }
     -> (Result Error BacklogOutcome -> msg)

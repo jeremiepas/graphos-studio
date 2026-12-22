@@ -92,6 +92,12 @@ jobs:
       - name: Lint (elm-review)
         run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm" "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm-review" -c elm-review
 
+      # An Elm file that elm-format would change fails here (formatting-only
+      # diffs bury the real change in review). elm-format 0.8.8 reads no config
+      # file; `--elm-version=0.19` is the value that covers the 0.19.2 in elm.json.
+      - name: Format (elm-format --validate)
+        run: nix shell "github:NixOS/nixpkgs/${NIXPKGS_REV}#elmPackages.elm-format" -c elm-format --validate --elm-version=0.19 src tests
+
       - name: Fixture drift check (graph.json vs Fixtures.fixtureJson)
         run: .scripts/fixture-drift-check.sh
 

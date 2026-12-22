@@ -694,7 +694,8 @@ suite =
 
                         refused =
                             App.update
-                                (State.GotDeliveryApproval "SOL-2" "w3"
+                                (State.GotDeliveryApproval "SOL-2"
+                                    "w3"
                                     (Ok (Api.RefusedApproval (Decode.approvalRefusalFrom 409 Fixtures.deliveryApproveGivenJson)))
                                 )
                                 sending
@@ -740,7 +741,8 @@ suite =
 
                         refused =
                             App.update
-                                (State.GotDeliveryApproval "SOL-2" "w3"
+                                (State.GotDeliveryApproval "SOL-2"
+                                    "w3"
                                     (Ok (Api.RefusedApproval (Decode.approvalRefusalFrom 404 Fixtures.deliveryApproveUnknownJson)))
                                 )
                                 sending

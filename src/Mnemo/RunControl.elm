@@ -16,11 +16,11 @@ module Mnemo.RunControl exposing
     , phaseFor
     , requeueAvailability
     , requeueSemantics
+    , rerunRequest
+    , rerunRoute
     , retryAvailability
     , retryRequest
     , retryRoute
-    , rerunRequest
-    , rerunRoute
     , stepAvailability
     , targetKey
     , writeSpaceHint
@@ -287,7 +287,8 @@ retryAvailability given =
         Offered
 
 
-{-| The route of a control of the whole run: Stop cancels, Run resumes. -}
+{-| The route of a control of the whole run: Stop cancels, Run resumes.
+-}
 controlRoute : Target -> String -> String
 controlRoute target run =
     case target of

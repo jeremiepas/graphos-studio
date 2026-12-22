@@ -18,7 +18,8 @@ import Mnemo.State exposing (Model, Msg(..))
 import Studio.DesignSystem.Components as UI
 
 
-{-| The nav label: the count appears as soon as a read answered. -}
+{-| The nav label: the count appears as soon as a read answered.
+-}
 navLabel : Model -> String
 navLabel model =
     case Approvals.count model.approvals of

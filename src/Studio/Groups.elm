@@ -75,7 +75,8 @@ newGroup name query color =
     { name = name, query = query, color = color, scope = Nothing, hidden = False, isolated = False }
 
 
-{-| Does a node belong to a group? -}
+{-| Does a node belong to a group?
+-}
 type alias Membership =
     Group -> Node -> Bool
 
@@ -470,7 +471,8 @@ groupDecoder =
         (D.oneOf [ D.field "isolated" D.bool, D.succeed False ])
 
 
-{-| Decode a group set; a version other than 1 is refused, as the server does. -}
+{-| Decode a group set; a version other than 1 is refused, as the server does.
+-}
 decodeSet : D.Value -> Result D.Error (List Group)
 decodeSet =
     D.decodeValue

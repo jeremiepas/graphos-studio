@@ -101,11 +101,12 @@ The individual commands remain available:
 # devenv provides elm 0.19.2, elm-test, elm-format, elm-review:
 elm make src/Main.elm --optimize --output=public/studio.js
 elm-test
+elm-format --validate --elm-version=0.19 src tests   # CI gate; `--yes` instead of `--validate` rewrites
 python3 -m http.server --bind 127.0.0.1 -d public 8090   # → http://127.0.0.1:8090
 ```
 
 `devenv` tasks mirror CI: `devenv tasks run studio:ci` (both Elm entries,
-tests, `elm-review`, fixture drift, the Mnemo entry check, the tweak lane
+tests, `elm-review`, `elm-format --validate`, fixture drift, the Mnemo entry check, the tweak lane
 checks and token lint). The Haskell package tests with
 `devenv tasks run openspec-view:test` (or `cd openspec-view && cabal test`).
 

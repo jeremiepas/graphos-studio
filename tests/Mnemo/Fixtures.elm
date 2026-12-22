@@ -1,23 +1,38 @@
 module Mnemo.Fixtures exposing
     ( approvalsJson
     , backlogJson
+    , configApplyJson
+    , configApplyReadOnlyJson
+    , configApplyWrittenNotRecordedJson
+    , configPreviewInvalidJson
+    , configPreviewJson
+    , configPreviewRestartNoneJson
+    , configPreviewTwoScopesJson
+    , configRefusalInvalidJson
+    , configRefusalUnknownPathJson
+    , consoleConfigJson
+    , controlCancelJson
+    , controlRerunJson
+    , controlResumeJson
+    , deliveriesJson
+    , deliveryApproveGivenJson
+    , deliveryApproveJson
+    , deliveryApproveUnknownJson
+    , deliveryJson
+    , deliveryPendingJson
     , graphJson
-    , transcriptJson
-    , transcriptLiveJson
-    , transcriptNoneJson
-    , orchestratorsJson
-    , orchestratorsRealJson
-    , orchestratorsThreeCasesJson
-    , orchestratorsOneBadItemJson
-    , writeStartJson
-    , writeStopJson
-    , writeBeatRefusedJson
     , inboxJson
     , orchestratorGoneJson
     , orchestratorLiveJson
     , orchestratorNeverJson
     , orchestratorWordsJson
+    , orchestratorsJson
+    , orchestratorsOneBadItemJson
+    , orchestratorsRealJson
+    , orchestratorsThreeCasesJson
     , proposalJson
+    , runGraphJson
+    , runHeldJson
     , runJson
     , runNoTokensJson
     , runsJson
@@ -26,6 +41,7 @@ module Mnemo.Fixtures exposing
     , runsWithParamsJson
     , sessionJson
     , sessionMnemoJson
+    , spacesJson
     , startBusyJson
     , startJson
     , startLaunchFailedJson
@@ -36,33 +52,17 @@ module Mnemo.Fixtures exposing
     , startNotStartableJson
     , startParameterMissingJson
     , stepRunJson
+    , stepRunLinksJson
     , stepRunProposalJson
-    , workflowsJson
-    , deliveriesJson
-    , deliveryJson
-    , deliveryApproveJson
-    , deliveryApproveGivenJson
-    , deliveryApproveUnknownJson
-    , controlRerunJson
-    , controlCancelJson
-    , controlResumeJson
-    , runHeldJson
-    , runGraphJson
     , stepRunTraceJson
     , stepRunTraceSizesJson
-    , stepRunLinksJson
-    , deliveryPendingJson
-    , spacesJson
-    , consoleConfigJson
-    , configPreviewJson
-    , configPreviewTwoScopesJson
-    , configPreviewInvalidJson
-    , configPreviewRestartNoneJson
-    , configApplyJson
-    , configRefusalInvalidJson
-    , configRefusalUnknownPathJson
-    , configApplyReadOnlyJson
-    , configApplyWrittenNotRecordedJson
+    , transcriptJson
+    , transcriptLiveJson
+    , transcriptNoneJson
+    , workflowsJson
+    , writeBeatRefusedJson
+    , writeStartJson
+    , writeStopJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and

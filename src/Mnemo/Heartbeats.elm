@@ -11,8 +11,6 @@ module Mnemo.Heartbeats exposing
     , controlFor
     , controlText
     , countsText
-    , title
-    , stateText
     , data
     , empty
     , fail
@@ -22,8 +20,10 @@ module Mnemo.Heartbeats exposing
     , isSending
     , liveText
     , notServed
+    , stateText
     , statusTone
     , summary
+    , title
     )
 
 {-| The Heartbeats view's state, the one-line facts of an orchestrator card,
@@ -165,7 +165,8 @@ holderOffers control card =
         |> Maybe.withDefault False
 
 
-{-| What labels an item: its entry's name, or its space when it has no entry. -}
+{-| What labels an item: its entry's name, or its space when it has no entry.
+-}
 title : Card -> String
 title card =
     Maybe.withDefault card.space card.name
@@ -403,7 +404,8 @@ liveText card =
 
 
 {-| The console's own word for the state of an entry (`starting`, `waiting`,
-`given_up`, `stopped`, `live`, `never_started`), when the space has an entry. -}
+`given_up`, `stopped`, `live`, `never_started`), when the space has an entry.
+-}
 stateText : Card -> Maybe String
 stateText card =
     card.state
@@ -447,7 +449,8 @@ age now time =
         |> Format.millisFromIso
         |> Maybe.map
             (\thenMillis ->
-                (Time.posixToMillis now - thenMillis) // 1000
+                (Time.posixToMillis now - thenMillis)
+                    // 1000
                     |> Format.describeAge
             )
 

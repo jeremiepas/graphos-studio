@@ -37,6 +37,7 @@ JGF envelope (`graphos.code-knowledge-graph`), whose nodes/edges carry their
 data under `metadata` and whose analysis sections live under
 `graph.metadata.graphos`. The studio contract test (AVI-1071) decodes the
 real binary output; the flat shape stays for the offline unit tests.
+
 -}
 
 import Bitwise
@@ -384,8 +385,9 @@ assembleGraph nodes edges aggregates labels =
     (`graphos.code-knowledge-graph`: `nodes` object keyed by id under
     `graph`, graphos analysis data under `graph.metadata.graphos`).
 
-  `community_aggregates` and `community_labels` are optional in both;
-  aggregates are synthesized when absent.
+`community_aggregates` and `community_labels` are optional in both;
+aggregates are synthesized when absent.
+
 -}
 decoder : D.Decoder Graph
 decoder =
@@ -466,7 +468,8 @@ synthesizeAggregates g =
             )
 
 
-{-| Deterministic distinguishable color per community id (golden-angle hue). -}
+{-| Deterministic distinguishable color per community id (golden-angle hue).
+-}
 paletteColor : Int -> String
 paletteColor cid =
     let
@@ -509,7 +512,8 @@ incidentEdges g nid =
     Dict.values g.edges |> List.filter (\e -> e.source == nid || e.target == nid)
 
 
-{-| Undirected adjacency: nodeId -> neighbor nodeIds. -}
+{-| Undirected adjacency: nodeId -> neighbor nodeIds.
+-}
 adjacency : Graph -> Dict String (List String)
 adjacency g =
     let

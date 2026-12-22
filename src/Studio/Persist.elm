@@ -5,6 +5,7 @@ module Studio.Persist exposing
     , Settlement(..)
     , candidates
     , carryEntries
+    , claimedKey
     , declinedKey
     , editlogKey
     , encodeLineage
@@ -15,7 +16,6 @@ module Studio.Persist exposing
     , lineageDecoder
     , lineageFor
     , lineageKey
-    , claimedKey
     , migrationFor
     , ownEditWrites
     , settle
@@ -47,7 +47,8 @@ import Studio.Groups as Groups
 
 
 {-| The one key shape. Centralized so file mode and connected mode agree on the
-naming and identity-change logic stays in one place. -}
+naming and identity-change logic stays in one place.
+-}
 key : String -> String -> String
 key artifact identity =
     "graphos-studio:" ++ artifact ++ ":" ++ identity
@@ -79,7 +80,8 @@ tuningKey identity =
 {-| Keep only the keys that belong to `identity`, discarding every other
 identity's entries from what is read (their bytes stay stored, just not read).
 This is the logic-level corpus A/B guard: reading corpus B never surfaces
-corpus A's groups, while A's data remains under A's own key. -}
+corpus A's groups, while A's data remains under A's own key.
+-}
 filterFor : String -> Dict String D.Value -> Dict String D.Value
 filterFor identity stored =
     let
@@ -92,15 +94,17 @@ filterFor identity stored =
                     rest =
                         String.dropLeft (String.length prefix) k
                 in
-                rest == ("groups:" ++ identity)
-                    || rest == ("editlog:" ++ identity)
-                    || rest == ("tuning:" ++ identity)
+                rest
+                    == ("groups:" ++ identity)
+                    || rest
+                    == ("editlog:" ++ identity)
+                    || rest
+                    == ("tuning:" ++ identity)
 
             else
                 False
     in
     Dict.filter (\k _ -> isMine k) stored
-
 
 
 
@@ -136,7 +140,8 @@ claimedKey identity =
     key "claimed" identity
 
 
-{-| An identity whose migration offer the user declined: never offered again. -}
+{-| An identity whose migration offer the user declined: never offered again.
+-}
 declinedKey : String -> String
 declinedKey identity =
     key "declined" identity
@@ -425,7 +430,8 @@ ownEditWrites r stored =
             []
 
 
-{-| What the adopt dialog says about a candidate identity. -}
+{-| What the adopt dialog says about a candidate identity.
+-}
 type alias Candidate =
     { identity : String
     , groupNames : List String

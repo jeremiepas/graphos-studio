@@ -2,13 +2,13 @@ module Studio.Data.Source exposing
     ( ConnMode(..)
     , ConnStatus
     , SourceKind(..)
-    , sizeThresholdBytes
+    , connStatusLabel
     , exceedsSizeLimit
     , resolveKind
     , resolveMode
+    , sizeThresholdBytes
     , slicesAvailable
     , slicesReason
-    , connStatusLabel
     )
 
 {-| One data-source interface (`studio-data-sources`). Three implementations
@@ -71,7 +71,8 @@ type SourceKind
 
 {-| Which implementation capability detection selects. Slices are only usable
 when the server answers the overview/slice probe; otherwise fall back to the
-legacy full-fetch path (never two code paths in every feature). -}
+legacy full-fetch path (never two code paths in every feature).
+-}
 resolveMode : Api.Capabilities -> ConnMode
 resolveMode caps =
     if caps.slices then
@@ -81,7 +82,8 @@ resolveMode caps =
         LegacyMode
 
 
-{-| The source kind for a resolved mode (file when nothing is connected). -}
+{-| The source kind for a resolved mode (file when nothing is connected).
+-}
 resolveKind : Api.Capabilities -> Maybe String -> SourceKind
 resolveKind caps origin =
     case origin of
@@ -100,7 +102,8 @@ resolveKind caps origin =
 
 
 {-| Slice-dependent affordances (overview-only boot, drill-down slices) are
-available only in the slices implementation. -}
+available only in the slices implementation.
+-}
 slicesAvailable : ConnMode -> Bool
 slicesAvailable mode =
     case mode of
@@ -112,7 +115,8 @@ slicesAvailable mode =
 
 
 {-| Reason string shown on a slice-dependent badge/toast when unavailable
-(spec: name the reason). -}
+(spec: name the reason).
+-}
 slicesReason : ConnMode -> String
 slicesReason mode =
     case mode of
@@ -130,7 +134,8 @@ slicesReason mode =
 {-| File-mode size guard (`studio-data-sources`). Refuse files above this before
 reading, so an oversized file keeps the tab responsive and recommends connected
 mode. Measured on the reference machine (see `studio/README.md`); set from data,
-not picked arbitrarily. -}
+not picked arbitrarily.
+-}
 sizeThresholdBytes : Int
 sizeThresholdBytes =
     100 * 1024 * 1024
@@ -138,7 +143,8 @@ sizeThresholdBytes =
 
 {-| Refuse files above `limit` before reading, so an oversized file keeps the
 tab responsive and recommends connected mode. Pure: shared by the file picker
-and drag-drop in `Main.elm`. -}
+and drag-drop in `Main.elm`.
+-}
 exceedsSizeLimit : Int -> Int -> Bool
 exceedsSizeLimit limit size =
     size > limit

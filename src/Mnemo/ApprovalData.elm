@@ -49,7 +49,8 @@ type alias Approvals =
     }
 
 
-{-| One served space: its count, and the error that kept it from being read. -}
+{-| One served space: its count, and the error that kept it from being read.
+-}
 type alias SpaceRead =
     { space : String
     , count : Int
@@ -120,7 +121,8 @@ type alias Evidence =
     }
 
 
-{-| The open points: each list is `Nothing` when the console could not read it. -}
+{-| The open points: each list is `Nothing` when the console could not read it.
+-}
 type alias OpenPoints =
     { tasks : Maybe (List String)
     , personTasks : Maybe (List String)
@@ -128,7 +130,8 @@ type alias OpenPoints =
     }
 
 
-{-| The write that selects a space first, when the gate is in another space. -}
+{-| The write that selects a space first, when the gate is in another space.
+-}
 type alias SelectSpace =
     { method : String
     , path : String
@@ -184,7 +187,8 @@ kindDecoder =
             )
 
 
-{-| A field that is absent or `null` is `Nothing`; a field of the wrong type is an error. -}
+{-| A field that is absent or `null` is `Nothing`; a field of the wrong type is an error.
+-}
 nullable : String -> Decoder a -> Decoder (Maybe a)
 nullable name decoder =
     D.oneOf
@@ -294,7 +298,8 @@ selectSpaceDecoder =
         (D.field "body" D.value)
 
 
-{-| Why the console left a field out, from `unavailable.<field>`. -}
+{-| Why the console left a field out, from `unavailable.<field>`.
+-}
 unavailableReason : String -> Approval -> Maybe String
 unavailableReason field approval =
     Dict.get field approval.unavailable
@@ -309,7 +314,8 @@ type RequestBody
     | JsonBody E.Value
 
 
-{-| One request, as values a test can read. -}
+{-| One request, as values a test can read.
+-}
 type alias Request =
     { method : String
     , url : String
@@ -327,7 +333,8 @@ type alias Requests =
     }
 
 
-{-| An `http` or `https` URL only: the page links nothing else. -}
+{-| An `http` or `https` URL only: the page links nothing else.
+-}
 httpUrl : Maybe String -> Maybe String
 httpUrl url =
     case url of

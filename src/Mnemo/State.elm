@@ -35,16 +35,16 @@ import Mnemo.Chat as Chat exposing (Chat)
 import Mnemo.Config as Config
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Deliveries as Deliveries
-import Mnemo.Spaces as Spaces
 import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
+import Mnemo.NodeActions as NodeActions
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Proposal as Proposal
-import Mnemo.NodeActions as NodeActions
 import Mnemo.RunControl as RunControl
-import Set exposing (Set)
+import Mnemo.Spaces as Spaces
 import Mnemo.Thread as Thread
+import Set exposing (Set)
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme(..))
 import Task
 import Time
@@ -181,7 +181,8 @@ initialModel =
 
 
 {-| The dialog of the shown step run: not read until Debug opens, kept for the
-step run it belongs to, and dropped when Debug closes. -}
+step run it belongs to, and dropped when Debug closes.
+-}
 type TraceState
     = TraceIdle
     | TraceLoading String
@@ -2056,7 +2057,7 @@ update msg model =
                         []
 
                     else
-                        (Task.perform FetchDeliveries Time.now
+                        Task.perform FetchDeliveries Time.now
                             :: (case Deliveries.selected model.deliveries of
                                     Just issue ->
                                         [ Api.getDelivery issue (GotDelivery issue) ]
@@ -2064,7 +2065,6 @@ update msg model =
                                     Nothing ->
                                         []
                                )
-                        )
             in
             ( clearNotices model
             , Cmd.batch (runsCommand ++ detailCommand ++ graphCommand ++ stepRunCommand ++ proposalCommand ++ deliveryCommand)
@@ -2160,7 +2160,16 @@ update msg model =
             )
 
         WheelZoom delta ->
-            update (ZoomBy (if delta < 0 then 1.25 else 0.8)) model
+            update
+                (ZoomBy
+                    (if delta < 0 then
+                        1.25
+
+                     else
+                        0.8
+                    )
+                )
+                model
 
         StartDrag x y ->
             ( { model | graphDrag = Just ( x, y ) }
@@ -2544,7 +2553,8 @@ rerunAvailability target model =
 
 {-| The step run the node view shows: the attempt the person picked, or the
 latest attempt of the selected step. A picked key that the step no longer holds
-is ignored, so a dropped attempt falls back to the latest. -}
+is ignored, so a dropped attempt falls back to the latest.
+-}
 shownStepRunKey : Model -> Maybe String
 shownStepRunKey model =
     case ( model.runDetail, model.selectedStep ) of
@@ -2566,7 +2576,8 @@ shownStepRunKey model =
 
 
 {-| The latest attempt of a step, in the order the console gives its runs
-(oldest first). -}
+(oldest first).
+-}
 latestKey : List Decode.StepRun -> Maybe String
 latestKey stepRuns =
     stepRuns
@@ -2591,7 +2602,8 @@ stepOf detail id =
 
 
 {-| The reads a shown step run needs: its detail and its transcript. No key
-means a step with no step run, which requests neither. -}
+means a step with no step run, which requests neither.
+-}
 stepRunReads : Maybe String -> List (Cmd Msg)
 stepRunReads key =
     case key of
@@ -2685,7 +2697,8 @@ pickStepRun key model =
 
 {-| Open the Debug view of a step: the node view follows it and the dialog is
 read at once. Selecting a step in the Debug view goes through here too, so the
-debugged node and the node view stay the same step. -}
+debugged node and the node view stay the same step.
+-}
 openDebug : String -> Model -> ( Model, Cmd Msg )
 openDebug step model =
     let
@@ -2704,7 +2717,8 @@ debugSelect step model =
 
 
 {-| Read the dialog of the shown step run. No step run means no request: the
-Debug view says the step has none. -}
+Debug view says the step has none.
+-}
 readTrace : Model -> ( Model, Cmd Msg )
 readTrace model =
     case shownStepRunKey model of
@@ -2738,7 +2752,8 @@ gotTrace key result model =
 
 
 {-| Read the dialog again when Debug is open and the shown step run is not the
-one the trace state holds. A failed or missing read is kept until Reload. -}
+one the trace state holds. A failed or missing read is kept until Reload.
+-}
 maybeReloadTrace : Model -> ( Model, Cmd Msg )
 maybeReloadTrace model =
     if model.debugOf == Nothing then
@@ -2782,7 +2797,8 @@ sendRerun target model =
 
 {-| What a rail action does at once: Stop, Rerun and Negotiate open their
 confirmation, Run resumes the run, Accept and Answer post the thread's own
-write, and Debug opens the Debug view of the step. -}
+write, and Debug opens the Debug view of the step.
+-}
 railAction : NodeActions.Action -> Model -> ( Model, Cmd Msg )
 railAction action model =
     case action of
@@ -2818,7 +2834,8 @@ railAction action model =
 
 {-| Accept and Answer from the rail use the form the node view already draws:
 the same decision, the same name and the same write as the thread. The write is
-sent only when the form the person sees is ready. -}
+sent only when the form the person sees is ready.
+-}
 decideFromRail : Decode.DecisionKind -> Model -> ( Model, Cmd Msg )
 decideFromRail kind model =
     case shownStepRunKey model |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox) of
@@ -2840,15 +2857,17 @@ decideFromRail kind model =
 
 {-| Send one control of the run, with the note the form gave. Cancel calls its
 note the reason; resume sends only the name. One pending control per run: a
-control already sending blocks every other control of that run. -}
+control already sending blocks every other control of that run.
+-}
 sendControl : RunControl.Target -> String -> Model -> ( Model, Cmd Msg )
 sendControl target note model =
     case ( model.session, model.selectedRun ) of
         ( Just session, Just run ) ->
-            if RunControl.isSending model.runControl
-                || rerunAvailability target model
-                /= RunControl.Offered
-                || (isNegotiate target && String.isEmpty (String.trim note))
+            if
+                RunControl.isSending model.runControl
+                    || rerunAvailability target model
+                    /= RunControl.Offered
+                    || (isNegotiate target && String.isEmpty (String.trim note))
             then
                 ( model, Cmd.none )
 
@@ -2884,7 +2903,8 @@ isNegotiate target =
 
 {-| The console's answer to a rerun. A `200` is shown and the run, its graph,
 the run list and the open step run are read again from the console; a refusal
-is shown beside the control and changes nothing else. -}
+is shown beside the control and changes nothing else.
+-}
 gotRerun : String -> RunControl.Target -> Result Api.Error RunControl.Outcome -> Model -> ( Model, Cmd Msg )
 gotRerun run target result model =
     case result of
@@ -3071,7 +3091,8 @@ chosenEntryFor chosen workflows =
 
 {-| Read the step runs the thread has not read yet, so a step output that names
 the brainstorm or the proposal can be shown. Only the selected run's steps are
-read, and a read already made is not repeated at the next poll. -}
+read, and a read already made is not repeated at the next poll.
+-}
 threadStepRunsCommand : Model -> List Decode.Step -> Cmd Msg
 threadStepRunsCommand model steps =
     let
@@ -3177,7 +3198,8 @@ configCommand session effect =
 
 
 {-| A decision the console recorded in this session: the rail offers Run once
-for the step, until a poll shows the run held or the step no longer waiting. -}
+for the step, until a poll shows the run held or the step no longer waiting.
+-}
 markDecided : String -> Model -> Model
 markDecided stepRun model =
     case stepIdOfStepRun stepRun model of
