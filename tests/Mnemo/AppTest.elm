@@ -542,7 +542,7 @@ suite =
                         , "POST /api/orchestrators/<name>/beat"
                         , "POST /api/deliveries/<issue>/approvals/<approval>"
                         , "POST /api/runs/<run>/rerun"
-                        , "POST /runs/<run>/retry"
+                        , "POST /api/runs/<run>/retry"
                         , "POST /api/runs/<run>/cancel"
                         , "POST /api/runs/<run>/resume"
                         , "POST /api/config/preview"

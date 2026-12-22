@@ -113,6 +113,9 @@ mnemo = [
     # `mnemo-step-run-actions`: the rerun answer (merged) and the step run with
     # `page` and `trace` (`console-step-run-links`, merged as poc-graphos #69).
     ("control-rerun", "controlRerunJson"),
+    # `console-retry-note` (poc-graphos #121): the retry answer and its 409.
+    ("control-retry", "controlRetryJson"),
+    ("control-retry-refused", "controlRetryRefusedJson"),
     ("step-run-links", "stepRunLinksJson"),
     # `mnemo-node-view`: the trace route of `step-run-trace-route` (poc-graphos
     # #105), merged on poc-graphos origin/main.

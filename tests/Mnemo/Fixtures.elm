@@ -14,6 +14,8 @@ module Mnemo.Fixtures exposing
     , controlCancelJson
     , controlRerunJson
     , controlResumeJson
+    , controlRetryJson
+    , controlRetryRefusedJson
     , deliveriesJson
     , deliveryApproveGivenJson
     , deliveryApproveJson
@@ -756,6 +758,25 @@ copied byte for byte from `poc-graphos` `mnemo/test/fixtures/console-api/control
 controlRerunJson : String
 controlRerunJson =
     """{"digest":"5b3c407d420068dfbd989ac537acdef4","launch":{"log":"/state/mnemo/orchestrator/poc/w-ctl.log","pid":4242},"run":{"ended":null,"key":"run|poc|w-ctl","pause":null,"process":{"held":false},"started":"2026-11-22T00:00:00Z","status":"stopped","step_runs":4,"stopped_by":"rerun","tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"pending","step_runs":[{"attempt":1,"ended":"2026-11-22T00:02:00Z","item":null,"key":"steprun|poc|w-ctl/b/-/1","reason":null,"started":"2026-11-22T00:02:00Z","status":"passed"}]},{"id":"c","reason":null,"status":"pending","step_runs":[{"attempt":1,"ended":"2026-11-22T00:03:00Z","item":null,"key":"steprun|poc|w-ctl/c/-/1","reason":null,"started":"2026-11-22T00:03:00Z","status":"passed"}]},{"id":"d","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:04:00Z","item":null,"key":"steprun|poc|w-ctl/d/-/1","reason":null,"started":"2026-11-22T00:04:00Z","status":"passed"}]}]}
+"""
+
+
+{-| `console-retry-note`: the `200` answer of `POST /api/runs/<run>/retry`,
+copied byte for byte from `poc-graphos` `mnemo/test/fixtures/console-api/control-retry.json`
+(merged as poc-graphos #121): the run object, which may still read `failed`, and its `launch`.
+-}
+controlRetryJson : String
+controlRetryJson =
+    """{"digest":"444a3990e7c121251af859a8734b60ba","launch":{"log":"/state/mnemo/orchestrator/poc/w-ctl.log","pid":4242},"run":{"ended":"2026-11-22T00:00:00Z","key":"run|poc|w-ctl","pause":null,"started":"2026-11-22T00:00:00Z","status":"failed","step_runs":2,"stopped_by":null,"tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"pending","step_runs":[{"attempt":1,"ended":"2026-11-22T00:10:00Z","item":null,"key":"steprun|poc|w-ctl/b/-/1","reason":null,"started":"2026-11-22T00:10:00Z","status":"failed"}]},{"id":"c","reason":null,"status":"pending","step_runs":[]},{"id":"d","reason":null,"status":"pending","step_runs":[]}]}
+"""
+
+
+{-| `console-retry-note`: the `409` answer of the same route, copied byte for byte
+from `control-retry-refused.json`.
+-}
+controlRetryRefusedJson : String
+controlRetryRefusedJson =
+    """{"error":"the step a of the run w-ctl is passed: only a step whose last attempt failed takes a grant"}
 """
 
 

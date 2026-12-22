@@ -604,7 +604,7 @@ viewSendBackPanel model detail step withNote =
 {-| Retry with a note on the failed step of the node: the reason and the last
 lines of the failed attempt's log are shown above the note, so the person can
 say what went wrong or what to try instead. The note reaches `llm` steps as the
-previous note; a command step receives it once poc-graphos #93 lands.
+previous note, to command steps as `MNEMO_PREVIOUS_NOTE` and to delegate steps in the prompt.
 -}
 viewRetryPanel : Model -> Decode.RunDetail -> Decode.Step -> List (Html Msg)
 viewRetryPanel model detail step =
@@ -633,7 +633,7 @@ viewRetryPanel model detail step =
         (List.concat
             [ [ div [ A.class "mnemo-rail-panel-title" ] [ text "Retry the failed step with a note" ]
               , div [ A.class "mnemo-run-meta" ]
-                    [ text ("Gives " ++ step.id ++ " one more attempt that is told your note, then resumes the run from this step. Passed steps are not run again. The note reaches llm steps today; a command step receives it once the console passes it on (poc-graphos #93).") ]
+                    [ text ("Gives " ++ step.id ++ " one more attempt that is told your note, then resumes the run from this step. Passed steps are not run again. The note reaches llm, command (MNEMO_PREVIOUS_NOTE) and delegate steps.") ]
               ]
             , case reason of
                 Just why ->

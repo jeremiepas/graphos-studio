@@ -428,12 +428,14 @@ step's status on the run's board, not the status of an older step run.
 A `failed` step of a `failed` run also offers **Retry with a note** in the node
 rail: the panel shows the failure reason and the last lines of the failed
 attempt's log, then asks for your name and a note for the agent (optional). It
-posts `by`, `step` and `note` to the console's `POST /runs/<run>/retry` form
-route, and, only once the retry is granted, `POST /api/runs/<run>/resume`, so
-the run continues from the failed step. A refusal (`409`) is shown inline and
-sends no resume; the note shows in the new attempt's grants. The note reaches
-`llm` steps as the previous note; command and delegate steps receive it once
-poc-graphos #93 lands.
+posts `by`, `step` and `note` as JSON to the console's
+`POST /api/runs/<run>/retry`, which records the grant and launches the resume
+itself, so the run continues from the failed step (the status may still read
+`failed` in the answer). A refusal (`409`) is shown inline and nothing is
+written; a `503` says the retry is recorded but the launch failed, so resume
+the run. The note shows in the new attempt's grants and reaches `llm` steps as
+the previous note, `command` steps as `MNEMO_PREVIOUS_NOTE` and `delegate`
+steps in the prompt.
 
 The console writes only the space it was started with (`mnemo web`'s configured
 space), whatever space the session selected for its reads, and `/api/session`

@@ -47,6 +47,9 @@ COPIED=(
   # is kept under another name.
   "control-rerun.json:merged"
   "control-cancel.json:merged"
+  # console-retry-note (poc-graphos #121).
+  "control-retry.json:merged"
+  "control-retry-refused.json:merged"
   "control-resume.json:merged"
   "run-held.json:merged"
   "run-graph.json:merged"

@@ -539,20 +539,54 @@ suite =
                         [ "cancel", "resume", "step:b", "negotiate:b" ]
             ]
         , describe "retry with a note (mnemo-retry-note)"
-            [ test "the retry request is a form POST with the CSRF header and the note" <|
+            [ test "the retry request is a JSON POST to the retry route with the CSRF header and the note" <|
                 \_ ->
-                    Expect.equal
-                        { method = "POST"
-                        , url = "/runs/run%7Cpoc%7Cw-ctl/retry"
-                        , headers = [ ( "X-CSRF-Token", "csrf-token" ), ( "Accept", "application/json" ) ]
-                        , contentType = "application/x-www-form-urlencoded"
-                        , body = "by=ana&step=b&note=use%20the%20other%20file%20%26%20retry"
-                        }
-                        (RunControl.retryRequest "run|poc|w-ctl" "b" { csrf = "csrf-token", by = " ana ", note = " use the other file & retry " })
+                    let
+                        request =
+                            RunControl.rerunRequest "run|poc|w-ctl" (RunControl.RetryStep "b") { csrf = "csrf-token", by = " ana ", note = " use the other file " }
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal "/api/runs/run%7Cpoc%7Cw-ctl/retry" request.url
+                        , \_ -> Expect.equal [ ( "X-CSRF-Token", "csrf-token" ), ( "Accept", "application/json" ) ] request.headers
+                        , \_ -> Expect.equal """{"by":"ana","step":"b","note":"use the other file"}""" (E.encode 0 request.body)
+                        ]
+                        ()
             , test "without a note the body has no note field: a plain retry" <|
                 \_ ->
-                    Expect.equal "by=ana&step=b"
-                        (RunControl.retryRequest "run|poc|w-ctl" "b" { csrf = "t", by = "ana", note = "  " }).body
+                    Expect.equal """{"by":"ana","step":"b"}"""
+                        (E.encode 0 (RunControl.rerunRequest "run|poc|w-ctl" (RunControl.RetryStep "b") { csrf = "t", by = "ana", note = "  " }).body)
+            , test "the 200 answer is the run with its launch, still failed" <|
+                \_ ->
+                    case RunControl.outcomeFrom 200 Fixtures.controlRetryJson of
+                        Ok (RunControl.Accepted answer) ->
+                            Expect.equal "failed" answer.run.status
+
+                        _ ->
+                            Expect.fail "unexpected outcome"
+            , test "the 409 answer is a refusal with the console's reason" <|
+                \_ ->
+                    case RunControl.outcomeFrom 409 Fixtures.controlRetryRefusedJson of
+                        Ok (RunControl.Refused refusal) ->
+                            Expect.all
+                                [ \_ -> Expect.equal 409 refusal.status
+                                , \_ -> Expect.equal True (String.contains "only a step whose last attempt failed" refusal.message)
+                                ]
+                                ()
+
+                        _ ->
+                            Expect.fail "unexpected outcome"
+            , test "a 503 says the retry is recorded and the launch failed" <|
+                \_ ->
+                    case RunControl.outcomeFrom 503 """{"error":"cannot start"}""" |> Result.map RunControl.retryLaunchFailed of
+                        Ok (RunControl.Refused refusal) ->
+                            Expect.all
+                                [ \_ -> Expect.equal True (String.startsWith "retry recorded, the launch failed: resume the run" refusal.message)
+                                , \_ -> Expect.equal True (String.contains "cannot start" refusal.message)
+                                ]
+                                ()
+
+                        _ ->
+                            Expect.fail "unexpected outcome"
             , test "the retry is offered on a failed step of a failed run only" <|
                 \_ ->
                     Expect.equal

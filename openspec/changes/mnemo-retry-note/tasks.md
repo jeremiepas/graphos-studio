@@ -12,4 +12,4 @@
 ## 3. Docs and checks
 
 - [x] 3.1 README paragraph; `openspec validate mnemo-retry-note --strict`; `elm-test`, `elm-review`, both `elm make`.
-- [ ] 3.2 When poc-graphos #93 lands: switch to `/api/runs/<run>/retry`, drop the note limits from the help text.
+- [x] 3.2 (done in mnemo-inspector-polish, poc-graphos #121) When poc-graphos #93 lands: switch to `/api/runs/<run>/retry`, drop the note limits from the help text.
