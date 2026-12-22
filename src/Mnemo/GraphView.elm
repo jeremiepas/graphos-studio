@@ -21,6 +21,7 @@ import Mnemo.Proposal as Proposal
 import Mnemo.RunControl as RunControl
 import Mnemo.State exposing (Model, Msg(..), graphViewportId, nodeElementId, rerunAvailability, shownStepRunKey)
 import Mnemo.Status as Status
+import Mnemo.Thread as Thread
 import Studio.DesignSystem.Components as UI
 import Studio.DesignSystem.Tokens as Tokens exposing (Theme)
 import Svg
@@ -301,6 +302,10 @@ viewChat model graph =
         }
         { step = stepName
         , human = human
+        , decision =
+            shownStepRunKey model
+                |> Maybe.andThen (\key -> Thread.decisionFor key model.thread.inbox)
+                |> Maybe.map .prompt
         , status = Maybe.withDefault "" (Maybe.map .status model.stepRun)
         , log = model.stepRun |> Maybe.andThen .log
         , logPruned = Maybe.withDefault False (Maybe.map .logPruned model.stepRun)

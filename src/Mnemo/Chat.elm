@@ -329,6 +329,7 @@ says it is a `human` step, and the raw log the step run recorded.
 type alias Context =
     { step : String
     , human : Bool
+    , decision : Maybe String
     , status : String
     , log : Maybe Decode.StepRunLog
     , logPruned : Bool
@@ -386,7 +387,14 @@ viewHeader context maybeChat =
 viewBody : Config msg -> Context -> Maybe Chat -> List (Html msg)
 viewBody config context maybeChat =
     if context.human then
-        [ div [ A.class "muted mnemo-chat-note" ] [ text "This step has no agent: it waits for a person, so there is no chat." ] ]
+        div [ A.class "muted mnemo-chat-note" ] [ text "No agent runs this step: a person decides it. There is no chat." ]
+            :: (case context.decision of
+                    Just prompt ->
+                        [ div [ A.class "mnemo-chat-note mnemo-chat-decision" ] [ text ("Asked: " ++ prompt) ] ]
+
+                    Nothing ->
+                        []
+               )
 
     else
         case maybeChat of

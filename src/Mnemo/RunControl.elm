@@ -3,7 +3,6 @@ module Mnemo.RunControl exposing
     , Outcome(..)
     , Phase(..)
     , RerunRequest
-    , RetryRequest
     , State
     , Target(..)
     , answerDecoder
@@ -19,7 +18,7 @@ module Mnemo.RunControl exposing
     , rerunRequest
     , rerunRoute
     , retryAvailability
-    , retryRequest
+    , retryLaunchFailed
     , retryRoute
     , stepAvailability
     , targetKey
@@ -217,55 +216,30 @@ rerunRoute run =
     "/api/runs/" ++ Url.percentEncode run ++ "/rerun"
 
 
-{-| The console's retry route. It is the form route `POST /runs/<run>/retry`
-(the console has no `/api` retry yet, poc-graphos #93): the studio sends the
-form fields and asks for JSON with `Accept`, so a refusal is `{"error"}`.
+{-| The console's retry route (`console-retry-note`, poc-graphos #121). It
+records the grant and launches the resume itself; the request is the JSON
+`rerunRequest` of a `RetryStep` target.
 -}
 retryRoute : String -> String
 retryRoute run =
-    "/runs/" ++ Url.percentEncode run ++ "/retry"
+    "/api/runs/" ++ Url.percentEncode run ++ "/retry"
 
 
-{-| The retry request: the route, the session's CSRF header, and the
-URL-encoded form `by`, `step` and, when one was typed, `note`.
+{-| A `503` of the retry route says the grant is recorded and the launch
+failed: the run is resumable, and the refusal says so. Other answers stay.
 -}
-type alias RetryRequest =
-    { method : String
-    , url : String
-    , headers : List ( String, String )
-    , contentType : String
-    , body : String
-    }
+retryLaunchFailed : Outcome -> Outcome
+retryLaunchFailed outcome =
+    case outcome of
+        Refused refusal ->
+            if refusal.status == 503 then
+                Refused { refusal | message = "retry recorded, the launch failed: resume the run. " ++ refusal.message }
 
+            else
+                outcome
 
-retryRequest : String -> String -> { csrf : String, by : String, note : String } -> RetryRequest
-retryRequest run step config =
-    let
-        note =
-            String.trim config.note
-
-        field ( name, value ) =
-            name ++ "=" ++ Url.percentEncode value
-    in
-    { method = "POST"
-    , url = retryRoute run
-    , headers =
-        [ ( "X-CSRF-Token", config.csrf )
-        , ( "Accept", "application/json" )
-        ]
-    , contentType = "application/x-www-form-urlencoded"
-    , body =
-        ([ ( "by", String.trim config.by ), ( "step", step ) ]
-            ++ (if String.isEmpty note then
-                    []
-
-                else
-                    [ ( "note", note ) ]
-               )
-        )
-            |> List.map field
-            |> String.join "&"
-    }
+        accepted ->
+            accepted
 
 
 {-| Retry with a note, for the failed step of a failed run, read from the
