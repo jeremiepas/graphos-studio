@@ -13,7 +13,7 @@
 #
 # Writes into OUT_DIR:
 #   studio-LABEL.tar.gz   public/studio.js, public/index.html, public/ports.js,
-#                         public/vendor/, public/mnemo/{mnemo.js,index.html,boot.js},
+#                         public/vendor/, public/mnemo/{mnemo.js,index.html,boot.js,chat-stream.js},
 #                         assets/, manifest.json, and SHA256SUMS (of every file inside)
 #   manifest.json         the same manifest, standalone
 #   SHA256SUMS            the sha256 of the tarball and of manifest.json
@@ -32,7 +32,7 @@ label=$2
 : "${ELM_VERSION:?ELM_VERSION is not set}"
 commit=${COMMIT:-$(git -C "${REPO}" rev-parse HEAD)}
 
-for f in public/studio.js public/mnemo/mnemo.js public/mnemo/index.html public/mnemo/boot.js; do
+for f in public/studio.js public/mnemo/mnemo.js public/mnemo/index.html public/mnemo/boot.js public/mnemo/chat-stream.js; do
   if [ ! -s "${REPO}/${f}" ]; then
     echo "package-bundles: ${f} is missing or empty; build the bundles first" >&2
     exit 1
@@ -47,7 +47,7 @@ trap 'rm -rf "${stage}"' EXIT
 mkdir -p "${stage}/public/mnemo"
 cp "${REPO}/public/studio.js" "${REPO}/public/index.html" "${REPO}/public/ports.js" "${stage}/public/"
 cp -r "${REPO}/public/vendor" "${stage}/public/vendor"
-cp "${REPO}/public/mnemo/mnemo.js" "${REPO}/public/mnemo/index.html" "${REPO}/public/mnemo/boot.js" "${stage}/public/mnemo/"
+cp "${REPO}/public/mnemo/mnemo.js" "${REPO}/public/mnemo/index.html" "${REPO}/public/mnemo/boot.js" "${REPO}/public/mnemo/chat-stream.js" "${stage}/public/mnemo/"
 cp -r "${REPO}/assets" "${stage}/assets"
 
 built_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)

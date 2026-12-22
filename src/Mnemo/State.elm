@@ -42,6 +42,7 @@ import Mnemo.NodeActions as NodeActions
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Proposal as Proposal
 import Mnemo.RunControl as RunControl
+import Mnemo.SpaceChat as SpaceChat
 import Mnemo.Spaces as Spaces
 import Mnemo.Thread as Thread
 import Set exposing (Set)
@@ -105,6 +106,19 @@ type alias Model =
     , by : String
     , pendingHeldRun : Maybe String
     , runControl : RunControl.State
+    , spaceChat : SpaceChat.Model
+    , pendingOpen : Maybe PendingOpen
+    }
+
+
+{-| What the chat asked the page to open: a run, then one of its steps with a
+note typed in the retry form. It waits for the run's detail and is dropped once
+applied, so the chat never sends anything itself.
+-}
+type alias PendingOpen =
+    { run : String
+    , step : Maybe String
+    , note : Maybe String
     }
 
 
@@ -147,6 +161,8 @@ initialModel =
     , by = ""
     , pendingHeldRun = Nothing
     , runControl = RunControl.initial
+    , spaceChat = SpaceChat.empty
+    , pendingOpen = Nothing
     , selectionNotice = Nothing
     , selectedRun = Nothing
     , runDetail = Nothing
@@ -219,6 +235,7 @@ type Msg
     | OpenBacklogRun String
     | SelectListView String
     | ConfigMsg Config.Msg
+    | SpaceChatMsg SpaceChat.Msg
     | SelectDeliveryFilter String
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
@@ -347,7 +364,134 @@ themeFromFlags flags =
 
 update : Msg -> Model -> ( Model, Cmd Msg )
 update msg model =
+    let
+        ( next, cmd ) =
+            updateModel msg model
+
+        ( applied, openCmds ) =
+            if next.pendingOpen == Nothing then
+                ( next, [] )
+
+            else
+                applyPendingOpen next |> Tuple.mapSecond List.singleton
+
+        ( chat, chatCmds ) =
+            if spaceOf applied /= spaceOf model then
+                SpaceChat.spaceChanged (chatContext applied) applied.spaceChat
+                    |> Tuple.mapSecond (\chatCmd -> [ Cmd.map SpaceChatMsg chatCmd ])
+
+            else
+                ( applied.spaceChat, [] )
+
+        extra =
+            openCmds ++ chatCmds
+    in
+    ( { applied | spaceChat = chat }
+    , if List.isEmpty extra then
+        cmd
+
+      else
+        Cmd.batch (cmd :: extra)
+    )
+
+
+spaceOf : Model -> Maybe String
+spaceOf model =
+    Maybe.map .space model.session
+
+
+chatContext : Model -> SpaceChat.Context
+chatContext model =
+    { csrf = Maybe.map .csrf model.session
+    , space = spaceOf model
+    }
+
+
+{-| Open what the chat asked for, once the run's detail is on the page: the
+step of a retry, and the note typed in its form. The person presses Retry.
+-}
+applyPendingOpen : Model -> ( Model, Cmd Msg )
+applyPendingOpen model =
+    case model.pendingOpen of
+        Nothing ->
+            ( model, Cmd.none )
+
+        Just pending ->
+            if model.selectedRun == Just pending.run && Maybe.map (.run >> .key) model.runDetail == Just pending.run then
+                let
+                    cleared =
+                        { model | pendingOpen = Nothing }
+
+                    ( opened, cmd ) =
+                        case pending.step of
+                            Just step ->
+                                openNode step cleared
+
+                            Nothing ->
+                                ( cleared, Cmd.none )
+
+                    control =
+                        opened.runControl
+                in
+                ( case pending.note of
+                    Just note ->
+                        { opened | runControl = { control | note = note } }
+
+                    Nothing ->
+                        opened
+                , cmd
+                )
+
+            else
+                ( model, Cmd.none )
+
+
+{-| A proposal or a citation of the chat opens an existing view of the page:
+the Runs view on a run, To approve, or the Backlog. Nothing is sent.
+-}
+openFromChat : { view : String, run : Maybe String, step : Maybe String, note : Maybe String } -> Model -> ( Model, Cmd Msg )
+openFromChat target model =
+    let
+        ( shown, shownCmd ) =
+            update (SelectListView target.view) model
+    in
+    if shown.listView /= target.view then
+        ( shown, shownCmd )
+
+    else
+        case target.run of
+            Just run ->
+                let
+                    ( selected, selectCmd ) =
+                        update (SelectRun run) { shown | pendingOpen = Just { run = run, step = target.step, note = target.note } }
+                in
+                ( selected, Cmd.batch [ shownCmd, selectCmd ] )
+
+            Nothing ->
+                ( shown, shownCmd )
+
+
+updateModel : Msg -> Model -> ( Model, Cmd Msg )
+updateModel msg model =
     case msg of
+        SpaceChatMsg (SpaceChat.OpenCitation citation) ->
+            case SpaceChat.citationTarget citation of
+                Just target ->
+                    openFromChat { view = "runs", run = Just target.run, step = target.step, note = Nothing } model
+
+                Nothing ->
+                    ( model, Cmd.none )
+
+        SpaceChatMsg (SpaceChat.OpenProposal proposal) ->
+            openFromChat (SpaceChat.proposalTarget proposal) model
+
+        SpaceChatMsg chatMsg ->
+            let
+                ( chat, cmd ) =
+                    SpaceChat.update (chatContext model) chatMsg model.spaceChat
+            in
+            ( { model | spaceChat = chat }, Cmd.map SpaceChatMsg cmd )
+
         GotSession (Ok session) ->
             ( { model
                 | session = Just session
@@ -3326,6 +3470,7 @@ subscriptions : Model -> Sub Msg
 subscriptions model =
     Sub.batch
         [ Browser.Events.onResize WindowResized
+        , Sub.map SpaceChatMsg (SpaceChat.subscriptions model.spaceChat)
         , if chatPolling model then
             Time.every 2000 PollChat
 

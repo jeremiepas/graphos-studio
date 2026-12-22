@@ -1,6 +1,8 @@
 module Mnemo.Fixtures exposing
     ( approvalsJson
     , backlogJson
+    , chatModelsJson
+    , chatStreamText
     , configApplyJson
     , configApplyReadOnlyJson
     , configApplyWrittenNotRecordedJson
@@ -1045,3 +1047,43 @@ blocked by `c`) and `mnemo-plan` (never started, no change).
 backlogJson : String
 backlogJson =
     """{"counts":{"all_cancelled":1,"never_started":3,"workflows":5},"digest":"3a9f31122b40fe8fa276d2c0908d4248","workflows":[{"all_cancelled":false,"available":true,"blocked":false,"change":"a","created":null,"description":"Build hlib-build-a","last_run":{"run":"run|poc|r3","started":"2026-12-01T08:14:00Z","status":"queued"},"never_started":false,"params":[],"queued_by":[],"reason":null,"requires":[],"runs":{"abandoned":0,"cancelled":0,"failed":1,"passed":1,"queued":1,"running":0,"stopped":0,"total":3,"waiting":0},"source":null,"workflow":"hlib-build-a"},{"all_cancelled":false,"available":true,"blocked":false,"change":"b","created":null,"description":"Build hlib-build-b","last_run":null,"never_started":true,"params":[],"queued_by":["hlib-build-a"],"reason":null,"requires":[{"last_status":"queued","passed":true,"workflow":"hlib-build-a"}],"runs":{"abandoned":0,"cancelled":0,"failed":0,"passed":0,"queued":0,"running":0,"stopped":0,"total":0,"waiting":0},"source":null,"workflow":"hlib-build-b"},{"all_cancelled":true,"available":true,"blocked":false,"change":"c","created":null,"description":"Build hlib-build-c","last_run":{"run":"run|poc|r4","started":"2026-12-01T08:18:00Z","status":"cancelled"},"never_started":false,"params":[],"queued_by":[],"reason":null,"requires":[],"runs":{"abandoned":0,"cancelled":1,"failed":0,"passed":0,"queued":0,"running":0,"stopped":0,"total":1,"waiting":0},"source":null,"workflow":"hlib-build-c"},{"all_cancelled":false,"available":true,"blocked":true,"change":"d","created":null,"description":"Build hlib-build-d","last_run":null,"never_started":true,"params":[],"queued_by":[],"reason":null,"requires":[{"last_status":"cancelled","passed":false,"workflow":"hlib-build-c"}],"runs":{"abandoned":0,"cancelled":0,"failed":0,"passed":0,"queued":0,"running":0,"stopped":0,"total":0,"waiting":0},"source":null,"workflow":"hlib-build-d"},{"all_cancelled":false,"available":true,"blocked":false,"change":null,"created":null,"description":"Build mnemo-plan","last_run":null,"never_started":true,"params":[],"queued_by":[],"reason":null,"requires":[],"runs":{"abandoned":0,"cancelled":0,"failed":0,"passed":0,"queued":0,"running":0,"stopped":0,"total":0,"waiting":0},"source":null,"workflow":"mnemo-plan"}]}"""
+
+
+{-| Byte copy of the poc-graphos file `mnemo/test/fixtures/console-api/chat-models.json`
+(`console-chat`, poc-graphos #125), in `tests/Mnemo/fixtures/console-chat/chat-models.json`:
+`GET /api/chat/models`.
+-}
+chatModelsJson : String
+chatModelsJson =
+    """{"default":"claude-sonnet","limits":{"max_tokens":5000,"max_tool_bytes":2000,"max_tool_calls":3},"models":[{"context":32768,"id":"small","model":"small-model","source":"profile","tools":true},{"context":200000,"id":"claude-sonnet","model":"claude-sonnet","price":{"input":3,"output":15},"source":"litellm","tools":true},{"context":8192,"id":"local-no-tools","model":"local-no-tools","source":"litellm","tools":false}],"space":"poc"}
+"""
+
+
+{-| Byte copy of the poc-graphos file `mnemo/test/fixtures/console-api/chat-stream.txt`,
+in `tests/Mnemo/fixtures/console-chat/chat-stream.txt`: the Server-Sent Events of
+`POST /api/chat` for one tool call and an answer. Text, not JSON.
+-}
+chatStreamText : String
+chatStreamText =
+    """event: start
+data: {"model":"claude-sonnet","tools":true}
+
+event: tool_call
+data: {"arguments":{"run":"run|poc|r1"},"id":"call-1","name":"get_run"}
+
+event: tool_result
+data: {"bytes":479,"id":"call-1","name":"get_run","ok":true,"truncated":false}
+
+event: delta
+data: {"text":"The run run|poc|r1 is the one to look at."}
+
+event: citation
+data: {"href":"/runs/run%7Cpoc%7Cr1","key":"run|poc|r1","kind":"run"}
+
+event: usage
+data: {"completion_tokens":70,"cost":4.35e-3,"model_calls":2,"prompt_tokens":1100,"tool_calls":1,"total_tokens":1170}
+
+event: done
+data: {}
+
+"""

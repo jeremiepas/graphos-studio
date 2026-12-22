@@ -8,6 +8,7 @@ port module Mnemo.Api exposing
     , StartOutcome(..)
     , WriteOutcomeOf(..)
     , WriteResult
+    , abortChat
     , answerBody
     , answerQuestion
     , answerRoute
@@ -16,11 +17,14 @@ port module Mnemo.Api exposing
     , approveGate
     , approveRoute
     , beatOrchestrator
+    , beginChat
+    , chatEvents
     , copyString
     , deliveryApproval
     , deliveryApprovalRoute
     , getApprovals
     , getBacklog
+    , getChatModels
     , getConfig
     , getDeliveries
     , getDelivery
@@ -70,6 +74,7 @@ import Mnemo.ApprovalData as ApprovalData
 import Mnemo.BacklogData as BacklogData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
 import Mnemo.RunControl as RunControl
+import Mnemo.SpaceChatData as SpaceChatData
 import Url
 
 
@@ -483,6 +488,49 @@ here, where the state already imports the api, so the run list can copy a run
 key without a state-import cycle. The boot glue writes the value.
 -}
 port copyString : String -> Cmd msg
+
+
+{-| `GET /api/chat/models` (`mnemo-space-chat`): the models the person may chat
+with in the session's space. A console started without a model endpoint answers
+`404`, which is `NotFound` here.
+-}
+getChatModels : (Result Error SpaceChatData.ModelList -> msg) -> Cmd msg
+getChatModels toMsg =
+    Http.get
+        { url = "/api/chat/models"
+        , expect = expectJson SpaceChatData.modelListDecoder toMsg
+        }
+
+
+{-| Start `POST /api/chat`. Elm's Http cannot read a body while it arrives, so
+the request is handed to `public/mnemo/chat-stream.js` as
+`{turn, url, csrf, body}`; the glue posts it with the session cookie and the
+CSRF header, and the Server-Sent Events come back through `chatEvents`.
+-}
+beginChat : { turn : Int, csrf : String, body : E.Value } -> Cmd msg
+beginChat request =
+    startChat
+        (E.object
+            [ ( "turn", E.int request.turn )
+            , ( "url", E.string "/api/chat" )
+            , ( "csrf", E.string request.csrf )
+            , ( "body", E.string (E.encode 0 request.body) )
+            ]
+        )
+
+
+port startChat : E.Value -> Cmd msg
+
+
+{-| Stop reading the stream of a turn; the glue aborts the request.
+-}
+port abortChat : Int -> Cmd msg
+
+
+{-| The messages of the stream, as `chat-stream.js` sends them: each carries
+its turn, so a late message of a stopped turn is ignored.
+-}
+port chatEvents : (D.Value -> msg) -> Sub msg
 
 
 {-| Store the chosen theme under `graphos-studio:theme`, the key the graph

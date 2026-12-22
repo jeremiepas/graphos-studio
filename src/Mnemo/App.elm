@@ -24,6 +24,7 @@ import Mnemo.Heartbeats as Heartbeats
 import Mnemo.Orchestrator as Orchestrator
 import Mnemo.Parts exposing (viewNotice)
 import Mnemo.RunList exposing (viewDeliveryDetail, viewRuns)
+import Mnemo.SpaceChat as SpaceChat
 import Mnemo.Spaces as Spaces
 import Mnemo.State as State exposing (Msg(..), Notice)
 import Studio.DesignSystem.Components as UI
@@ -88,8 +89,27 @@ view model =
                      else
                         viewDetail model
                    ]
+                ++ viewSpaceChat model
             )
         ]
+
+
+{-| The chat drawer, on every page of the Mnemo view while it is open.
+-}
+viewSpaceChat : Model -> List (Html Msg)
+viewSpaceChat model =
+    if model.spaceChat.open then
+        [ Html.map SpaceChatMsg
+            (SpaceChat.view
+                { space = Maybe.map .space model.session
+                , signedIn = model.session /= Nothing && not model.sessionExpired
+                }
+                model.spaceChat
+            )
+        ]
+
+    else
+        []
 
 
 {-| The spaces and runs columns, hidden while a run is selected (focus mode):
@@ -162,7 +182,25 @@ viewHeader model =
                 [ Maybe.map (viewNotice model) model.sessionNotice
                 , Maybe.map (viewNotice model) model.selectionNotice
                 ]
-            ++ [ themeToggle model ]
+            ++ [ chatToggle model, themeToggle model ]
+        )
+
+
+{-| The header's Chat button: it opens or closes the chat drawer.
+-}
+chatToggle : Model -> Html Msg
+chatToggle model =
+    Html.map SpaceChatMsg
+        (UI.btn
+            { label =
+                if model.spaceChat.open then
+                    "Close chat"
+
+                else
+                    "Chat"
+            , enabled = model.session /= Nothing
+            , onPress = SpaceChat.Toggle
+            }
         )
 
 
