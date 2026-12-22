@@ -778,6 +778,22 @@ credential values. Fixtures: `tests/Mnemo/fixtures/console-config/` (the
 `GET` answer is a trimmed real answer; the rest is derived from the console's
 encoder, as poc-graphos has no file for them).
 
+### To approve
+
+The **To approve** entry (beside *Runs*, *Deliveries* and *Configuration*) lists every
+approval that waits for a person, in every served space, oldest first, through
+`GET /api/approvals` (poc-graphos #116). Its label carries the count, read on every poll. A
+card says what approving lets go, links the pull requests (state, CI, mergeability) and the plan
+files at the pull request head, lists the evidence and the open points (tasks, tasks left to a
+person, checks), and shows what the console did not read muted, with its reason. **Approve**
+sends exactly the item's `approve` descriptor (form or JSON body, CSRF token, the shared *Your
+name* field), selecting the item's space first when the descriptor says so and putting the
+session's space back afterwards; it is disabled with the console's reason when the console says
+the approval cannot be given from here. A `409` shows who gave it first. There is no Refuse
+control: the console has no refuse route. A console built before #116 answers `404`, shown as
+"does not offer approvals yet". Fixture: `tests/Mnemo/fixtures/console-approvals/approvals.json`,
+a byte copy of the console's file.
+
 ## Layout
 
 | Path | What |

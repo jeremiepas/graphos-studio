@@ -131,6 +131,9 @@ mnemo = [
     # `mnemo-config-editor`: the `/api/config` answers. poc-graphos has no file
     # for them: `config` is the real answer of a running console, trimmed; the
     # others are derived from `configPlanJson` and the handlers' messages.
+    # `mnemo-to-approve`: byte copy of poc-graphos
+    # `mnemo/test/fixtures/console-api/approvals.json` (`console-approvals`, #116).
+    ("console-approvals/approvals", "approvalsJson"),
     ("console-config/config", "consoleConfigJson"),
     ("console-config/preview", "configPreviewJson"),
     ("console-config/preview-two-scopes", "configPreviewTwoScopesJson"),

@@ -27,6 +27,8 @@ import Browser.Events
 import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
+import Mnemo.ApprovalData as ApprovalData
+import Mnemo.Approvals as Approvals
 import Mnemo.Chat as Chat exposing (Chat)
 import Mnemo.Config as Config
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
@@ -94,6 +96,7 @@ type alias Model =
     , thread : Thread.State
     , heartbeats : Heartbeats.Model
     , deliveries : Deliveries.Model
+    , approvals : Approvals.Model
     , config : Config.Model
     , spaces : Spaces.State
     , by : String
@@ -134,6 +137,7 @@ initialModel =
     , heartbeats = Heartbeats.empty
     , runProposal = Proposal.Loading
     , deliveries = Deliveries.empty
+    , approvals = Approvals.empty
     , config = Config.empty
     , spaces = Spaces.initial
     , by = ""
@@ -195,6 +199,12 @@ type Msg
     | GotProposal Time.Posix (Result Api.Error Decode.Proposal)
     | FetchDeliveries Time.Posix
     | GotDeliveries Time.Posix (Result Api.Error Decode.Deliveries)
+    | FetchApprovals Time.Posix
+    | GotApprovals Time.Posix (Result Api.Error ApprovalData.Approvals)
+    | ApproveItem String
+    | GotApprovalSelect String (Result Api.Error Api.WriteOutcomeOf)
+    | GotApprovalWrite String (Result Api.Error Api.WriteOutcomeOf)
+    | GotApprovalRestore (Result Api.Error Session)
     | SelectListView String
     | ConfigMsg Config.Msg
     | SelectDeliveryFilter String
@@ -342,6 +352,7 @@ update msg model =
                  , Api.getSpaces GotSpaces
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
+                 , Task.perform FetchApprovals Time.now
                  ]
                     ++ (if model.listView == "deliveries" then
                             [ Task.perform FetchDeliveries Time.now ]
@@ -435,6 +446,7 @@ update msg model =
                  , Api.getSpaces GotSpaces
                  , Task.perform FetchOrchestrator Time.now
                  , Task.perform FetchOrchestrators Time.now
+                 , Task.perform FetchApprovals Time.now
                  ]
                     ++ (if model.listView == "deliveries" then
                             [ Task.perform FetchDeliveries Time.now ]
@@ -1101,6 +1113,137 @@ update msg model =
             , Cmd.none
             )
 
+        FetchApprovals posix ->
+            ( { model | now = posix }
+            , Api.getApprovals (GotApprovals posix)
+            )
+
+        GotApprovals readAt (Ok answer) ->
+            ( { model | now = readAt, approvals = Approvals.accept readAt answer model.approvals }
+            , Cmd.none
+            )
+
+        GotApprovals _ (Err Api.Unauthorized) ->
+            ( { model | sessionExpired = True }, Cmd.none )
+
+        GotApprovals _ (Err Api.NotFound) ->
+            ( { model | approvals = Approvals.notServed model.approvals }, Cmd.none )
+
+        GotApprovals readAt (Err err) ->
+            ( { model
+                | approvals =
+                    Approvals.fail readAt
+                        (describeError "/api/approvals" err
+                            ++ (if Approvals.data model.approvals == Nothing then
+                                    " No approval could be loaded."
+
+                                else
+                                    " The last approvals stay."
+                               )
+                        )
+                        model.approvals
+              }
+            , Cmd.none
+            )
+
+        ApproveItem id ->
+            case ( model.session, Approvals.find id model.approvals ) of
+                ( Just session, Just item ) ->
+                    case ( Approvals.blockedReason model.proposal.by item model.approvals, ApprovalData.requestsFor { csrf = session.csrf, by = String.trim model.proposal.by } item.approve ) of
+                        ( Nothing, Just requests ) ->
+                            case requests.select of
+                                Just select ->
+                                    ( { model | approvals = Approvals.begin True id model.approvals }
+                                    , Api.sendApproval select (GotApprovalSelect id)
+                                    )
+
+                                Nothing ->
+                                    ( { model | approvals = Approvals.begin False id model.approvals }
+                                    , Api.sendApproval requests.approve (GotApprovalWrite id)
+                                    )
+
+                        _ ->
+                            ( model, Cmd.none )
+
+                _ ->
+                    ( model, Cmd.none )
+
+        GotApprovalSelect id result ->
+            case ( result, model.session, Approvals.find id model.approvals ) of
+                ( Ok Api.WriteDone, Just session, Just item ) ->
+                    case ApprovalData.requestsFor { csrf = session.csrf, by = String.trim model.proposal.by } item.approve of
+                        Just requests ->
+                            ( { model | approvals = Approvals.closeSelect id model.approvals }
+                            , Api.sendApproval requests.approve (GotApprovalWrite id)
+                            )
+
+                        Nothing ->
+                            ( { model | approvals = Approvals.selectFailed id "The approval is not available any more." model.approvals }
+                            , restoreSpace model
+                            )
+
+                ( Err Api.Unauthorized, _, _ ) ->
+                    ( { model
+                        | sessionExpired = True
+                        , approvals = Approvals.selectFailed id "The session expired." model.approvals
+                      }
+                    , Cmd.none
+                    )
+
+                ( Ok (Api.WriteRefused refusal), _, _ ) ->
+                    ( { model
+                        | approvals =
+                            Approvals.selectFailed id
+                                ("The console refused to select the space (HTTP " ++ String.fromInt refusal.status ++ "): " ++ refusal.message)
+                                model.approvals
+                      }
+                    , restoreSpace model
+                    )
+
+                ( Err err, _, _ ) ->
+                    ( { model | approvals = Approvals.selectFailed id (describeError "/api/session/space" err) model.approvals }
+                    , restoreSpace model
+                    )
+
+                _ ->
+                    ( { model | approvals = Approvals.selectFailed id "The approval is not available any more." model.approvals }
+                    , restoreSpace model
+                    )
+
+        GotApprovalWrite id result ->
+            let
+                updated =
+                    { model | approvals = Approvals.finish id result model.approvals }
+
+                selected =
+                    Approvals.find id model.approvals
+                        |> Maybe.map (\item -> item.approve.selectSpace /= Nothing)
+                        |> Maybe.withDefault False
+            in
+            ( case result of
+                Err Api.Unauthorized ->
+                    { updated | sessionExpired = True }
+
+                _ ->
+                    updated
+            , Cmd.batch
+                [ if selected then
+                    restoreSpace model
+
+                  else
+                    Cmd.none
+                , case result of
+                    Err Api.Unauthorized ->
+                        Cmd.none
+
+                    _ ->
+                        Task.perform FetchApprovals Time.now
+                ]
+            )
+
+        GotApprovalRestore _ ->
+            ( model, Cmd.none )
+
         SelectListView next ->
             if next == model.listView then
                 ( model, Cmd.none )
@@ -1122,6 +1265,18 @@ update msg model =
 
                                 else
                                     ( updated, Task.perform FetchDeliveries Time.now )
+
+                            Nothing ->
+                                ( updated, Cmd.none )
+
+                    "approvals" ->
+                        case model.session of
+                            Just _ ->
+                                if model.sessionExpired then
+                                    ( updated, Cmd.none )
+
+                                else
+                                    ( updated, Task.perform FetchApprovals Time.now )
 
                             Nothing ->
                                 ( updated, Cmd.none )
@@ -1293,7 +1448,8 @@ update msg model =
                             :: Api.getInbox GotInbox
                             :: Api.getOrchestrator (GotOrchestrator posix)
                             :: Api.getOrchestrators (GotOrchestrators posix)
-                            :: deliveryPollCommands posix model
+                            :: approvalPollCommands posix model
+                            ++ deliveryPollCommands posix model
                             ++ (case model.selectedRun of
                                     Just key ->
                                         Api.getRun key GotRun
@@ -1712,7 +1868,7 @@ update msg model =
                         [ Api.getSession GotSession ]
 
                     else
-                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now ]
+                        [ Api.getRuns GotRuns, Api.getWorkflows GotWorkflows, Api.getInbox GotInbox, Task.perform FetchOrchestrator Time.now, Task.perform FetchOrchestrators Time.now, Task.perform FetchApprovals Time.now ]
 
                 detailCommand =
                     case model.selectedRun of
@@ -1933,6 +2089,33 @@ update msg model =
 
             else
                 update (PanBy dx dy) model
+
+
+{-| The approvals read of one poll. The nav shows the count whatever view is open,
+so it is read on every poll; a console that answered `404` is not asked again by a
+poll, the view offers a retry instead.
+-}
+approvalPollCommands : Time.Posix -> Model -> List (Cmd Msg)
+approvalPollCommands posix model =
+    case model.approvals.list of
+        Approvals.NotServed ->
+            []
+
+        _ ->
+            [ Api.getApprovals (GotApprovals posix) ]
+
+
+{-| Put the session's space back after an approval selected another one, so the
+page the person is on does not change under them. The answer is not needed.
+-}
+restoreSpace : Model -> Cmd Msg
+restoreSpace model =
+    case model.session of
+        Just session ->
+            Api.selectSpace { csrf = session.csrf, space = session.space } GotApprovalRestore
+
+        Nothing ->
+            Cmd.none
 
 
 {-| The delivery reads of one poll: the list while Deliveries is shown, and the
