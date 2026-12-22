@@ -760,27 +760,34 @@ until it can reach them.**
 
 The **Configuration** entry (beside *Runs* and *Deliveries*) edits the console's
 global configuration file through `GET /api/config`, `POST /api/config/preview`
-and `POST /api/config/apply` (poc-graphos #48). Every section is listed and
-searchable; each leaf shows its default and whether it comes from the file or
-the default, with an editor by value type (text, number, true/false, enum, list,
-raw JSON). `console.spaces` is a check box list over `GET /api/spaces`.
-Credentials show an entry name and `configured`/`missing`, never a value, and a
-leaf is sent only when edited. Profile and delegate cards show their `slots`
-under the `concurrency` cap.
+and `POST /api/config/apply` (poc-graphos #48, edited in place since #122). Every
+section is listed and searchable; each leaf shows its default and whether it
+comes from the file or the default, with an editor from the `type` and `enum` the
+console answers for it (text, number, true/false, enum, list, raw JSON; inferred
+from the value only for an older console). `console.spaces` is a check box list
+over `GET /api/spaces`. Credentials show an entry name and `configured`/`missing`,
+never a value, and a leaf is sent only when edited. Profile and delegate cards
+show their `slots` under the `concurrency` cap. A leaf is addressed by an array of
+segments, so a profile named `ornith-1.5-9b` is editable.
 
-**Preview** posts the edited leaves and shows the console's diff, validation
-errors and restart scope; **Apply** needs a clean preview and a name (the
-`by` field of the other writes) and sends the CSRF token. The page keeps the
-old values until you reload and never says a change is live while a restart is
-needed. Just before an apply it reads the configuration again; if the file
-changed it writes nothing and asks for a reload (the console has no content
-hash yet, so a short race window remains). A `503` to an apply is shown as
-read-only, a `404` as a console without configuration editing. Leaving the view
-or selecting a space with unsaved edits asks first. Not offered yet: adding or
-removing profiles, delegates or sources, a record whose name holds a dot, and
-credential values. Fixtures: `tests/Mnemo/fixtures/console-config/` (the
-`GET` answer is a trimmed real answer; the rest is derived from the console's
-encoder, as poc-graphos has no file for them).
+**Preview** posts the edited leaves (`fields` as `{path: [..], value}` entries)
+with the `hash` of the read and shows the console's diff, validation errors,
+changed paths and restart scope; **Apply** needs a clean preview and a name (the
+`by` field of the other writes) and sends the CSRF token. *Reset to default*
+removes the key from the file (`remove: true`). Each record section has an
+**Add** form (a name and the leaves the console requires) and each record a
+**Remove** action; both are staged and go through the same preview and apply. The
+page keeps the old values until you reload and never says a change is live while
+a restart is needed. A `409` (the hash is stale) writes nothing and asks for a
+reload; a `422` with `in_place: false` shows the console's reason and offers no
+Apply. Comments, blank lines and quotes of the rest of the file are kept; replacing
+a whole list drops the comments between its items. A read with `read_only` true is
+shown as read-only before any apply (an older console learns it from a `503`), a
+`404` as a console without configuration editing. Leaving the view or selecting a
+space with unsaved edits asks first. Not offered: credential values. Fixtures:
+`tests/Mnemo/fixtures/console-config/` (`config*.json` are byte copies of
+poc-graphos `mnemo/test/fixtures/console-api/`; `records.json` and the others are
+derived).
 
 ### To approve
 

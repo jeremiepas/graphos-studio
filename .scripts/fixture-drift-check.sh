@@ -131,9 +131,9 @@ mnemo = [
     ("step-run-transcript", "transcriptJson"),
     ("step-run-transcript-live", "transcriptLiveJson"),
     ("provisional/step-run-transcript-none", "transcriptNoneJson"),
-    # `mnemo-config-editor`: the `/api/config` answers. poc-graphos has no file
-    # for them: `config` is the real answer of a running console, trimmed; the
-    # others are derived from `configPlanJson` and the handlers' messages.
+    # `mnemo-config-editor-v2`: the `/api/config` answers of poc-graphos
+    # `config-edit-in-place` (#122): `config*.json` are byte copies of
+    # `mnemo/test/fixtures/console-api/config*.json`.
     # `mnemo-to-approve`: byte copy of poc-graphos
     # `mnemo/test/fixtures/console-api/approvals.json` (`console-approvals`, #116).
     ("console-approvals/approvals", "approvalsJson"),
@@ -143,12 +143,17 @@ mnemo = [
     # copy, refreshed: its message now names the optional `queue` key.
     ("console-backlog/workflow-backlog", "backlogJson"),
     ("console-config/config", "consoleConfigJson"),
-    ("console-config/preview", "configPreviewJson"),
+    ("console-config/config-preview", "configPreviewJson"),
+    ("console-config/config-apply", "configApplyJson"),
+    ("console-config/config-conflict", "configConflictJson"),
+    ("console-config/config-invalid", "configInvalidJson"),
+    ("console-config/config-refused", "configRefusedJson"),
+    # Derived or hand-made answers, kept for the page tests: `records` has the
+    # contract's shape over a richer configuration; the others are older-console
+    # answers without `changed_paths` and the 400/503 handler messages.
+    ("console-config/records", "configRecordsJson"),
     ("console-config/preview-two-scopes", "configPreviewTwoScopesJson"),
-    ("console-config/preview-invalid", "configPreviewInvalidJson"),
     ("console-config/preview-restart-none", "configPreviewRestartNoneJson"),
-    ("console-config/apply", "configApplyJson"),
-    ("console-config/refusal-invalid", "configRefusalInvalidJson"),
     ("console-config/refusal-unknown-path", "configRefusalUnknownPathJson"),
     ("console-config/apply-read-only", "configApplyReadOnlyJson"),
     ("console-config/apply-written-not-recorded", "configApplyWrittenNotRecordedJson"),

@@ -6,8 +6,10 @@ the value comes from, then Preview and Apply. Everything it shows is what the
 console answered; it never says a change is live while a restart is needed.
 -}
 
+import Dict
 import Html exposing (Html, div, li, pre, span, text, ul)
 import Html.Attributes as A
+import Json.Encode as E
 import Mnemo.Config as Config exposing (Kind(..), Leaf, Load(..), Phase(..), Plan, Record, Section, Shown(..), Source(..))
 import Mnemo.Spaces as Spaces
 import Mnemo.State exposing (Model, Msg(..))
@@ -70,9 +72,14 @@ viewEditor model =
         config =
             model.config
 
+        searching =
+            not (String.isEmpty (String.trim config.search))
+
+        -- A section of records stays when it is empty: its Add form is how the
+        -- first record is made.
         sections =
             List.map (Config.visible config) config.sections
-                |> List.filter (\section -> not (List.isEmpty section.leaves))
+                |> List.filter (\section -> not (List.isEmpty section.leaves) || (Config.isRecordSection section.name && not searching))
     in
     div [ A.class "mnemo-config" ]
         ([ viewBar model
@@ -149,6 +156,13 @@ viewSection model section =
         [ UI.panel section.name
             (sectionHint model section
                 ++ List.map (viewRecord model section) (Config.records section)
+                ++ viewStaged model section
+                ++ (if Config.isRecordSection section.name then
+                        [ viewAddForm model section ]
+
+                    else
+                        []
+                   )
             )
         ]
 
@@ -183,28 +197,164 @@ sectionHint model section =
 viewRecord : Model -> Section -> Record -> Html Msg
 viewRecord model section record =
     let
+        removed =
+            Config.isRemoved model.config record.path
+
         rows =
-            List.map (\( key, item ) -> viewLeaf model record.editable key item) record.leaves
+            List.map (\( key, item ) -> viewLeaf model (not removed) key item) record.leaves
     in
     if record.name == "" then
         div [] rows
 
     else
-        div [ A.class "mnemo-config-record", A.id ("config-record-" ++ section.name ++ "-" ++ record.name) ]
+        div
+            [ A.class
+                ("mnemo-config-record"
+                    ++ (if removed then
+                            " mnemo-config-removed"
+
+                        else
+                            ""
+                       )
+                )
+            , A.id ("config-record-" ++ section.name ++ "-" ++ record.name)
+            ]
             (div [ A.class "mnemo-run-head" ]
-                [ span [ A.class "mnemo-run-title" ] [ text record.name ]
+                [ span [ A.class "mnemo-run-title" ] [ text (recordTitle section record) ]
                 , slotsBadge model record
+                , viewRemove model section record removed
                 ]
-                :: (if record.editable then
-                        []
+                :: (if removed then
+                        [ div [ A.class "mnemo-run-meta", A.id ("config-removed-" ++ section.name ++ "-" ++ record.name) ]
+                            [ text "Removal staged: this record is deleted from the file when the change is applied." ]
+                        ]
 
                     else
-                        [ div [ A.class "mnemo-run-meta" ]
-                            [ text "The name holds a dot, which the console cannot address yet: shown read-only." ]
-                        ]
+                        []
                    )
                 ++ rows
             )
+
+
+recordTitle : Section -> Record -> String
+recordTitle section record =
+    if section.name == "sources" then
+        "source " ++ record.name
+
+    else
+        record.name
+
+
+viewRemove : Model -> Section -> Record -> Bool -> Html Msg
+viewRemove model section record removed =
+    div [ A.id ("config-remove-" ++ section.name ++ "-" ++ record.name) ]
+        [ if removed then
+            UI.btn
+                { label = "Undo removal"
+                , enabled = not (Config.locked model.config)
+                , onPress = ConfigMsg (Config.UndoRemove section.name record.name)
+                }
+
+          else
+            UI.btnDanger
+                { label = "Remove"
+                , enabled = not (Config.locked model.config)
+                , onPress = ConfigMsg (Config.StageRemove section.name record.name)
+                }
+        ]
+
+
+{-| The records staged for this section: those to add, each with its leaves
+and a way to take it back.
+-}
+viewStaged : Model -> Section -> List (Html Msg)
+viewStaged model section =
+    model.config.additions
+        |> List.indexedMap Tuple.pair
+        |> List.filter (\( _, addition ) -> addition.section == section.name)
+        |> List.map
+            (\( index, addition ) ->
+                div [ A.class "mnemo-config-record mnemo-config-added", A.id ("config-added-" ++ section.name ++ "-" ++ addition.name) ]
+                    [ div [ A.class "mnemo-run-head" ]
+                        [ span [ A.class "mnemo-run-title" ] [ text ("New " ++ String.dropRight 1 section.name ++ " " ++ addition.name) ]
+                        , UI.btn
+                            { label = "Cancel"
+                            , enabled = not (Config.locked model.config)
+                            , onPress = ConfigMsg (Config.CancelAdd index)
+                            }
+                        ]
+                    , div [ A.class "mnemo-run-meta" ]
+                        [ text (String.join ", " (List.map (\( key, value ) -> key ++ ": " ++ E.encode 0 value) addition.values)) ]
+                    ]
+            )
+
+
+{-| The "Add" form of a record section: the record's name (a source has none: it
+takes the next index) and the leaves the console asks for. Staging it adds the
+record to the next preview; nothing is written before Apply.
+-}
+viewAddForm : Model -> Section -> Html Msg
+viewAddForm model section =
+    let
+        config =
+            model.config
+
+        form =
+            Dict.get section.name config.addForms |> Maybe.withDefault { name = "", values = Dict.empty }
+
+        problem =
+            Config.addProblem config section.name
+
+        locked =
+            Config.locked config
+
+        noun =
+            String.dropRight 1 section.name
+    in
+    div [ A.class "mnemo-config-add", A.id ("config-add-" ++ section.name) ]
+        (div [ A.class "mnemo-run-title" ] [ text ("Add a " ++ noun) ]
+            :: (if section.name == "sources" then
+                    []
+
+                else
+                    [ UI.textInput
+                        { value = form.name
+                        , placeholder = noun ++ " name"
+                        , onInput = \value -> ConfigMsg (Config.AddName section.name value)
+                        }
+                    ]
+               )
+            ++ List.map
+                (\( leafName, kind ) ->
+                    let
+                        current =
+                            Dict.get leafName form.values |> Maybe.withDefault ""
+
+                        send value =
+                            ConfigMsg (Config.AddField section.name leafName value)
+                    in
+                    div [ A.class "mnemo-config-leaf", A.id ("config-add-" ++ section.name ++ "-" ++ leafName) ]
+                        [ div [ A.class "mnemo-config-key" ] [ text leafName ]
+                        , case kind of
+                            Lines ->
+                                UI.textArea { value = current, placeholder = "one per line", rows = 2, onInput = send }
+
+                            _ ->
+                                UI.textInput { value = current, placeholder = leafName, onInput = send }
+                        ]
+                )
+                (Config.addFields section.name)
+            ++ [ div [ A.class "mnemo-config-meta" ]
+                    [ UI.btn
+                        { label = "Add " ++ noun
+                        , enabled = problem == Nothing && not locked
+                        , onPress = ConfigMsg (Config.StageAdd section.name)
+                        }
+                    , span [ A.class "muted", A.id ("config-add-problem-" ++ section.name) ]
+                        [ text (Maybe.withDefault "" problem) ]
+                    ]
+               ]
+        )
 
 
 slotsBadge : Model -> Record -> Html Msg
@@ -516,9 +666,6 @@ viewPhase model =
         Previewed plan ->
             viewPlan model "Preview" plan
 
-        Rechecking _ ->
-            div [ A.class "mnemo-run-meta", A.id "config-applying" ] [ text "Checking the file has not changed…" ]
-
         Applying _ ->
             div [ A.class "mnemo-run-meta", A.id "config-applying" ] [ text "Applying…" ]
 
@@ -541,8 +688,16 @@ viewPhase model =
 
         Conflict ->
             div [ A.class "mnemo-notice mnemo-notice-error", A.id "config-conflict" ]
-                [ span [] [ text "The configuration file changed since this page read it. Nothing was written: reload to see the current values, then redo your edits." ]
+                [ span [] [ text "The file changed since you loaded it. Nothing was written: reload to see the current values, then redo your edits." ]
                 , UI.btnDanger { label = "Reload and discard my edits", enabled = True, onPress = ConfigMsg Config.Reload }
+                ]
+
+        NotInPlace why ->
+            div [ A.class "mnemo-notice mnemo-notice-error", A.id "config-not-in-place" ]
+                [ div []
+                    [ span [] [ text "This edit can't be placed without rewriting the file, so the console did not write anything and Apply is not offered. Edit the file by hand for this change." ]
+                    , div [ A.class "mnemo-run-meta" ] [ text why ]
+                    ]
                 ]
 
         Refused refusal ->
@@ -566,7 +721,7 @@ viewPlan model title plan =
     div [ A.id "config-plan" ]
         [ UI.panel title
             ([ div [ A.class "mnemo-run-meta", A.id "config-changed" ]
-                [ text ("Changed: " ++ String.join ", " plan.changed) ]
+                [ text ("Changed: " ++ String.join ", " (Config.changedTexts plan)) ]
              , div [ A.class "mnemo-orchestrator-reason", A.id "config-restart" ]
                 [ text (Config.restartText plan.restart) ]
              ]
@@ -581,7 +736,7 @@ viewPlan model title plan =
                    )
                 ++ List.map (\warning -> div [ A.class "mnemo-notice" ] [ text warning ]) plan.warnings
                 ++ [ div [ A.class "mnemo-run-meta" ]
-                        [ text "The console rewrites the file from its parsed form: comments and layout are not kept, and a timestamped backup is written first." ]
+                        [ text "Only the changed lines are edited: the comments and layout of the rest of the file are kept, and a timestamped backup is written first. Replacing a whole list (argv, projects, spaces) rewrites its lines, so a comment between its items is dropped." ]
                    , pre [ A.class "mnemo-config-diff", A.id "config-diff" ] [ text plan.diff ]
                    ]
                 ++ (if String.isEmpty (String.trim model.by) && List.isEmpty plan.errors && title == "Preview" then

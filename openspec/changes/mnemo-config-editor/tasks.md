@@ -12,4 +12,4 @@
 ## 3. Docs and checks
 
 - [x] 3.1 README paragraph; `openspec validate mnemo-config-editor --strict`; `elm-test`, `elm-review`, both `elm make`, the three scripts.
-- [ ] 3.2 Follow-ups in poc-graphos: a content hash in `GET /api/config`, key removal in `fields`, dotted names, a read-only flag.
+- [x] 3.2 (done in poc-graphos #122 `config-edit-in-place` and in graphos-studio `mnemo-config-editor-v2`) Follow-ups in poc-graphos: a content hash in `GET /api/config`, key removal in `fields`, dotted names, a read-only flag.
