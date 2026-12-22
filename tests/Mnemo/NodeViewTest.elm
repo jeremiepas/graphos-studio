@@ -181,6 +181,8 @@ detailWith grants =
     , grafanaUrl = Nothing
     , logPruned = False
     , grants = grants
+    , evidenceChecks = []
+    , changes = Nothing
     }
 
 
@@ -817,6 +819,79 @@ suite =
                     App.view shown
                         |> Query.fromHtml
                         |> Query.hasNot [ Selector.text "Grants" ]
+            ]
+        , describe "failed checks and an interrupted attempt's changes (console API v3)"
+            [ test "the failed checks are listed with their class and hint" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        base =
+                            detailWith []
+
+                        shown =
+                            { state
+                                | stepRun =
+                                    Just
+                                        { base
+                                            | status = "failed"
+                                            , evidenceChecks =
+                                                [ { check = "git_ref_exists", class = Just "transient", hint = Just "fetch the ref" }
+                                                , { check = "other", class = Nothing, hint = Nothing }
+                                                ]
+                                        }
+                            }
+                    in
+                    App.view shown
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Failed checks" ]
+                            , Query.has [ Selector.text "git_ref_exists (transient)" ]
+                            , Query.has [ Selector.text "fetch the ref" ]
+                            , Query.has [ Selector.text "other" ]
+                            ]
+            , test "a step run with no failed check and no changes shows neither section" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+                    in
+                    App.view { state | stepRun = Just (detailWith []) }
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.hasNot [ Selector.text "Failed checks" ]
+                            , Query.hasNot [ Selector.text "Interrupted attempt" ]
+                            ]
+            , test "the paths an interrupted attempt changed are listed with their total" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        base =
+                            detailWith []
+                    in
+                    App.view { state | stepRun = Just { base | changes = Just (Decode.ChangesKnown { paths = [ "src/A.elm", "README.md" ], total = 5 }) } }
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Interrupted attempt" ]
+                            , Query.has [ Selector.text "5 changed paths" ]
+                            , Query.has [ Selector.text "src/A.elm" ]
+                            , Query.has [ Selector.text "README.md" ]
+                            ]
+            , test "an interrupted attempt whose changes are unknown says why" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        base =
+                            detailWith []
+                    in
+                    App.view { state | stepRun = Just { base | changes = Just (Decode.ChangesUnknown "not a git tree") } }
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "unknown: not a git tree" ]
             ]
         , describe "Accept decides from the rail"
             [ test "Accept posts the approval and shows it in the thread" <|

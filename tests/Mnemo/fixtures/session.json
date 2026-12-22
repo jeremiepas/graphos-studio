@@ -1,4 +1,5 @@
 {
+  "api_version": 3,
   "space": "console",
   "spaces": ["console", "graphos-studio"],
   "csrf": "csrf-token-of-the-session",

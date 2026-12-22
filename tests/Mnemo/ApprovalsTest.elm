@@ -155,7 +155,7 @@ suite =
                         [ \_ -> Expect.equal 2 answer.count
                         , \_ -> Expect.equal 2 (List.length answer.items)
                         , \_ -> Expect.equal [ RunStep, DeliveryGate ] (List.map .kind answer.items)
-                        , \_ -> Expect.equal (Just "4da0e6873193d6794d83eeeb4fd1e222") answer.digest
+                        , \_ -> Expect.equal (Just "81e1b733546b4c2131deb391e347f332") answer.digest
                         , \_ -> Expect.equal [ ( "poc", 2, Nothing ) ] (List.map (\s -> ( s.space, s.count, s.error )) answer.spaces)
                         ]
                         ()

@@ -101,6 +101,8 @@ detail step status log =
     , spanId = Nothing
     , grafanaUrl = Nothing
     , logPruned = False
+    , evidenceChecks = []
+    , changes = Nothing
     , grants = []
     }
 

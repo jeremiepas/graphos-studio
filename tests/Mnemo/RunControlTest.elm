@@ -104,6 +104,8 @@ stepRunWith key status =
     , spanId = Nothing
     , grafanaUrl = Nothing
     , logPruned = False
+    , evidenceChecks = []
+    , changes = Nothing
     , grants = []
     }
 

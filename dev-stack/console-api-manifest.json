@@ -1,8 +1,9 @@
 {
-  "api_version": 1,
-  "tree_sha256": "00886f0eaccae301f2746864e0082b766029ee083a049954e2538dae36e6688d",
+  "api_version": 3,
+  "tree_sha256": "077e47bc357ab2bdabb6b53b419a1f37c086e251ffe40056ef9686f2df0a0195",
   "files": {
-    "console-api/approvals.json": "a32f8bdf17c64c5c6857c2c0c698c4c66dd0c3ca4f5e7c98feaf508c5c93da53",
+    "console-api/approvals-issue-proposals.json": "b0251c158cdb55459d6eebc6d685751571fab2ef260357babe0d7e913ed83ed7",
+    "console-api/approvals.json": "787c75e0bd10911c18b902d39f948d9e74977c7f90c8180e80b144f024136033",
     "console-api/attention.json": "b201f408be6a8a88f026c7ff4ccfca0acdf0b0c430b633e501e69c52b875b45a",
     "console-api/chat-models.json": "725d90c4df82dfea9f7bba13950ad12cffa13b3bad6f90ead9d8acb95512058e",
     "console-api/chat-stream.txt": "f02701dd8b65e0596d3231798275a84e2621060c968acc0019153224bde6dc69",
@@ -26,13 +27,19 @@
     "console-api/delivery.json": "a560a37d39744786027ae22d2d121a9db8ac6e27270eebfd3e23ce057950eb38",
     "console-api/history.json": "ca99ddc2e9de009f706111cc4a2aea1ce402df18888de8d9eb9069266f27a7b0",
     "console-api/inbox.json": "dffcfd3f7492711df157cc9019fa278bd23479bae4e84964ca9e972fc388d529",
+    "console-api/issue-proposal-create-similar.json": "f2b2d01e7fd06b5bba5d8fbb9349e5ec746434d938a1e27d0d45826f9193b15c",
+    "console-api/issue-proposal-created.json": "1398b0a8511b0a7cfa4264e0d0f72569be8c69d3470e77d771191871cabf7db1",
+    "console-api/issue-proposal-decided.json": "7cafefdff35f5a24679bfc89dee119e6d52e79e706580f123ee58eb95b5ac0d8",
+    "console-api/issue-proposal-discarded.json": "18b04b5763f2f2b1cc0a6d0e91852ccb64918352ba18bd892b612cc0be58c8aa",
+    "console-api/issue-proposal-similar.json": "fd02fbd24be073b646b468fbf0a813d00321b876aa20eddb35d52a2eabbdbe95",
+    "console-api/issue-proposals.json": "cb25e09d01235e624f147f5804a674eafd56d31a12a35a9c3b23b3f05b422304",
     "console-api/orchestrator.json": "f4c054f5a5d7c76247b2a6ef7562dd2c7d2639b2805cc09a15a0687ef4d8e395",
     "console-api/proposal.json": "49f1e4134d9d4bd208bfa177d747b5ea6f23b37c48cd001a81e4548d4e5eef1a",
     "console-api/run-graph.json": "e7e49f5f512db72008d4cbb04562571c290945a4fde943d6152a724052df2d38",
     "console-api/run-held.json": "7d692106a61ca710988b2938eddd51b0a9a5b0e3e767dc6941c09c0ca2881d19",
     "console-api/run.json": "2b233441b221372c2b70f94951eba82dd489c7129e434227fc3ce0ed138aa175",
     "console-api/runs.json": "f5aeada2265628b6b5704fcb7a483e0ee73d0763ebae7fc76597d4bb0328a1a9",
-    "console-api/session.json": "70490555897ab0918cb476531105b811903cc049073a7474e2868e11d5261802",
+    "console-api/session.json": "2e2216335eead9e59165dc1535bde07bc93d79307b2d9a05a6ef6cb65e042aaf",
     "console-api/spaces.json": "5cb69ef4190c4ae8dab09f39ba5c39581eaeca0348215c1f47e8de56bd80a1bd",
     "console-api/start-busy.json": "73efe7a3920c9e05f971c1ce74d9acc538c31a6d681ff9369cdfc959001d1a62",
     "console-api/start-launch-failed.json": "28336b9db1eda79f199a367942a5a8d924f13750d241648fbf181938039c1248",
@@ -43,12 +50,13 @@
     "console-api/start-not-startable.json": "f735de02c7b909d18d94c3f0fd31ef7394fc05958740af7b13dee00fcad2cafa",
     "console-api/start-parameter-missing.json": "deca8c93b732c3c14fa6c5c4b18d37ad987a6e161fa2de36901c5ae1f7ea90fa",
     "console-api/start.json": "2a4af83c8cd07a22f76e9d68a523bf2389b5ba1a53838fec14fb8b34f410ca96",
-    "console-api/step-run-grafana.json": "95f31e311108f80e704674f4b3b250f90e412de1fb2f521cb40a751433f13b7f",
+    "console-api/step-run-grafana.json": "45a6bec7cce6759052734f9b387b97fad2058e7364742097ad8277e6a7da2ab0",
+    "console-api/step-run-issue-proposals.json": "00a95418d9d59d092dba0ae185a058b10e8e3edec4c8a6656e910fe003cd7ffd",
     "console-api/step-run-trace-sizes.json": "a162b8714014892d413c4c0f860cbbca1575466e02fd565124153ec625598766",
     "console-api/step-run-trace.json": "d18c86ee4e32a5af7768937e98b9ea3af2f275357dd8bbbc98490f4d18b51b1c",
     "console-api/step-run-transcript-live.json": "5dbfd44a33443103d39dbc757719eb0118a215dfbdf087e27bd7eadffe20d3c1",
     "console-api/step-run-transcript.json": "3b18ef79acbfaadb56f375fd71d31b490d51f43818ddc6e7e1ffb9320a0e4f9e",
-    "console-api/step-run.json": "0764a1b60b61193d3aafc4833caaf3890108c03b2281d6d66d23811230ed4042",
+    "console-api/step-run.json": "2e120d09332f57c7fa32f4638408a60d3478f20325011c45f864894deac6c5af",
     "console-api/trace-health.json": "f7b81302fc2421a292d2492b0ff0a303f889ced5a6b3e5fdefd9a7c6d8c86858",
     "console-api/workflow-backlog.json": "7adab355e7fb52ce005748941325bc9654ab02caafbf67bf308999f7537fccef",
     "console-api/workflows.json": "12ce1941dcf2396871876a176f85638137d07cd9e2919e08397429b81a58c841",
@@ -58,6 +66,8 @@
     "console-orchestrators/stop.json": "cda90b6b792050039801d5d2743b08829f0130f69ed53d8ad04bf70b054787a4"
   },
   "history": {
-    "1": "00886f0eaccae301f2746864e0082b766029ee083a049954e2538dae36e6688d"
+    "1": "00886f0eaccae301f2746864e0082b766029ee083a049954e2538dae36e6688d",
+    "2": "88e40f7cbb76f480be646f34de16228f23820316a1ee5064c0ecc9c39cc50dd7",
+    "3": "077e47bc357ab2bdabb6b53b419a1f37c086e251ffe40056ef9686f2df0a0195"
   }
 }

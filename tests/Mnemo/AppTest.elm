@@ -195,6 +195,8 @@ proposalStepRun =
             , spanId = Nothing
             , grafanaUrl = Nothing
             , logPruned = False
+            , evidenceChecks = []
+            , changes = Nothing
             , grants = []
             }
 
@@ -1369,6 +1371,8 @@ suite =
                             , spanId = Nothing
                             , grafanaUrl = Nothing
                             , logPruned = False
+                            , evidenceChecks = []
+                            , changes = Nothing
                             , grants = []
                             }
 
