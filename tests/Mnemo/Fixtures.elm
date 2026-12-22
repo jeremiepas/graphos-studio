@@ -3,15 +3,13 @@ module Mnemo.Fixtures exposing
     , transcriptJson
     , transcriptLiveJson
     , transcriptNoneJson
-    , orchestratorsLiveAndDeadJson
-    , orchestratorsNoneConfiguredJson
-    , writeStartSuccessJson
-    , writeStopSuccessJson
-    , writeBeatSuccessJson
-    , writeUnauthorizedJson
-    , writeForbiddenJson
-    , writeConflictJson
-    , writeUnprocessableJson
+    , orchestratorsJson
+    , orchestratorsRealJson
+    , orchestratorsThreeCasesJson
+    , orchestratorsOneBadItemJson
+    , writeStartJson
+    , writeStopJson
+    , writeBeatRefusedJson
     , inboxJson
     , orchestratorGoneJson
     , orchestratorLiveJson
@@ -627,230 +625,58 @@ stepRunProposalJson =
 """
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/orchestrators-list/live-and-dead.json`.
+{-| Byte copy of poc-graphos `mnemo/test/fixtures/console-orchestrators/orchestrators.json`,
+`tests/Mnemo/fixtures/console-orchestrators/orchestrators.json`: four spaces, three entries
+(`studio` live, `graphos` never started, `homelab` waiting) and `console` with no entry; three held runs.
 -}
-orchestratorsLiveAndDeadJson : String
-orchestratorsLiveAndDeadJson =
-    """
-{
-  "digest": "a1b2c3d4",
-  "orchestrators": [
-    {
-      "name": "console",
-      "space": "console",
-      "directory": "/home/console/workspace/console",
-      "live": true,
-      "pid": 4242,
-      "host": "console.local",
-      "last_heartbeat": "2026-11-26T22:25:08Z",
-      "sequence": 3,
-      "held": 2,
-      "launched": 1,
-      "left_to_person": 4,
-      "causes": ["decided", "granted"],
-      "restarts": 0,
-      "last_exit": null,
-      "log": "/xdg-state/mnemo/orchestrator/console/console.log",
-      "workflows": ["dev-plan", "release"],
-      "controls": { "start": false, "stop": true, "beat": true },
-      "holding": [
-        {
-          "run": "run|console|r1",
-          "workflow": "dev-plan",
-          "space": "console",
-          "pid": 4300,
-          "host": "console.local",
-          "since": "2026-11-26T22:20:00Z",
-          "what": "the cause decided moves it"
-        },
-        {
-          "run": "run|graphos-studio|r2",
-          "workflow": "build",
-          "space": "graphos-studio",
-          "pid": 4301,
-          "host": "console.local",
-          "since": "2026-11-26T22:10:00Z",
-          "what": "the next heartbeat launches it"
-        }
-      ]
-    },
-    {
-      "name": "graphos-studio",
-      "space": "graphos-studio",
-      "directory": "/home/console/workspace/graphos-studio",
-      "live": false,
-      "pid": null,
-      "host": null,
-      "last_heartbeat": "2026-11-26T10:00:00Z",
-      "sequence": 12,
-      "held": 0,
-      "launched": 5,
-      "left_to_person": 0,
-      "causes": [],
-      "restarts": 1,
-      "last_exit": "2026-11-26T21:00:00Z",
-      "log": "/xdg-state/mnemo/orchestrator/graphos-studio/graphos-studio.log",
-      "workflows": ["build"],
-      "controls": { "start": true, "stop": false, "beat": false },
-      "holding": []
-    }
-  ]
-}
-"""
+orchestratorsJson : String
+orchestratorsJson =
+    """{"digest":"953d51939388ce311bdca92ac1d12c86","host":"desk","orchestrators":[{"config":null,"directory":null,"heartbeat":null,"holder":null,"interval_seconds":null,"last_exit":null,"last_start":null,"live":false,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"console","state":null,"stopped_by":null,"supervised":false,"wrapper":null},{"config":null,"directory":"/srv/studio","heartbeat":{"at":"2026-11-30T10:07:00Z","causes":["decided"],"held":1,"launched":2,"left_to_person":0,"sequence":7},"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-11-30T09:30:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":"/state/console/orchestrators/studio.log","name":"studio","next_start":null,"program":null,"restarts":0,"space":"graphos-studio","state":"live","stopped_by":null,"supervised":true,"wrapper":["devenv","shell","--"]},{"config":"console-pinned.yaml","directory":"/srv/graphos","heartbeat":{"at":"2026-11-30T10:03:00Z","causes":["decided"],"held":1,"launched":2,"left_to_person":0,"sequence":3},"holder":null,"interval_seconds":30,"last_exit":null,"last_start":null,"live":false,"log":"/state/console/orchestrators/graphos.log","name":"graphos","next_start":null,"program":"mnemo-pinned","restarts":0,"space":"graphos","state":"never_started","stopped_by":null,"supervised":true,"wrapper":[]},{"config":null,"directory":"/srv/homelab","heartbeat":{"at":"2026-11-30T10:02:00Z","causes":["decided"],"held":1,"launched":2,"left_to_person":0,"sequence":2},"holder":null,"interval_seconds":null,"last_exit":{"at":"2026-11-30T09:59:00Z","code":2},"last_start":"2026-11-30T09:58:00Z","live":false,"log":"/state/console/orchestrators/homelab.log","name":"homelab","next_start":"2026-11-30T10:01:00Z","program":null,"restarts":2,"space":"homelab","state":"waiting","stopped_by":null,"supervised":true,"wrapper":[]}],"processes":[{"held":true,"host":"desk","pid":11,"run":"c0","since":"2026-11-30T09:30:00Z","space":"console","status":"running","what":"start","workflow":"dev-x"},{"held":true,"host":"desk","pid":10,"run":"c1","since":"2026-11-30T10:00:00Z","space":"console","status":"running","what":"start","workflow":"dev-x"},{"held":true,"host":"desk","pid":20,"run":"h1","since":"2026-11-30T09:00:00Z","space":"homelab","status":"waiting","what":"start","workflow":"dev-x"}],"supervisor":{"live":true}}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/orchestrators-list/none-configured.json`.
+{-| The answer of a running console (`GET /api/orchestrators`, space `graphos-studio`) with no
+entry: `name` null, `supervised` false, not live, a heartbeat.
 -}
-orchestratorsNoneConfiguredJson : String
-orchestratorsNoneConfiguredJson =
-    """
-{
-  "digest": "00000000",
-  "orchestrators": []
-}
-"""
+orchestratorsRealJson : String
+orchestratorsRealJson =
+    """{"digest":"a46d21dce6efcb93011785652337ae70","host":"we-framework","orchestrators":[{"config":null,"directory":null,"heartbeat":{"at":"2026-12-01T21:42:45Z","causes":["decided","granted"],"held":0,"launched":0,"left_to_person":1,"sequence":3397},"holder":null,"interval_seconds":null,"last_exit":null,"last_start":null,"live":false,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"graphos-studio","state":null,"stopped_by":null,"supervised":false,"wrapper":null}],"processes":[],"supervisor":{"live":false}}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/start-success.json`.
+{-| The three cases of the contract in one answer: a supervised live entry (`studio`), an
+unsupervised live space (`name` null with a `holder`) and an unsupervised dead space.
 -}
-writeStartSuccessJson : String
-writeStartSuccessJson =
-    """
-{
-  "digest": "b2c3d4e5",
-  "recorded": "The graphos-studio orchestrator is now live",
-  "orchestrator": {
-    "name": "graphos-studio",
-    "space": "graphos-studio",
-    "directory": "/home/console/workspace/graphos-studio",
-    "live": true,
-    "pid": 4242,
-    "host": "console.local",
-    "last_heartbeat": "2026-11-26T22:26:08Z",
-    "sequence": 13,
-    "held": 0,
-    "launched": 6,
-    "left_to_person": 0,
-    "causes": [],
-    "restarts": 1,
-    "last_exit": null,
-    "log": "/xdg-state/mnemo/orchestrator/graphos-studio/graphos-studio.log",
-    "workflows": ["build"],
-    "controls": { "start": false, "stop": true, "beat": true },
-    "holding": []
-  }
-}
-"""
+orchestratorsThreeCasesJson : String
+orchestratorsThreeCasesJson =
+    """{"digest":"three-cases","host":"we-framework","orchestrators":[{"config":null,"directory":"/srv/studio","heartbeat":{"at":"2026-11-30T10:07:00Z","causes":["decided"],"held":1,"launched":2,"left_to_person":0,"sequence":7},"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-11-30T09:30:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":"/state/console/orchestrators/studio.log","name":"studio","next_start":null,"program":null,"restarts":0,"space":"graphos-studio","state":"live","stopped_by":null,"supervised":true,"wrapper":["devenv","shell","--"]},{"config":null,"directory":null,"heartbeat":{"at":"2026-12-01T21:42:45Z","causes":["decided","granted"],"held":0,"launched":0,"left_to_person":1,"sequence":3397},"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-11-30T09:30:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"console","state":null,"stopped_by":null,"supervised":false,"wrapper":null},{"config":null,"directory":null,"heartbeat":{"at":"2026-12-01T21:42:45Z","causes":["decided","granted"],"held":0,"launched":0,"left_to_person":1,"sequence":3397},"holder":null,"interval_seconds":null,"last_exit":null,"last_start":null,"live":false,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"graphos-studio","state":null,"stopped_by":null,"supervised":false,"wrapper":null}],"processes":[],"supervisor":{"live":false}}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/stop-success.json`.
+{-| The three cases with one item that does not decode (`{"space":"broken"}`) between the
+first and the second.
 -}
-writeStopSuccessJson : String
-writeStopSuccessJson =
-    """
-{
-  "digest": "c3d4e5f6",
-  "recorded": "The console orchestrator is stopped",
-  "orchestrator": {
-    "name": "console",
-    "space": "console",
-    "directory": "/home/console/workspace/console",
-    "live": false,
-    "pid": null,
-    "host": null,
-    "last_heartbeat": "2026-11-26T22:25:08Z",
-    "sequence": 3,
-    "held": 0,
-    "launched": 1,
-    "left_to_person": 4,
-    "causes": ["decided", "granted"],
-    "restarts": 0,
-    "last_exit": "2026-11-26T22:25:08Z",
-    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
-    "workflows": ["dev-plan", "release"],
-    "controls": { "start": true, "stop": false, "beat": false },
-    "holding": []
-  }
-}
-"""
+orchestratorsOneBadItemJson : String
+orchestratorsOneBadItemJson =
+    """{"digest":"one-bad-item","host":"we-framework","orchestrators":[{"config":null,"directory":"/srv/studio","heartbeat":{"at":"2026-11-30T10:07:00Z","causes":["decided"],"held":1,"launched":2,"left_to_person":0,"sequence":7},"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-11-30T09:30:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":"/state/console/orchestrators/studio.log","name":"studio","next_start":null,"program":null,"restarts":0,"space":"graphos-studio","state":"live","stopped_by":null,"supervised":true,"wrapper":["devenv","shell","--"]},{"space":"broken"},{"config":null,"directory":null,"heartbeat":{"at":"2026-12-01T21:42:45Z","causes":["decided","granted"],"held":0,"launched":0,"left_to_person":1,"sequence":3397},"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-11-30T09:30:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"console","state":null,"stopped_by":null,"supervised":false,"wrapper":null},{"config":null,"directory":null,"heartbeat":{"at":"2026-12-01T21:42:45Z","causes":["decided","granted"],"held":0,"launched":0,"left_to_person":1,"sequence":3397},"holder":null,"interval_seconds":null,"last_exit":null,"last_start":null,"live":false,"log":null,"name":null,"next_start":null,"program":null,"restarts":null,"space":"graphos-studio","state":null,"stopped_by":null,"supervised":false,"wrapper":null}],"processes":[],"supervisor":{"live":false}}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/beat-success.json`.
+{-| Byte copy of `console-orchestrators/start.json`: the `200` of Start, the item with its digest.
 -}
-writeBeatSuccessJson : String
-writeBeatSuccessJson =
-    """
-{
-  "digest": "d4e5f6a7",
-  "recorded": "A beat is recorded for the console orchestrator",
-  "orchestrator": {
-    "name": "console",
-    "space": "console",
-    "directory": "/home/console/workspace/console",
-    "live": true,
-    "pid": 4242,
-    "host": "console.local",
-    "last_heartbeat": "2026-11-26T22:27:08Z",
-    "sequence": 4,
-    "held": 2,
-    "launched": 1,
-    "left_to_person": 4,
-    "causes": ["decided", "granted"],
-    "restarts": 0,
-    "last_exit": null,
-    "log": "/xdg-state/mnemo/orchestrator/console/console.log",
-    "workflows": ["dev-plan", "release"],
-    "controls": { "start": false, "stop": true, "beat": true },
-    "holding": [
-      {
-        "run": "run|console|r1",
-        "workflow": "dev-plan",
-        "space": "console",
-        "pid": 4300,
-        "host": "console.local",
-        "since": "2026-11-26T22:20:00Z",
-        "what": "the cause decided moves it"
-      }
-    ]
-  }
-}
-"""
+writeStartJson : String
+writeStartJson =
+    """{"config":null,"digest":"04420c6f9c0fc19433c328e1ac07895f","directory":"/srv/homelab","heartbeat":null,"holder":null,"interval_seconds":null,"last_exit":{"at":"2026-12-14T09:59:00Z","code":2},"last_start":"2026-12-14T10:00:30Z","live":false,"log":"/state/console/orchestrators/homelab.log","name":"homelab","next_start":null,"program":null,"restarts":3,"space":"homelab","state":"starting","stopped_by":null,"supervised":true,"wrapper":[]}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/unauthorized.json`.
+{-| Byte copy of `console-orchestrators/stop.json`: the `200` of Stop, the item with its digest.
 -}
-writeUnauthorizedJson : String
-writeUnauthorizedJson =
-    """
-{ "error": "unauthorized", "decision": "the session expired" }
-"""
+writeStopJson : String
+writeStopJson =
+    """{"config":null,"digest":"8231cd201ddbb2dfba626f4fa05f07cc","directory":"/srv/studio","heartbeat":null,"holder":{"controls":["stop","beat"],"host":"desk","pid":4242,"since":"2026-12-14T09:50:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":"/state/console/orchestrators/studio.log","name":"studio","next_start":null,"program":null,"restarts":0,"space":"graphos-studio","state":"live","stopped_by":"ana","supervised":true,"wrapper":["devenv","shell","--"]}"""
 
 
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/forbidden.json`.
+{-| Byte copy of `console-orchestrators/beat-refused.json`: the `409` of Beat, the reason and the item.
 -}
-writeForbiddenJson : String
-writeForbiddenJson =
-    """
-{ "error": "forbidden", "decision": "the console refuses to stop this orchestrator" }
-"""
-
-
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/conflict.json`.
--}
-writeConflictJson : String
-writeConflictJson =
-    """
-{ "error": "conflict", "decision": "the orchestrator is already running" }
-"""
-
-
-{-| Provisional fixture `tests/Mnemo/fixtures/provisional/writes/unprocessable.json`.
--}
-writeUnprocessableJson : String
-writeUnprocessableJson =
-    """
-{ "error": "unprocessable", "decision": "there is no run to start on this orchestrator" }
-"""
+writeBeatRefusedJson : String
+writeBeatRefusedJson =
+    """{"error":"the orchestrator of graphos-studio does not answer beat (its controls: stop)","item":{"config":null,"directory":"/srv/studio","heartbeat":null,"holder":{"controls":["stop"],"host":"desk","pid":4242,"since":"2026-12-14T09:50:00Z"},"interval_seconds":null,"last_exit":null,"last_start":null,"live":true,"log":"/state/console/orchestrators/studio.log","name":"studio","next_start":null,"program":null,"restarts":0,"space":"graphos-studio","state":"live","stopped_by":"ana","supervised":true,"wrapper":["devenv","shell","--"]}}"""
 
 
 proposalJson : String

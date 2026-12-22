@@ -309,8 +309,8 @@ gateModel step =
 
 heartbeatsAnswer : Decode.Orchestrators
 heartbeatsAnswer =
-    D.decodeString Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson
-        |> Result.withDefault { digest = Nothing, cards = [] }
+    D.decodeString Decode.orchestratorsDecoder Fixtures.orchestratorsJson
+        |> Result.withDefault { digest = Nothing, cards = [], processes = [], skipped = 0, firstError = Nothing }
 
 
 now : Time.Posix

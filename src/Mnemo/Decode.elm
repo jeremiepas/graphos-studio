@@ -41,8 +41,11 @@ module Mnemo.Decode exposing
     , WorkflowEntry
     , Write
     , Card
-    , Controls
+    , Holder
+    , Heartbeat
+    , LastExit
     , HeldRun
+    , decodeCards
     , Orchestrators
     , WriteOutcome(..)
     , Proposal
@@ -77,7 +80,6 @@ module Mnemo.Decode exposing
     , cardDecoder
     , heldRunDecoder
     , orchestratorsDecoder
-    , controlsDecoder
     , proposalDecoder
     , approvalsDecoder
     , approvalRefusalFrom
@@ -447,44 +449,65 @@ type alias OrchestratorRun =
     }
 
 
-{-| One configured orchestrator of `GET /api/orchestrators`, across all the
-spaces the console serves. It carries the identity of the orchestrator and its
-space, the run processes it holds now (`holding`), and the three writes the
-console offers for it (`controls`).
+{-| One item of `GET /api/orchestrators` (the `console-orchestrators`
+contract): one per space the console serves. A space with no configured entry
+has `name`, `directory`, `program`, `config`, `intervalSeconds`, `state` and
+`restarts` at `Nothing` and `supervised` false. The lock holder and the last
+heartbeat are nested records, `Nothing` when there is none.
 -}
 type alias Card =
-    { name : String
-    , space : String
-    , directory : String
+    { space : String
+    , name : Maybe String
+    , directory : Maybe String
+    , program : Maybe String
+    , wrapper : List String
+    , config : Maybe String
+    , intervalSeconds : Maybe Int
+    , supervised : Bool
     , live : Bool
-    , pid : Maybe Int
-    , host : Maybe String
-    , lastHeartbeat : Maybe String
-    , sequence : Maybe Int
-    , held : Maybe Int
-    , launched : Maybe Int
-    , leftToPerson : Maybe Int
-    , causes : List String
+    , holder : Maybe Holder
+    , heartbeat : Maybe Heartbeat
+    , state : Maybe String
     , restarts : Maybe Int
-    , lastExit : Maybe String
+    , lastStart : Maybe String
+    , lastExit : Maybe LastExit
+    , nextStart : Maybe String
+    , stoppedBy : Maybe String
     , log : Maybe String
-    , workflows : List String
-    , controls : Controls
-    , holding : List HeldRun
     }
 
 
-{-| The three writes an orchestrator card offers. A control the console does
-not offer is never shown.
+{-| The record of the orchestrator lock: who holds it and the writes the
+console offers for it (`controls`, a subset of `stop` and `beat`).
 -}
-type alias Controls =
-    { start : Bool
-    , stop : Bool
-    , beat : Bool
+type alias Holder =
+    { pid : Int
+    , host : String
+    , since : String
+    , controls : List String
     }
 
 
-{-| One run process an orchestrator holds now, one row of the held-run table.
+{-| The last heartbeat of the space's orchestrator node. -}
+type alias Heartbeat =
+    { at : String
+    , sequence : Int
+    , held : Int
+    , launched : Int
+    , leftToPerson : Int
+    , causes : List String
+    }
+
+
+type alias LastExit =
+    { code : Int
+    , at : String
+    }
+
+
+{-| One run process held now, one row of the held-run table (`processes` of
+the answer). A process with no readable lock has no `pid`, `host`, `since`
+or `what`.
 -}
 type alias HeldRun =
     { run : String
@@ -492,17 +515,22 @@ type alias HeldRun =
     , space : String
     , pid : Maybe Int
     , host : Maybe String
-    , since : String
-    , what : String
+    , since : Maybe String
+    , what : Maybe String
     }
 
 
 {-| The whole answer of `GET /api/orchestrators`: the digest the page compares
-so an unchanged answer replaces nothing, and the configured orchestrators.
+so an unchanged answer replaces nothing, the items that decoded, the held
+runs, and how many items could not be read (with the first decode error). One
+bad item never hides the others.
 -}
 type alias Orchestrators =
     { digest : Maybe String
     , cards : List Card
+    , processes : List HeldRun
+    , skipped : Int
+    , firstError : Maybe String
     }
 
 
@@ -1168,12 +1196,36 @@ proposalDecoder =
         (D.at [ "paths", "proposal" ] D.string)
 
 
-controlsDecoder : Decoder Controls
-controlsDecoder =
-    D.map3 Controls
-        (D.field "start" D.bool)
-        (D.field "stop" D.bool)
-        (D.field "beat" D.bool)
+andMap : Decoder a -> Decoder (a -> b) -> Decoder b
+andMap =
+    D.map2 (|>)
+
+
+holderDecoder : Decoder Holder
+holderDecoder =
+    D.map4 Holder
+        (D.field "pid" D.int)
+        (D.field "host" D.string)
+        (D.field "since" D.string)
+        (D.field "controls" (D.list D.string))
+
+
+heartbeatDecoder : Decoder Heartbeat
+heartbeatDecoder =
+    D.map6 Heartbeat
+        (D.field "at" D.string)
+        (D.field "sequence" D.int)
+        (D.field "held" D.int)
+        (D.field "launched" D.int)
+        (D.field "left_to_person" D.int)
+        (D.field "causes" (D.list D.string))
+
+
+lastExitDecoder : Decoder LastExit
+lastExitDecoder =
+    D.map2 LastExit
+        (D.field "code" D.int)
+        (D.field "at" D.string)
 
 
 heldRunDecoder : Decoder HeldRun
@@ -1182,125 +1234,117 @@ heldRunDecoder =
         (D.field "run" D.string)
         (D.field "workflow" D.string)
         (D.field "space" D.string)
-        (D.maybe (D.field "pid" D.int))
-        (D.maybe (D.field "host" D.string))
-        (D.field "since" D.string)
-        (D.field "what" D.string)
+        (D.field "pid" (D.nullable D.int))
+        (D.field "host" (D.nullable D.string))
+        (D.field "since" (D.nullable D.string))
+        (D.field "what" (D.nullable D.string))
 
 
-{-| The identity of a card, the fields used to look it up and to say which
-space it is on.
+{-| One item of the answer. Every key is required, and the nullable ones are
+read as `Maybe`, so a renamed field fails the decoder instead of reading as
+absent.
 -}
-type alias CardIdentity =
-    { name : String
-    , space : String
-    , directory : String
-    , live : Bool
-    }
-
-
-type alias CardDetails =
-    { pid : Maybe Int
-    , host : Maybe String
-    , lastHeartbeat : Maybe String
-    , sequence : Maybe Int
-    , held : Maybe Int
-    , launched : Maybe Int
-    , leftToPerson : Maybe Int
-    , causes : List String
-    }
-
-
-type alias CardMeta =
-    { restarts : Maybe Int
-    , lastExit : Maybe String
-    , log : Maybe String
-    , workflows : List String
-    , controls : Controls
-    , holding : List HeldRun
-    }
-
-
-cardIdentityDecoder : Decoder CardIdentity
-cardIdentityDecoder =
-    D.map4 CardIdentity
-        (D.field "name" D.string)
-        (D.field "space" D.string)
-        (D.field "directory" D.string)
-        (D.field "live" D.bool)
-
-
-cardDetailsDecoder : Decoder CardDetails
-cardDetailsDecoder =
-    D.map8 CardDetails
-        (D.maybe (D.field "pid" D.int))
-        (D.maybe (D.field "host" D.string))
-        (D.maybe (D.field "last_heartbeat" D.string))
-        (D.maybe (D.field "sequence" D.int))
-        (D.maybe (D.field "held" D.int))
-        (D.maybe (D.field "launched" D.int))
-        (D.maybe (D.field "left_to_person" D.int))
-        (D.field "causes" (D.list D.string))
-
-
-cardMetaDecoder : Decoder CardMeta
-cardMetaDecoder =
-    D.map6 CardMeta
-        (D.maybe (D.field "restarts" D.int))
-        (D.maybe (D.field "last_exit" D.string))
-        (D.maybe (D.field "log" D.string))
-        (D.field "workflows" (D.list D.string))
-        (D.field "controls" controlsDecoder)
-        (D.field "holding" (D.list heldRunDecoder))
-
-
-makeCard : CardIdentity -> CardDetails -> CardMeta -> Card
-makeCard identity details meta =
-    { name = identity.name
-    , space = identity.space
-    , directory = identity.directory
-    , live = identity.live
-    , pid = details.pid
-    , host = details.host
-    , lastHeartbeat = details.lastHeartbeat
-    , sequence = details.sequence
-    , held = details.held
-    , launched = details.launched
-    , leftToPerson = details.leftToPerson
-    , causes = details.causes
-    , restarts = meta.restarts
-    , lastExit = meta.lastExit
-    , log = meta.log
-    , workflows = meta.workflows
-    , controls = meta.controls
-    , holding = meta.holding
-    }
-
-
 cardDecoder : Decoder Card
 cardDecoder =
-    D.map3 makeCard cardIdentityDecoder cardDetailsDecoder cardMetaDecoder
+    D.succeed Card
+        |> andMap (D.field "space" D.string)
+        |> andMap (D.field "name" (D.nullable D.string))
+        |> andMap (D.field "directory" (D.nullable D.string))
+        |> andMap (D.field "program" (D.nullable D.string))
+        |> andMap (D.field "wrapper" (D.nullable (D.list D.string)) |> D.map (Maybe.withDefault []))
+        |> andMap (D.field "config" (D.nullable D.string))
+        |> andMap (D.field "interval_seconds" (D.nullable D.int))
+        |> andMap (D.field "supervised" D.bool)
+        |> andMap (D.field "live" D.bool)
+        |> andMap (D.field "holder" (D.nullable holderDecoder))
+        |> andMap (D.field "heartbeat" (D.nullable heartbeatDecoder))
+        |> andMap (D.field "state" (D.nullable D.string))
+        |> andMap (D.field "restarts" (D.nullable D.int))
+        |> andMap (D.field "last_start" (D.nullable D.string))
+        |> andMap (D.field "last_exit" (D.nullable lastExitDecoder))
+        |> andMap (D.field "next_start" (D.nullable D.string))
+        |> andMap (D.field "stopped_by" (D.nullable D.string))
+        |> andMap (D.field "log" (D.nullable D.string))
+
+
+{-| The items of an answer, decoded one by one: an item that does not decode
+is left out, the others kept, the first decode error saved, and the count of
+the items left out. It is pure, so it is tested without HTTP.
+-}
+decodeCards : List D.Value -> { cards : List Card, skipped : Int, firstError : Maybe String }
+decodeCards values =
+    let
+        results =
+            List.map (D.decodeValue cardDecoder) values
+
+        errors =
+            List.filterMap
+                (\result ->
+                    case result of
+                        Ok _ ->
+                            Nothing
+
+                        Err err ->
+                            Just (D.errorToString err)
+                )
+                results
+    in
+    { cards = List.filterMap Result.toMaybe results
+    , skipped = List.length errors
+    , firstError = List.head errors
+    }
 
 
 orchestratorsDecoder : Decoder Orchestrators
 orchestratorsDecoder =
-    D.map2 Orchestrators
+    D.map3
+        (\digest items processes ->
+            let
+                decoded =
+                    decodeCards items
+            in
+            { digest = digest
+            , cards = decoded.cards
+            , processes = processes
+            , skipped = decoded.skipped
+            , firstError = decoded.firstError
+            }
+        )
         (D.maybe (D.field "digest" D.string))
-        (D.field "orchestrators" (D.list cardDecoder))
+        (D.field "orchestrators" (D.list D.value))
+        (D.field "processes" (D.list heldRunDecoder))
 
 
-{-| The answer of a Start, Stop or Beat now. A `200` carries the console's
-record and the orchestrator's new state; a refusal carries its decision. `Api`
-maps the HTTP status to the outcome, so a `401` never reaches this decoder.
+{-| The answer of a Start, Stop or Beat now. A `200` is the item the console
+now holds (with its `digest`); a refusal carries the reason in `error` (or
+`decision`), and a `409` the item too. `Api` maps the HTTP status to the
+outcome, so a `401` never reaches this decoder.
 -}
 writeOutcomeDecoder : Decoder WriteOutcome
 writeOutcomeDecoder =
     D.oneOf
-        [ D.map2 Recorded
-            (D.field "orchestrator" cardDecoder)
-            (D.field "recorded" D.string)
-        , D.map Refused (D.field "decision" D.string)
+        [ D.map Refused (D.field "decision" D.string)
+        , D.map Refused (D.field "error" D.string)
+        , D.map (\card -> Recorded card (recordedText card)) cardDecoder
         ]
+
+
+recordedText : Card -> String
+recordedText card =
+    "Recorded: "
+        ++ Maybe.withDefault card.space card.name
+        ++ " is "
+        ++ (case card.state of
+                Just state ->
+                    state
+
+                Nothing ->
+                    if card.live then
+                        "live"
+
+                    else
+                        "not live"
+           )
 
 
 {-| A workflow the console may start, as `GET /api/workflows` gives it. The

@@ -35,55 +35,87 @@ session =
 
 otherSession : Session
 otherSession =
-    { session | space = "graphos-studio" }
+    { session | space = "homelab" }
+
+
+noAnswer : Orchestrators
+noAnswer =
+    { digest = Nothing, cards = [], processes = [], skipped = 0, firstError = Nothing }
 
 
 listAnswer : Orchestrators
 listAnswer =
-    decode { digest = Nothing, cards = [] } Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson
+    decode noAnswer Decode.orchestratorsDecoder Fixtures.orchestratorsJson
+
+
+threeCasesAnswer : Orchestrators
+threeCasesAnswer =
+    decode noAnswer Decode.orchestratorsDecoder Fixtures.orchestratorsThreeCasesJson
+
+
+oneBadItemAnswer : Orchestrators
+oneBadItemAnswer =
+    decode noAnswer Decode.orchestratorsDecoder Fixtures.orchestratorsOneBadItemJson
 
 
 emptyAnswer : Orchestrators
 emptyAnswer =
-    decode { digest = Nothing, cards = [] } Decode.orchestratorsDecoder Fixtures.orchestratorsNoneConfiguredJson
+    { noAnswer | digest = Just "empty" }
 
 
 emptyCard : Card
 emptyCard =
-    { name = ""
-    , space = ""
-    , directory = ""
+    { space = ""
+    , name = Nothing
+    , directory = Nothing
+    , program = Nothing
+    , wrapper = []
+    , config = Nothing
+    , intervalSeconds = Nothing
+    , supervised = False
     , live = False
-    , pid = Nothing
-    , host = Nothing
-    , lastHeartbeat = Nothing
-    , sequence = Nothing
-    , held = Nothing
-    , launched = Nothing
-    , leftToPerson = Nothing
-    , causes = []
+    , holder = Nothing
+    , heartbeat = Nothing
+    , state = Nothing
     , restarts = Nothing
+    , lastStart = Nothing
     , lastExit = Nothing
+    , nextStart = Nothing
+    , stoppedBy = Nothing
     , log = Nothing
-    , workflows = []
-    , controls = { start = False, stop = False, beat = False }
-    , holding = []
     }
 
 
+cardAt : Int -> Card
+cardAt index =
+    listAnswer.cards
+        |> List.drop index
+        |> List.head
+        |> Maybe.withDefault emptyCard
+
+
+{-| `console`: a served space with no entry, not live. -}
+unsupervisedCard : Card
+unsupervisedCard =
+    cardAt 0
+
+
+{-| `studio`: supervised and live, the holder offers `stop` only. -}
 liveCard : Card
 liveCard =
-    listAnswer.cards
-        |> List.head
-        |> Maybe.withDefault emptyCard
+    cardAt 1
 
 
+{-| `graphos`: supervised, never started. -}
+neverCard : Card
+neverCard =
+    cardAt 2
+
+
+{-| `homelab`: supervised, waiting after an exit. -}
 deadCard : Card
 deadCard =
-    listAnswer.cards
-        |> List.drop 1
-        |> List.head
-        |> Maybe.withDefault emptyCard
+    cardAt 3
 
 
 writeOutcome : String -> Decode.WriteOutcome
@@ -93,34 +125,34 @@ writeOutcome raw =
 
 startAnswer : Decode.WriteOutcome
 startAnswer =
-    writeOutcome Fixtures.writeStartSuccessJson
+    writeOutcome Fixtures.writeStartJson
 
 
 stopAnswer : Decode.WriteOutcome
 stopAnswer =
-    writeOutcome Fixtures.writeStopSuccessJson
+    writeOutcome Fixtures.writeStopJson
 
 
-beatAnswer : Decode.WriteOutcome
-beatAnswer =
-    writeOutcome Fixtures.writeBeatSuccessJson
+beatRefusal : Decode.WriteOutcome
+beatRefusal =
+    writeOutcome Fixtures.writeBeatRefusedJson
 
 
-{-| 2026-11-26T22:25:08Z, the live card's heartbeat.
+{-| 2026-11-30T10:07:00Z, the live card's heartbeat.
 -}
 atHeartbeat : Time.Posix
 atHeartbeat =
-    Time.millisToPosix 1795731908000
+    Time.millisToPosix 1796033220000
 
 
 threeMinutesLater : Time.Posix
 threeMinutesLater =
-    Time.millisToPosix (1795731908000 + 180000)
+    Time.millisToPosix (1796033220000 + 180000)
 
 
 anHourLater : Time.Posix
 anHourLater =
-    Time.millisToPosix (1795731908000 + 3600000)
+    Time.millisToPosix (1796033220000 + 3600000)
 
 
 loadedAnswer : Orchestrators -> Time.Posix -> Heartbeats.Model
@@ -146,10 +178,10 @@ suite : Test
 suite =
     describe "Mnemo.Heartbeats"
         [ describe "summary"
-            [ test "one live of two configured" <|
+            [ test "one live of three entries; a space with no entry is not counted" <|
                 \_ ->
                     Heartbeats.summary (Heartbeats.Loaded { data = listAnswer, readAt = atHeartbeat })
-                        |> Expect.equal (Just "1 live of 2")
+                        |> Expect.equal (Just "1 live of 3")
             , test "no orchestrator configured is zero of zero" <|
                 \_ ->
                     Heartbeats.summary (Heartbeats.Loaded { data = emptyAnswer, readAt = atHeartbeat })
@@ -175,7 +207,7 @@ suite =
                             Heartbeats.heartbeatText threeMinutesLater liveCard
                     in
                     Expect.all
-                        [ \_ -> Expect.equal True (String.contains "2026-11-26T22:25:08Z" text)
+                        [ \_ -> Expect.equal True (String.contains "2026-11-30T10:07:00Z" text)
                         , \_ -> Expect.equal True (String.contains "3 minutes old" text)
                         , \_ -> Expect.equal "Live" (Heartbeats.liveText liveCard)
                         ]
@@ -194,7 +226,7 @@ suite =
                 \_ ->
                     let
                         never =
-                            { deadCard | lastHeartbeat = Nothing, pid = Nothing }
+                            { deadCard | heartbeat = Nothing, state = Nothing }
                     in
                     Expect.all
                         [ \_ -> Expect.equal "Never started" (Heartbeats.liveText never)
@@ -233,7 +265,7 @@ suite =
                     in
                     Expect.all
                         [ \_ -> Expect.equal (Just listAnswer) (Heartbeats.data stale.state)
-                        , \_ -> Expect.equal (Just "1 live of 2") (Heartbeats.summary stale.state)
+                        , \_ -> Expect.equal (Just "1 live of 3") (Heartbeats.summary stale.state)
                         , \_ ->
                             case stale.state of
                                 Heartbeats.Stale value ->
@@ -256,38 +288,23 @@ suite =
                         ()
             ]
         , describe "the held runs"
-            [ test "two held runs on two spaces, with every column" <|
+            [ test "three held runs on two spaces, with every column" <|
                 \_ ->
                     let
                         rows =
                             Heartbeats.heldRuns (Heartbeats.Loaded { data = listAnswer, readAt = atHeartbeat })
                     in
                     Expect.equal
-                        [ { run = "run|console|r1"
-                          , workflow = "dev-plan"
-                          , space = "console"
-                          , pid = Just 4300
-                          , host = Just "console.local"
-                          , since = "2026-11-26T22:20:00Z"
-                          , what = "the cause decided moves it"
-                          }
-                        , { run = "run|graphos-studio|r2"
-                          , workflow = "build"
-                          , space = "graphos-studio"
-                          , pid = Just 4301
-                          , host = Just "console.local"
-                          , since = "2026-11-26T22:10:00Z"
-                          , what = "the next heartbeat launches it"
-                          }
+                        [ { run = "c0", workflow = "dev-x", space = "console", pid = Just 11, host = Just "desk", since = Just "2026-11-30T09:30:00Z", what = Just "start" }
+                        , { run = "c1", workflow = "dev-x", space = "console", pid = Just 10, host = Just "desk", since = Just "2026-11-30T10:00:00Z", what = Just "start" }
+                        , { run = "h1", workflow = "dev-x", space = "homelab", pid = Just 20, host = Just "desk", since = Just "2026-11-30T09:00:00Z", what = Just "start" }
                         ]
                         rows
             , test "no run process held now means no row" <|
                 \_ ->
                     let
                         answer =
-                            { listAnswer
-                                | cards = List.map (\card -> { card | holding = [] }) listAnswer.cards
-                            }
+                            { listAnswer | processes = [] }
                     in
                     Heartbeats.heldRuns (Heartbeats.Loaded { data = answer, readAt = atHeartbeat })
                         |> Expect.equal []
@@ -296,10 +313,10 @@ suite =
                     App.view (model listAnswer threeMinutesLater)
                         |> Query.fromHtml
                         |> Query.has
-                            [ Selector.text "run|console|r1"
-                            , Selector.text "run|graphos-studio|r2"
-                            , Selector.text "2026-11-26T22:20:00Z"
-                            , Selector.text "the next heartbeat launches it"
+                            [ Selector.text "c0"
+                            , Selector.text "h1"
+                            , Selector.text "2026-11-30T10:00:00Z"
+                            , Selector.text "dev-x"
                             ]
             , test "a row selects its run in the runs view of its space" <|
                 \_ ->
@@ -308,14 +325,12 @@ suite =
                         |> Query.findAll [ Selector.class "mnemo-held-row" ]
                         |> Query.index 0
                         |> Event.simulate Event.click
-                        |> Event.expect (State.SelectHeldRun "console" "run|console|r1")
+                        |> Event.expect (State.SelectHeldRun "console" "c0")
             , test "no held run shows no table row" <|
                 \_ ->
                     let
                         answer =
-                            { listAnswer
-                                | cards = List.map (\card -> { card | holding = [] }) listAnswer.cards
-                            }
+                            { listAnswer | processes = [] }
 
                         base =
                             model answer threeMinutesLater
@@ -330,10 +345,10 @@ suite =
                             model listAnswer threeMinutesLater
 
                         updated =
-                            App.update (State.SelectHeldRun "console" "run|console|r1") base
+                            App.update (State.SelectHeldRun "console" "c0") base
                                 |> Tuple.first
                     in
-                    Expect.equal (Just "run|console|r1") updated.selectedRun
+                    Expect.equal (Just "c0") updated.selectedRun
             , test "a row on another space changes the space then selects the run" <|
                 \_ ->
                     let
@@ -341,7 +356,7 @@ suite =
                             model listAnswer threeMinutesLater
 
                         pending =
-                            App.update (State.SelectHeldRun "graphos-studio" "run|graphos-studio|r2") base
+                            App.update (State.SelectHeldRun "homelab" "h1") base
                                 |> Tuple.first
 
                         selected =
@@ -349,9 +364,9 @@ suite =
                                 |> Tuple.first
                     in
                     Expect.all
-                        [ \_ -> Expect.equal (Just "run|graphos-studio|r2") pending.pendingHeldRun
-                        , \_ -> Expect.equal (Just "graphos-studio") (Maybe.map .space selected.session)
-                        , \_ -> Expect.equal (Just "run|graphos-studio|r2") selected.selectedRun
+                        [ \_ -> Expect.equal (Just "h1") pending.pendingHeldRun
+                        , \_ -> Expect.equal (Just "homelab") (Maybe.map .space selected.session)
+                        , \_ -> Expect.equal (Just "h1") selected.selectedRun
                         , \_ -> Expect.equal Nothing selected.pendingHeldRun
                         ]
                         ()
@@ -401,51 +416,54 @@ suite =
                             Heartbeats.begin "console" Heartbeats.Start once
                     in
                     Expect.equal once twice
-            , test "a recorded start replaces the dead card with the console's live one" <|
+            , test "a recorded start replaces the waiting card with the console's item" <|
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "graphos-studio" Heartbeats.Start (Ok startAnswer)
+                            Heartbeats.finish "homelab" Heartbeats.Start (Ok startAnswer)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
-                    case List.filter (\card -> card.name == "graphos-studio") (Heartbeats.cards finished.state) of
+                    case List.filter (\card -> card.name == Just "homelab") (Heartbeats.cards finished.state) of
                         [ card ] ->
                             Expect.all
-                                [ \_ -> Expect.equal True card.live
+                                [ \_ -> Expect.equal ( Just "starting", Just 3 ) ( card.state, card.restarts )
                                 , \_ ->
-                                    Expect.equal (Just "The graphos-studio orchestrator is now live")
-                                        (Heartbeats.controlText (Heartbeats.controlFor "graphos-studio" Heartbeats.Start finished))
+                                    Expect.equal (Just "Recorded: homelab is starting")
+                                        (Heartbeats.controlText (Heartbeats.controlFor "homelab" Heartbeats.Start finished))
+                                , \_ -> Expect.equal 4 (List.length (Heartbeats.cards finished.state))
                                 ]
                                 ()
 
                         _ ->
                             Expect.fail "the start answer did not replace the card"
-            , test "a recorded stop shows the stopped orchestrator" <|
+            , test "a recorded stop shows who stopped the orchestrator" <|
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "console" Heartbeats.Stop (Ok stopAnswer)
+                            Heartbeats.finish "studio" Heartbeats.Stop (Ok stopAnswer)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
-                    case List.head (Heartbeats.cards finished.state) of
-                        Nothing ->
-                            Expect.fail "no card"
+                    case List.filter (\card -> card.name == Just "studio") (Heartbeats.cards finished.state) of
+                        [ card ] ->
+                            Expect.equal ( Just "ana", True ) ( card.stoppedBy, card.live )
 
-                        Just card ->
-                            Expect.equal ( False, "Not live (dead)" ) ( card.live, Heartbeats.liveText card )
-            , test "a recorded beat refreshes the heartbeat and the sequence" <|
+                        _ ->
+                            Expect.fail "the stop answer did not replace the card"
+            , test "a refused beat shows the console's reason and keeps the card" <|
                 \_ ->
                     let
                         finished =
-                            Heartbeats.finish "console" Heartbeats.Beat (Ok beatAnswer)
+                            Heartbeats.finish "studio" Heartbeats.Beat (Ok beatRefusal)
                                 (Heartbeats.accept atHeartbeat listAnswer Heartbeats.empty)
                     in
-                    case List.head (Heartbeats.cards finished.state) of
-                        Nothing ->
-                            Expect.fail "no card"
-
-                        Just card ->
-                            Expect.equal ( Just "2026-11-26T22:27:08Z", Just 4 ) ( card.lastHeartbeat, card.sequence )
+                    Expect.all
+                        [ \_ ->
+                            Expect.equal
+                                (Just "Refused: the orchestrator of graphos-studio does not answer beat (its controls: stop)")
+                                (Heartbeats.controlText (Heartbeats.controlFor "studio" Heartbeats.Beat finished))
+                        , \_ -> Expect.equal (Just listAnswer) (Heartbeats.data finished.state)
+                        ]
+                        ()
             , test "a refused write shows the console's decision and keeps the last card" <|
                 \_ ->
                     let
@@ -478,35 +496,92 @@ suite =
                                 (Maybe.map (String.contains "/api/orchestrators/console/stop") (Heartbeats.controlText control))
                         ]
                         ()
-            , test "a control is offered only when the state and the console allow it" <|
+            , test "a control is offered only when the state and the holder's controls allow it" <|
                 \_ ->
                     Expect.all
                         [ \_ -> Expect.equal True (Heartbeats.canOffer deadCard Heartbeats.Start)
                         , \_ -> Expect.equal False (Heartbeats.canOffer deadCard Heartbeats.Stop)
                         , \_ -> Expect.equal False (Heartbeats.canOffer deadCard Heartbeats.Beat)
+                        , \_ -> Expect.equal True (Heartbeats.canOffer neverCard Heartbeats.Start)
                         , \_ -> Expect.equal True (Heartbeats.canOffer liveCard Heartbeats.Stop)
-                        , \_ -> Expect.equal True (Heartbeats.canOffer liveCard Heartbeats.Beat)
+                        , \_ -> Expect.equal False (Heartbeats.canOffer liveCard Heartbeats.Beat)
                         , \_ -> Expect.equal False (Heartbeats.canOffer liveCard Heartbeats.Start)
                         ]
                         ()
+            , test "a space with no entry is offered nothing, live or not" <|
+                \_ ->
+                    let
+                        liveUnsupervised =
+                            threeCasesAnswer.cards |> List.drop 1 |> List.head |> Maybe.withDefault emptyCard
+
+                        offered card =
+                            List.filter (Heartbeats.canOffer card) [ Heartbeats.Start, Heartbeats.Stop, Heartbeats.Beat ]
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True liveUnsupervised.live
+                        , \_ -> Expect.equal [] (offered liveUnsupervised)
+                        , \_ -> Expect.equal [] (offered unsupervisedCard)
+                        ]
+                        ()
+            , test "an item is labelled by its entry's name, or by its space when it has none" <|
+                \_ ->
+                    Expect.equal [ "console", "studio", "graphos", "homelab" ]
+                        (List.map Heartbeats.title listAnswer.cards)
             ]
         , describe "the view"
-            [ test "several spaces: both orchestrators are listed, each on its space" <|
+            [ test "several spaces: every item is listed, each on its space" <|
                 \_ ->
                     App.view (model listAnswer threeMinutesLater)
                         |> Query.fromHtml
                         |> Query.has
-                            [ Selector.text "console"
-                            , Selector.text "graphos-studio"
-                            , Selector.text " · 1 live of 2 orchestrators"
+                            [ Selector.text "studio"
+                            , Selector.text "space graphos-studio · directory /srv/studio"
+                            , Selector.text "homelab"
+                            , Selector.text "space console · no orchestrator entry"
+                            , Selector.text " · 1 live of 3 orchestrators"
                             ]
+            , test "a space with no entry is labelled by its space and offers no control" <|
+                \_ ->
+                    App.view (model { listAnswer | cards = [ unsupervisedCard ] } threeMinutesLater)
+                        |> Query.fromHtml
+                        |> Query.find [ Selector.class "mnemo-heartbeat-card" ]
+                        |> Expect.all
+                            [ Query.has [ Selector.text "console", Selector.text "Never started" ]
+                            , Query.hasNot [ Selector.class "mnemo-heartbeat-control" ]
+                            ]
+            , test "the three cases of the console: supervised live, unsupervised live, unsupervised dead" <|
+                \_ ->
+                    let
+                        html =
+                            App.view (model threeCasesAnswer threeMinutesLater) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.findAll [ Selector.class "mnemo-heartbeat-card" ] |> Query.count (Expect.equal 3)
+                        , \_ -> html |> Query.has [ Selector.text "studio", Selector.text "Live", Selector.text "Not live (dead)" ]
+                        , \_ -> html |> Query.findAll [ Selector.class "mnemo-heartbeat-control" ] |> Query.count (Expect.equal 1)
+                        , \_ -> html |> Query.has [ Selector.text "pid 4242 · host desk" ]
+                        ]
+                        ()
+            , test "one item that could not be read shows a row, and the others still render" <|
+                \_ ->
+                    let
+                        html =
+                            App.view (model oneBadItemAnswer threeMinutesLater) |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "1 orchestrator could not be read", Selector.class "mnemo-heartbeat-skipped" ]
+                        , \_ -> html |> Query.has [ Selector.text "name" ]
+                        , \_ -> html |> Query.findAll [ Selector.class "mnemo-heartbeat-card" ] |> Query.count (Expect.equal 4)
+                        , \_ -> html |> Query.has [ Selector.text "studio" ]
+                        ]
+                        ()
             , test "live: the card is live and its heartbeat is three minutes old" <|
                 \_ ->
                     App.view (model listAnswer threeMinutesLater)
                         |> Query.fromHtml
                         |> Query.has
                             [ Selector.text "Live"
-                            , Selector.text "Last heartbeat 2026-11-26T22:25:08Z (3 minutes old), sequence 3"
+                            , Selector.text "Last heartbeat 2026-11-30T10:07:00Z (3 minutes old), sequence 7"
                             ]
             , test "the age never changes the state: an hour old is still live" <|
                 \_ ->
@@ -514,18 +589,18 @@ suite =
                         |> Query.fromHtml
                         |> Query.has
                             [ Selector.text "Live"
-                            , Selector.text "Last heartbeat 2026-11-26T22:25:08Z (1 hour old), sequence 3"
+                            , Selector.text "Last heartbeat 2026-11-30T10:07:00Z (1 hour old), sequence 7"
                             ]
             , test "a dead orchestrator is shown as dead, never hidden" <|
                 \_ ->
                     App.view (model listAnswer threeMinutesLater)
                         |> Query.fromHtml
-                        |> Query.has [ Selector.text "Not live (dead)", Selector.text "graphos-studio" ]
+                        |> Query.has [ Selector.text "Not live (dead)", Selector.text "homelab" ]
             , test "a never-started orchestrator is shown with no heartbeat" <|
                 \_ ->
                     let
                         never =
-                            { deadCard | lastHeartbeat = Nothing, pid = Nothing, host = Nothing }
+                            { deadCard | heartbeat = Nothing, state = Nothing, holder = Nothing }
                     in
                     App.view (model { listAnswer | cards = [ never ] } threeMinutesLater)
                         |> Query.fromHtml
@@ -573,20 +648,23 @@ suite =
                     App.view { base | heartbeats = stale }
                         |> Query.fromHtml
                         |> Query.has
-                            [ Selector.text "console"
+                            [ Selector.text "studio"
                             , Selector.text "GET /api/orchestrators is unreachable. The last state stays."
-                            , Selector.text "Stale: last read 2026-11-26T22:25:08Z."
+                            , Selector.text "Stale: last read 2026-11-30T10:07:00Z."
                             , Selector.text "Retry"
                             ]
-            , test "a dead orchestrator is offered Start, the live one Stop and Beat now" <|
+            , test "a dead orchestrator is offered Start, the live one the controls its holder lists" <|
                 \_ ->
-                    App.view (model listAnswer threeMinutesLater)
-                        |> Query.fromHtml
-                        |> Query.has
-                            [ Selector.text "Start"
-                            , Selector.text "Stop"
-                            , Selector.text "Beat now"
-                            ]
+                    let
+                        html =
+                            App.view (model { listAnswer | cards = [ liveCard, deadCard ] } threeMinutesLater)
+                                |> Query.fromHtml
+                    in
+                    Expect.all
+                        [ \_ -> html |> Query.has [ Selector.text "Start", Selector.text "Stop" ]
+                        , \_ -> html |> Query.hasNot [ Selector.text "Beat now" ]
+                        ]
+                        ()
             , test "the view shows the console's origin beside the writes" <|
                 \_ ->
                     App.view (model listAnswer threeMinutesLater)
@@ -595,11 +673,11 @@ suite =
                             [ Selector.id "heartbeats-origin"
                             , Selector.text "Writes go to the console at http://localhost:8080"
                             ]
-            , test "a control the console does not list is not shown" <|
+            , test "a control the holder does not list is not shown" <|
                 \_ ->
                     let
                         quiet =
-                            { liveCard | controls = { start = False, stop = False, beat = False } }
+                            { liveCard | holder = Maybe.map (\holder -> { holder | controls = [] }) liveCard.holder }
 
                         base =
                             model { listAnswer | cards = [ quiet ] } threeMinutesLater
@@ -611,13 +689,13 @@ suite =
                 \_ ->
                     let
                         given =
-                            model listAnswer threeMinutesLater
+                            model { listAnswer | cards = [ liveCard, deadCard ] } threeMinutesLater
 
                         base =
                             { given | by = "alice" }
 
                         posted =
-                            App.update (State.StartOrchestrator "graphos-studio") base
+                            App.update (State.StartOrchestrator "homelab") base
                                 |> Tuple.first
                     in
                     App.view posted
@@ -638,7 +716,7 @@ suite =
                 \_ ->
                     let
                         never =
-                            { deadCard | lastHeartbeat = Nothing }
+                            { neverCard | heartbeat = Nothing }
 
                         answer =
                             { listAnswer | cards = [ liveCard, deadCard, never ] }
@@ -658,12 +736,12 @@ suite =
                         |> Query.count (\count -> Expect.atLeast 3 count)
             , test "keyboard: activating Start sends the Start write" <|
                 \_ ->
-                    App.view (model listAnswer threeMinutesLater)
+                    App.view (model { listAnswer | cards = [ liveCard, deadCard ] } threeMinutesLater)
                         |> Query.fromHtml
                         |> Query.find [ Selector.class "mnemo-control-start" ]
                         |> Query.find [ Selector.tag "button" ]
                         |> Event.simulate Event.click
-                        |> Event.expect (State.StartOrchestrator "graphos-studio")
+                        |> Event.expect (State.StartOrchestrator "homelab")
             , test "the session expiring keeps the last state behind the message" <|
                 \_ ->
                     let
@@ -672,7 +750,7 @@ suite =
 
                         expired =
                             App.update
-                                (State.GotOrchestratorWrite "console" Heartbeats.Stop (Err Api.Unauthorized))
+                                (State.GotOrchestratorWrite "studio" Heartbeats.Stop (Err Api.Unauthorized))
                                 base
                                 |> Tuple.first
                     in
@@ -686,7 +764,7 @@ suite =
                         , \_ ->
                             App.view expired
                                 |> Query.fromHtml
-                                |> Query.has [ Selector.text "console" ]
+                                |> Query.has [ Selector.text "studio" ]
                         ]
                         ()
             ]
@@ -705,8 +783,8 @@ suite =
                                 |> Tuple.first
                     in
                     Expect.all
-                        [ \_ -> Expect.equal 2 (List.length (Heartbeats.cards updated.heartbeats.state))
-                        , \_ -> Expect.equal (Just "1 live of 2") (Heartbeats.summary updated.heartbeats.state)
+                        [ \_ -> Expect.equal 4 (List.length (Heartbeats.cards updated.heartbeats.state))
+                        , \_ -> Expect.equal (Just "1 live of 3") (Heartbeats.summary updated.heartbeats.state)
                         ]
                         ()
             , test "a 404 makes the view say the console does not serve the route" <|

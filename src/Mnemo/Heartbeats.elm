@@ -11,6 +11,8 @@ module Mnemo.Heartbeats exposing
     , controlFor
     , controlText
     , countsText
+    , title
+    , stateText
     , data
     , empty
     , fail
@@ -139,15 +141,34 @@ console lists it.
 -}
 canOffer : Card -> Action -> Bool
 canOffer card action =
-    case action of
-        Start ->
-            not card.live && card.controls.start
+    case card.name of
+        Nothing ->
+            -- The write routes address an entry by name: a space with no entry has none.
+            False
 
-        Stop ->
-            card.live && card.controls.stop
+        Just _ ->
+            case action of
+                Start ->
+                    card.supervised && not card.live
 
-        Beat ->
-            card.live && card.controls.beat
+                Stop ->
+                    card.live && holderOffers "stop" card
+
+                Beat ->
+                    card.live && holderOffers "beat" card
+
+
+holderOffers : String -> Card -> Bool
+holderOffers control card =
+    card.holder
+        |> Maybe.map (\holder -> List.member control holder.controls)
+        |> Maybe.withDefault False
+
+
+{-| What labels an item: its entry's name, or its space when it has no entry. -}
+title : Card -> String
+title card =
+    Maybe.withDefault card.space card.name
 
 
 controlText : Control -> Maybe String
@@ -240,7 +261,7 @@ replaceInAnswer card answer =
         | cards =
             List.map
                 (\existing ->
-                    if existing.name == card.name then
+                    if existing.space == card.space then
                         card
 
                     else
@@ -271,12 +292,12 @@ cards state =
     Maybe.map .cards (data state) |> Maybe.withDefault []
 
 
-{-| Every run process the orchestrators hold now, one row per run, in the order
-the console gives them. A run no orchestrator holds is not listed.
+{-| Every run process held now (`processes` of the answer), one row per run, in
+the order the console gives them.
 -}
 heldRuns : State -> List HeldRun
 heldRuns state =
-    List.concatMap .holding (cards state)
+    Maybe.map .processes (data state) |> Maybe.withDefault []
 
 
 {-| A successful answer replaces the previous one, unless its `digest` is the
@@ -343,16 +364,21 @@ notServed model =
     { model | state = NotServed }
 
 
-{-| The number live of the number configured. The total counts every
-orchestrator the console lists, including the dead ones.
+{-| The number live of the number configured. The total counts every entry the
+console lists, including the dead ones, and a live orchestrator with no entry;
+a served space with neither is not an orchestrator and is not counted.
 -}
 summary : State -> Maybe String
 summary state =
     Maybe.map
         (\answer ->
-            String.fromInt (List.length (List.filter .live answer.cards))
+            let
+                counted =
+                    List.filter (\card -> card.supervised || card.live) answer.cards
+            in
+            String.fromInt (List.length (List.filter .live counted))
                 ++ " live of "
-                ++ String.fromInt (List.length answer.cards)
+                ++ String.fromInt (List.length counted)
         )
         (data state)
 
@@ -364,13 +390,23 @@ liveText card =
     if card.live then
         "Live"
 
+    else if card.state == Just "never_started" then
+        "Never started"
+
     else
-        case card.lastHeartbeat of
+        case card.heartbeat of
             Nothing ->
                 "Never started"
 
             Just _ ->
                 "Not live (dead)"
+
+
+{-| The console's own word for the state of an entry (`starting`, `waiting`,
+`given_up`, `stopped`, `live`, `never_started`), when the space has an entry. -}
+stateText : Card -> Maybe String
+stateText card =
+    card.state
 
 
 statusTone : Card -> String
@@ -387,27 +423,22 @@ decides whether the orchestrator is live.
 -}
 heartbeatText : Time.Posix -> Card -> String
 heartbeatText now card =
-    case card.lastHeartbeat of
+    case card.heartbeat of
         Nothing ->
             "No heartbeat has been recorded."
 
-        Just time ->
+        Just beat ->
             "Last heartbeat "
-                ++ time
-                ++ (case age now time of
+                ++ beat.at
+                ++ (case age now beat.at of
                         Just value ->
                             " (" ++ value ++ ")"
 
                         Nothing ->
                             ""
                    )
-                ++ (case card.sequence of
-                        Just sequence ->
-                            ", sequence " ++ String.fromInt sequence
-
-                        Nothing ->
-                            ""
-                   )
+                ++ ", sequence "
+                ++ String.fromInt beat.sequence
 
 
 age : Time.Posix -> String -> Maybe String
@@ -423,19 +454,15 @@ age now time =
 
 countsText : Card -> String
 countsText card =
-    let
-        count label value =
-            Maybe.map (\number -> String.fromInt number ++ " " ++ label) value
+    case card.heartbeat of
+        Nothing ->
+            "The heartbeat records no count."
 
-        parts =
-            List.filterMap identity
-                [ count "held" card.held
-                , count "launched" card.launched
-                , count "left to a person" card.leftToPerson
-                ]
-    in
-    if List.isEmpty parts then
-        "The heartbeat records no count."
-
-    else
-        "The heartbeat: " ++ String.join ", " parts ++ "."
+        Just beat ->
+            "The heartbeat: "
+                ++ String.fromInt beat.held
+                ++ " held, "
+                ++ String.fromInt beat.launched
+                ++ " launched, "
+                ++ String.fromInt beat.leftToPerson
+                ++ " left to a person."

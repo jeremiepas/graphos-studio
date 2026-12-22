@@ -473,24 +473,29 @@ not, are in
 The Heartbeats view (`mnemo-heartbeats-view`) shows, on one page, every
 orchestrator the console configures across all the spaces it serves. It reads
 `GET /api/orchestrators` at the session's poll interval, in the same poll as the
-runs. One card per orchestrator gives its name, space, directory, workflows,
-whether it is live, its pid and host, its last heartbeat as the console's time
-and an age, its sequence, what it held, launched or left to a person, its
-causes, its restarts and its last exit, and the path of its log as copyable
-text. The page header shows the one-line summary "n live of m orchestrators",
-counting every orchestrator the console lists. A dead or never-started
+runs. One card per served space (the `console-orchestrators` item) gives its
+name, or its space when it has no orchestrator entry, its directory, whether it
+is live, the lock holder's pid, host and since, its last heartbeat as the
+console's time and an age, its sequence, what it held, launched or left to a
+person, its causes, and, for an entry, its state, restarts, last start, last
+exit, next start and who stopped it, and the path of its log as copyable text.
+The page header shows the one-line summary "n live of m orchestrators",
+counting every entry and every live orchestrator; a space with neither is not
+counted. Each item decodes on its own: one that does not decode shows a "could
+not be read" row with the first error, and the others still render. A dead or never-started
 orchestrator is shown as such, never hidden; the age of a heartbeat is shown as
 an age and never changes the state.
 
-A table lists every run process an orchestrator holds now: run, workflow,
+A table lists every held run process (`processes` of the answer): run, workflow,
 space, pid, host, since and what. Each row selects its run in the runs view of
 its space. A failed poll keeps the last cards and table, marked stale with the
 time it was read and a retry; a console that does not serve the route (`404`)
 says this console does not serve the orchestrators and shows no state, heartbeat
 or summary.
 
-Each card offers **Start** for a not-live orchestrator, and **Stop** and
-**Beat now** for a live one, only when the console lists that control. A write
+Each card offers **Start** for a supervised, not-live entry, and **Stop** and
+**Beat now** for a live one, only when the lock holder's `controls` list it. A
+space with no entry has no name to address, so it offers nothing. A write
 is `POST /api/orchestrators/<name>/start|stop|beat` with the session's
 `X-CSRF-Token` and the person's `by`, typed in the view; the page sends no
 credential and shows the console's own origin. A control is disabled while it
@@ -500,13 +505,15 @@ refusal, or an error with a retry when there is no answer. The view never reads
 the log file, never schedules a beat, never configures an orchestrator, and
 never starts or stops one except through the three writes the console offers.
 
-The provisional fixtures of the contract, written before `console-orchestrators`
-is applied in `poc-graphos`, are in
-`tests/Mnemo/fixtures/provisional/orchestrators-list/` and
-`tests/Mnemo/fixtures/provisional/writes/`. `devenv tasks run studio:ci` prints
-their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
-is never taken for an emitted one; group 9 of the change replaces them when the
-console serves the route.
+The fixtures of the contract are the files `console-orchestrators` emits, in
+`tests/Mnemo/fixtures/console-orchestrators/`: `orchestrators.json`,
+`start.json`, `stop.json` and `beat-refused.json` are byte copies of poc-graphos
+`mnemo/test/fixtures/console-orchestrators/` at the pinned rev;
+`orchestrators-real.json` is the answer of a running console;
+`orchestrators-three-cases.json` and `orchestrators-one-bad-item.json` are built
+from it and from those files (supervised, unsupervised live, unsupervised dead,
+and one item that does not decode). No orchestrator fixture is provisional any
+more.
 
 The transcript fixtures of `mnemo-node-chat` are the real files of poc-graphos
 `delegate-live-transcript`, copied byte for byte (`tests/Mnemo/fixtures/step-run-transcript.json` and

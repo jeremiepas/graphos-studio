@@ -10,16 +10,32 @@ and a summary of how many are live.
 ### Requirement: The view lists every configured orchestrator across all served spaces
 
 The Mnemo page SHALL have a Heartbeats view that lists every orchestrator the console's
-`GET /api/orchestrators` gives, one card or row per one, with its name, its space, its directory,
-its workflows, whether it is live, its pid and host, its last heartbeat as a time and an age, its
-sequence, what it holds, launches, what is left to a person, its causes, its restarts, its last
-exit, and the path of its log. The page header SHALL show the number live of the number configured,
-in one line. The view SHALL refresh the list and the summary at the interval `/api/session.poll`
+`GET /api/orchestrators` gives, one card or row per item (one per served space), with its name or,
+when the space has no orchestrator entry (`name` null, `supervised` false), its space as the label;
+its space, its directory, whether it is live, the lock holder's pid, host and since (`holder`), its
+last heartbeat as a time and an age (`heartbeat.at`), its sequence, what it holds, launches, what is
+left to a person, its causes, and, for an entry, its state, restarts, last start, last exit, next
+start, who stopped it, and the path of its log. Every nullable field of an item SHALL be read as
+absent, never as an error. Each item SHALL be decoded on its own: an item that does not decode SHALL
+show a row saying that it could not be read, with the first decode error, and the other items SHALL
+still be listed. The page header SHALL show the number live of the number configured, in one line;
+a space with neither an entry nor a live orchestrator is not counted. The view SHALL refresh the list and the summary at the interval `/api/session.poll`
 names. A dead or a never-started orchestrator SHALL be shown as such; the view MUST NOT hide an
 orchestrator because it is not live. A console that does not serve `/api/orchestrators` (`404`)
 SHALL say that this console does not serve the orchestrators, and SHALL show no state, no heartbeat
 and no summary. The page MUST NOT decide by itself that an orchestrator is live or gone: the age of
 the last heartbeat is shown as an age and changes no state.
+
+#### Scenario: A space with no entry
+
+- **WHEN** an item has `name` null, `supervised` false and no `holder`
+- **THEN** the view lists it labelled by its space, as never started or dead, with no control
+
+#### Scenario: One item that does not decode
+
+- **WHEN** one item of `orchestrators` lacks a required field
+- **THEN** the view shows one "could not be read" row with the first decode error and lists the other
+  items
 
 #### Scenario: Several spaces, several orchestrators
 
@@ -97,7 +113,10 @@ space with no held run SHALL show no row for it.
 
 Each orchestrator of the view SHALL offer Start, Stop and Beat now, posted to
 `POST /api/orchestrators/<name>/start|stop|beat` with the session's `X-CSRF-Token` and `by`. A
-control SHALL be shown only when the orchestrator's state allows it, and SHALL be disabled while it
+control SHALL be shown only when the orchestrator's state allows it (Start for a supervised entry
+that is not live; Stop and Beat now for a live one whose `holder.controls` lists it, and for none
+when there is no `holder`), only for an item with a `name` (the route addresses an entry by name),
+and SHALL be disabled while it
 is posted, so one click sends one write. The view SHALL show, for each control, what the console
 answered: the record the console holds, a refusal with the console's decision, a failure with no
 answer and a session-expired message. The view MUST NOT show an action as done before the console
@@ -159,8 +178,10 @@ The view SHALL use the token stylesheet and the components of `Studio.DesignSyst
 literal outside `Studio.DesignSystem.Tokens.elm`. Every orchestrator card, row and control SHALL be
 reachable and operable by keyboard, with a visible focus and a label; every state SHALL have a text
 so status is not colour alone. The suite SHALL test: the decoders of `GET /api/orchestrators` and of
-the answer of each write against fixtures copied from `poc-graphos` origin/main
-`mnemo/test/fixtures/console-api` once `console-orchestrators` is merged; the summary of how many are
+the answer of each write against fixtures copied from `poc-graphos`
+`mnemo/test/fixtures/console-orchestrators` at the rev the dev stack pins, with no provisional fixture
+left for these routes; the three cases of an item (supervised, unsupervised live, unsupervised dead);
+the summary of how many are
 live; the age shown as a time and an age and never changing the state; the held-run table; and each
 state of the view (loading, live, dead, never started, not served, stale, session expired).
 `elm-review` and the CI build of the Mnemo entry SHALL pass.

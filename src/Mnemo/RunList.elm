@@ -1055,11 +1055,43 @@ viewOrigin model =
 
 viewOrchestratorCards : Model -> Decode.Orchestrators -> List (Html Msg)
 viewOrchestratorCards model answer =
-    if List.isEmpty answer.cards then
+    (if List.isEmpty answer.cards && answer.skipped == 0 then
         [ UI.emptyState "No orchestrator is configured." ]
 
-    else
+     else
         List.map (viewHeartbeatCard model) answer.cards
+    )
+        ++ viewSkippedCards answer
+
+
+{-| One row for the items of the answer that did not decode, with the first
+decode error; the items that did decode are listed above it.
+-}
+viewSkippedCards : Decode.Orchestrators -> List (Html Msg)
+viewSkippedCards answer =
+    if answer.skipped == 0 then
+        []
+
+    else
+        [ div [ A.class "mnemo-heartbeat-card mnemo-heartbeat-skipped", A.attribute "role" "group" ]
+            [ div [ A.class "mnemo-run-head" ]
+                [ span [ A.class "mnemo-run-title" ]
+                    [ text
+                        (String.fromInt answer.skipped
+                            ++ (if answer.skipped == 1 then
+                                    " orchestrator could not be read"
+
+                                else
+                                    " orchestrators could not be read"
+                               )
+                        )
+                    ]
+                , UI.badge "danger" "Unreadable"
+                ]
+            , div [ A.class "mnemo-run-meta" ]
+                [ text (Maybe.withDefault "The item did not decode." answer.firstError) ]
+            ]
+        ]
 
 
 viewHeldRuns : Model -> List (Html Msg)
@@ -1104,8 +1136,8 @@ viewHeldRow held =
         , td [] [ text held.space ]
         , td [] [ text (Maybe.withDefault "—" (Maybe.map String.fromInt held.pid)) ]
         , td [] [ text (Maybe.withDefault "—" held.host) ]
-        , td [] [ text held.since ]
-        , td [] [ text held.what ]
+        , td [] [ text (Maybe.withDefault "—" held.since) ]
+        , td [] [ text (Maybe.withDefault "—" held.what) ]
         ]
 
 
@@ -1116,50 +1148,90 @@ viewHeartbeatCard model card =
         , A.tabindex 0
         , A.attribute "role" "group"
         , A.attribute "aria-label"
-            ("Orchestrator " ++ card.name ++ ", " ++ Heartbeats.liveText card ++ ", space " ++ card.space)
+            ("Orchestrator " ++ Heartbeats.title card ++ ", " ++ Heartbeats.liveText card ++ ", space " ++ card.space)
         ]
         ([ div [ A.class "mnemo-run-head" ]
-            [ span [ A.class "mnemo-run-title" ] [ text card.name ]
+            [ span [ A.class "mnemo-run-title" ] [ text (Heartbeats.title card) ]
             , UI.badge (Heartbeats.statusTone card) (Heartbeats.liveText card)
             ]
          , div [ A.class "mnemo-run-meta" ]
-            [ text ("space " ++ card.space ++ " · directory " ++ card.directory) ]
-         , div [ A.class "mnemo-run-meta" ]
             [ text
-                ("workflows: "
-                    ++ (if List.isEmpty card.workflows then
-                            "none"
+                ("space "
+                    ++ card.space
+                    ++ (case card.directory of
+                            Just directory ->
+                                " · directory " ++ directory
 
-                        else
-                            String.join ", " card.workflows
+                            Nothing ->
+                                " · no orchestrator entry"
                        )
-                )
-            ]
-         , div [ A.class "mnemo-run-meta" ]
-            [ text ("pid " ++ Maybe.withDefault "—" (Maybe.map String.fromInt card.pid) ++ " · host " ++ Maybe.withDefault "—" card.host) ]
-         , div [ A.class "mnemo-orchestrator-heartbeat" ]
-            [ text (Heartbeats.heartbeatText model.now card) ]
-         , div [ A.class "mnemo-run-meta" ] [ text (Heartbeats.countsText card) ]
-         , div [ A.class "mnemo-run-meta" ]
-            [ text
-                ("Causes: "
-                    ++ (if List.isEmpty card.causes then
-                            "none"
-
-                        else
-                            String.join ", " card.causes
-                       )
-                )
-            ]
-         , div [ A.class "mnemo-run-meta" ]
-            [ text
-                ("Restarts: "
-                    ++ Maybe.withDefault "—" (Maybe.map String.fromInt card.restarts)
-                    ++ " · last exit: "
-                    ++ Maybe.withDefault "—" card.lastExit
                 )
             ]
          ]
+            ++ (case Heartbeats.stateText card of
+                    Just state ->
+                        [ div [ A.class "mnemo-run-meta" ] [ text ("State: " ++ state) ] ]
+
+                    Nothing ->
+                        []
+               )
+            ++ [ div [ A.class "mnemo-run-meta" ]
+                    [ text
+                        (case card.holder of
+                            Just holder ->
+                                "pid " ++ String.fromInt holder.pid ++ " · host " ++ holder.host ++ " · since " ++ holder.since
+
+                            Nothing ->
+                                "pid — · host —"
+                        )
+                    ]
+               , div [ A.class "mnemo-orchestrator-heartbeat" ]
+                    [ text (Heartbeats.heartbeatText model.now card) ]
+               , div [ A.class "mnemo-run-meta" ] [ text (Heartbeats.countsText card) ]
+               , div [ A.class "mnemo-run-meta" ]
+                    [ text
+                        ("Causes: "
+                            ++ (case card.heartbeat of
+                                    Just beat ->
+                                        if List.isEmpty beat.causes then
+                                            "none"
+
+                                        else
+                                            String.join ", " beat.causes
+
+                                    Nothing ->
+                                        "none"
+                               )
+                        )
+                    ]
+               ]
+            ++ (if card.supervised then
+                    div [ A.class "mnemo-run-meta" ]
+                        [ text
+                            ("Restarts: "
+                                ++ Maybe.withDefault "—" (Maybe.map String.fromInt card.restarts)
+                                ++ " · last exit: "
+                                ++ (case card.lastExit of
+                                        Just exit ->
+                                            "code " ++ String.fromInt exit.code ++ " at " ++ exit.at
+
+                                        Nothing ->
+                                            "—"
+                                   )
+                            )
+                        ]
+                        :: List.filterMap
+                            (\( label, value ) ->
+                                Maybe.map (\v -> div [ A.class "mnemo-run-meta" ] [ text (label ++ v) ]) value
+                            )
+                            [ ( "Last start: ", card.lastStart )
+                            , ( "Next start: ", card.nextStart )
+                            , ( "Stopped by: ", card.stoppedBy )
+                            ]
+
+                else
+                    []
+               )
             ++ (case card.log of
                     Nothing ->
                         []
@@ -1185,54 +1257,60 @@ viewOrchestratorControls model card =
 
 viewOrchestratorControl : Model -> Decode.Card -> Heartbeats.Action -> Maybe (Html Msg)
 viewOrchestratorControl model card action =
-    if not (Heartbeats.canOffer card action) then
-        Nothing
+    case ( card.name, Heartbeats.canOffer card action ) of
+        ( Just entryName, True ) ->
+            viewOrchestratorControlFor model entryName action
 
-    else
-        let
-            control =
-                Heartbeats.controlFor card.name action model.heartbeats
+        _ ->
+            Nothing
 
-            sending =
-                Heartbeats.isSending control
 
-            onPress =
-                case action of
-                    Heartbeats.Start ->
-                        StartOrchestrator card.name
+viewOrchestratorControlFor : Model -> String -> Heartbeats.Action -> Maybe (Html Msg)
+viewOrchestratorControlFor model entryName action =
+    let
+        control =
+            Heartbeats.controlFor entryName action model.heartbeats
 
-                    Heartbeats.Stop ->
-                        StopOrchestrator card.name
+        sending =
+            Heartbeats.isSending control
 
-                    Heartbeats.Beat ->
-                        BeatOrchestrator card.name
+        onPress =
+            case action of
+                Heartbeats.Start ->
+                    StartOrchestrator entryName
 
-            actionClass =
-                case action of
-                    Heartbeats.Start ->
-                        "mnemo-control-start"
+                Heartbeats.Stop ->
+                    StopOrchestrator entryName
 
-                    Heartbeats.Stop ->
-                        "mnemo-control-stop"
+                Heartbeats.Beat ->
+                    BeatOrchestrator entryName
 
-                    Heartbeats.Beat ->
-                        "mnemo-control-beat"
-        in
-        Just
-            (div [ A.class ("mnemo-heartbeat-control " ++ actionClass) ]
-                [ UI.btn
-                    { label = Heartbeats.actionLabel action
-                    , enabled = not sending
-                    , onPress = onPress
-                    }
-                , case Heartbeats.controlText control of
-                    Nothing ->
-                        text ""
+        actionClass =
+            case action of
+                Heartbeats.Start ->
+                    "mnemo-control-start"
 
-                    Just message ->
-                        div [ A.class "mnemo-run-meta" ] [ text message ]
-                ]
-            )
+                Heartbeats.Stop ->
+                    "mnemo-control-stop"
+
+                Heartbeats.Beat ->
+                    "mnemo-control-beat"
+    in
+    Just
+        (div [ A.class ("mnemo-heartbeat-control " ++ actionClass) ]
+            [ UI.btn
+                { label = Heartbeats.actionLabel action
+                , enabled = not sending
+                , onPress = onPress
+                }
+            , case Heartbeats.controlText control of
+                Nothing ->
+                    text ""
+
+                Just message ->
+                    div [ A.class "mnemo-run-meta" ] [ text message ]
+            ]
+        )
 
 
 tokenTotal : (Decode.Tokens -> Maybe Int) -> Run -> Maybe Int
