@@ -15,6 +15,7 @@ The session holds the selected space; the only write is its selection.
 import Html exposing (Html, div, span, text)
 import Html.Attributes as A
 import Json.Decode as D
+import Mnemo.ConfigView as ConfigView
 import Mnemo.Deliveries as Deliveries
 import Mnemo.GraphView exposing (viewDetail)
 import Mnemo.Heartbeats as Heartbeats
@@ -73,6 +74,9 @@ view model =
                 ++ [ if model.listView == "deliveries" then
                         viewDeliveryDetail model
 
+                     else if model.listView == "config" then
+                        ConfigView.view model
+
                      else
                         viewDetail model
                    ]
@@ -95,7 +99,7 @@ viewColumns model =
 
 focusMode : Model -> Bool
 focusMode model =
-    model.selectedRun /= Nothing && model.listView /= "deliveries"
+    model.selectedRun /= Nothing && model.listView == "runs"
 
 
 viewHeader : Model -> Html Msg

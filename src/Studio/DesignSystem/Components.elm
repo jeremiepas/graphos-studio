@@ -4,6 +4,7 @@ module Studio.DesignSystem.Components exposing
     , btn
     , btnDanger
     , btnPrimary
+    , checkbox
     , copyButton
     , dialog
     , emptyState
@@ -121,6 +122,21 @@ selectInput cfg =
             )
             cfg.options
         )
+
+
+{-| A labelled check box (a served space, a switch): a real input, so keyboard
+focus and the space key come for free. -}
+checkbox : { label : String, checked : Bool, onToggle : Bool -> msg } -> Html msg
+checkbox cfg =
+    label [ A.class "checkbox" ]
+        [ input
+            [ A.type_ "checkbox"
+            , A.checked cfg.checked
+            , Ev.onCheck cfg.onToggle
+            ]
+            []
+        , span [] [ text cfg.label ]
+        ]
 
 
 slider : { min : Int, max : Int, value : Int, onChange : Int -> msg } -> Html msg

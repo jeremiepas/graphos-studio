@@ -1,0 +1,1 @@
+{"changed":["linear.token_entry"],"diff":"--- /srv/mnemo/config.yaml\n+++ /srv/mnemo/config.yaml (proposed)\n@@ -10,7 +10,7 @@\n trace:\n   mode: content\n   max_bytes_per_call: 262144\n-  retain_days: 90\n+  retain_days: 91\n concurrency: 1\n","errors":[],"restart":["none"],"warnings":[],"yaml":"trace:\n  retain_days: 91\n"}

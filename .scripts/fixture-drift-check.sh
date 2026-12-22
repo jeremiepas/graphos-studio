@@ -128,6 +128,19 @@ mnemo = [
     ("step-run-transcript", "transcriptJson"),
     ("step-run-transcript-live", "transcriptLiveJson"),
     ("provisional/step-run-transcript-none", "transcriptNoneJson"),
+    # `mnemo-config-editor`: the `/api/config` answers. poc-graphos has no file
+    # for them: `config` is the real answer of a running console, trimmed; the
+    # others are derived from `configPlanJson` and the handlers' messages.
+    ("console-config/config", "consoleConfigJson"),
+    ("console-config/preview", "configPreviewJson"),
+    ("console-config/preview-two-scopes", "configPreviewTwoScopesJson"),
+    ("console-config/preview-invalid", "configPreviewInvalidJson"),
+    ("console-config/preview-restart-none", "configPreviewRestartNoneJson"),
+    ("console-config/apply", "configApplyJson"),
+    ("console-config/refusal-invalid", "configRefusalInvalidJson"),
+    ("console-config/refusal-unknown-path", "configRefusalUnknownPathJson"),
+    ("console-config/apply-read-only", "configApplyReadOnlyJson"),
+    ("console-config/apply-written-not-recorded", "configApplyWrittenNotRecordedJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()

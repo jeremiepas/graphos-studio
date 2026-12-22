@@ -279,6 +279,9 @@ viewRuns model =
             :: (if model.listView == "deliveries" then
                     [ viewDeliveries model ]
 
+                else if model.listView == "config" then
+                    [ UI.emptyState "The configuration is open on the right." ]
+
                 else
                     viewRunsContent model
                )
@@ -293,7 +296,7 @@ viewListViewSwitch model =
     div [ A.class "mnemo-list-switch" ]
         [ UI.segmented
             { value = model.listView
-            , options = [ ( "runs", "Runs" ), ( "deliveries", "Deliveries" ) ]
+            , options = [ ( "runs", "Runs" ), ( "deliveries", "Deliveries" ), ( "config", "Configuration" ) ]
             , onSelect = SelectListView
             }
         ]

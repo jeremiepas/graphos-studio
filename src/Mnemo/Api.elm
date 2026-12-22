@@ -16,6 +16,9 @@ port module Mnemo.Api exposing
     , deliveryApprovalRoute
     , OrchestratorWrite
     , beatOrchestrator
+    , ConfigAnswer
+    , getConfig
+    , postConfig
     , getDeliveries
     , getDelivery
     , getGraph
@@ -98,6 +101,8 @@ writes =
     , "POST /runs/<run>/retry"
     , "POST /api/runs/<run>/cancel"
     , "POST /api/runs/<run>/resume"
+    , "POST /api/config/preview"
+    , "POST /api/config/apply"
     ]
 
 
@@ -173,6 +178,68 @@ expectOrchestratorWrite decoder toMsg =
 
                         Err err ->
                             Err (BadBody (D.errorToString err))
+
+
+{-| The console's effective configuration (`GET /api/config`, `mnemo-config-editor`),
+kept as the JSON value so the page can decode it and compare two reads. A console
+without the route answers `404`.
+-}
+getConfig : (Result Error D.Value -> msg) -> Cmd msg
+getConfig toMsg =
+    Http.get
+        { url = "/api/config"
+        , expect = expectJson D.value toMsg
+        }
+
+
+{-| What the console answered to a configuration write, whatever its status:
+the page reads the status and the body, because a `400`, `403`, `404`, `422` and
+`503` each mean something different. Only a `401` and a failed request are errors.
+-}
+type alias ConfigAnswer =
+    { status : Int
+    , body : String
+    }
+
+
+{-| `POST /api/config/preview` or `/api/config/apply` with the session's
+`X-CSRF-Token`. The route is `"preview"` or `"apply"`.
+-}
+postConfig : { csrf : String, route : String, body : E.Value } -> (Result Error ConfigAnswer -> msg) -> Cmd msg
+postConfig config toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" config.csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = "/api/config/" ++ config.route
+        , body = Http.jsonBody config.body
+        , expect =
+            Http.expectStringResponse toMsg <|
+                \response ->
+                    case response of
+                        Http.BadUrl_ _ ->
+                            Err Network
+
+                        Http.Timeout_ ->
+                            Err Network
+
+                        Http.NetworkError_ ->
+                            Err Network
+
+                        Http.BadStatus_ metadata body ->
+                            if metadata.statusCode == 401 then
+                                Err Unauthorized
+
+                            else
+                                Ok { status = metadata.statusCode, body = body }
+
+                        Http.GoodStatus_ metadata body ->
+                            Ok { status = metadata.statusCode, body = body }
+        , timeout = Nothing
+        , tracker = Nothing
+        }
 
 
 getSession : (Result Error Session -> msg) -> Cmd msg

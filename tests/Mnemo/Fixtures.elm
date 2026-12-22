@@ -51,6 +51,16 @@ module Mnemo.Fixtures exposing
     , stepRunLinksJson
     , deliveryPendingJson
     , spacesJson
+    , consoleConfigJson
+    , configPreviewJson
+    , configPreviewTwoScopesJson
+    , configPreviewInvalidJson
+    , configPreviewRestartNoneJson
+    , configApplyJson
+    , configRefusalInvalidJson
+    , configRefusalUnknownPathJson
+    , configApplyReadOnlyJson
+    , configApplyWrittenNotRecordedJson
     )
 
 {-| The five console API fixtures, copied from the `console-api` and
@@ -877,4 +887,94 @@ runHeldJson : String
 runHeldJson =
     """
 {"digest":"8d9521fc86f3d1fbde765eb108c2443c","run":{"ended":null,"key":"run|poc|w-ctl","pause":{"at":"2026-11-22T00:00:00Z","by":"ana","reason":"lunch"},"process":{"held":true,"host":"desk","pid":4242,"since":"2026-11-22T01:00:00Z","what":"start"},"started":"2026-11-22T00:00:00Z","status":"running","step_runs":2,"stopped_by":null,"tokens":{"card":0,"prompt":0},"waiting":0,"workflow":"w-ctl"},"steps":[{"id":"a","reason":null,"status":"passed","step_runs":[{"attempt":1,"ended":"2026-11-22T00:01:00Z","item":null,"key":"steprun|poc|w-ctl/a/-/1","reason":null,"started":"2026-11-22T00:01:00Z","status":"passed"}]},{"id":"b","reason":null,"status":"running","step_runs":[{"attempt":1,"ended":null,"item":null,"key":"steprun|poc|w-ctl/b/-/1","reason":null,"started":"2026-11-22T00:02:00Z","status":"running"}]},{"id":"c","reason":null,"status":"pending","step_runs":[]},{"id":"d","reason":null,"status":"pending","step_runs":[]}]}
+"""
+
+
+{-| The answer of `GET /api/config`: the real answer of a running console (poc-graphos `mnemo` with `consoleSettingsConfig` set), trimmed to a few profiles, one delegate and one source; poc-graphos has no file for it. Provenance, defaults and credential status are as the encoder (`configView`) writes them.
+-}
+consoleConfigJson : String
+consoleConfigJson =
+    """
+{"concurrency":{"default":1,"path":"concurrency","source":"file","value":1},"console":{"host":{"default":"127.0.0.1","path":"console.host","source":"file","value":"127.0.0.1"},"poll_seconds":{"default":2,"path":"console.poll_seconds","source":"file","value":2},"port":{"default":7480,"path":"console.port","source":"file","value":7482},"spaces":{"default":["graphos-studio"],"path":"console.spaces","source":"default","value":["graphos-studio"]},"token_entry":{"default":"MNEMO_CONSOLE_TOKEN","path":"console.token_entry","source":"file","value":{"entry":"MNEMO_CONSOLE_TOKEN","status":"configured"}}},"default_profile":{"default":null,"path":"default_profile","source":"file","value":"ornith-1.5-9b"},"delegates":{"studio-agent.answer_from":{"default":null,"path":"delegates.studio-agent.answer_from","source":"file","value":"assistant_text"},"studio-agent.argv":{"default":null,"path":"delegates.studio-agent.argv","source":"file","value":["opencode","run","--auto","--format","json","--model","litellm/ollama-cloud/deepseek-v4.1-flash"]},"studio-agent.slots":{"default":1,"path":"delegates.studio-agent.slots","source":"file","value":4},"studio-agent.slots_dir":{"default":null,"path":"delegates.studio-agent.slots_dir","source":"file","value":"/tmp/opencode-run-slots"},"studio-agent.timeout_seconds":{"default":1800,"path":"delegates.studio-agent.timeout_seconds","source":"file","value":7200}},"delivery":{},"linear":{"token_entry":{"default":"LINEAR_ACCESS_TOKEN","path":"linear.token_entry","source":"default","value":{"entry":"LINEAR_ACCESS_TOKEN","status":"missing"}}},"memory":{"password_entry":{"default":null,"path":"memory.password_entry","source":"file","value":{"entry":"MNEMO_NEO4J_PASSWORD","status":"configured"}},"url":{"default":null,"path":"memory.url","source":"file","value":"http://localhost:7477"}},"orchestrator":{"backoff_base_seconds":{"default":60,"path":"orchestrator.backoff_base_seconds","source":"default","value":60},"backoff_max_seconds":{"default":1800,"path":"orchestrator.backoff_max_seconds","source":"default","value":1800},"interval_seconds":{"default":30,"path":"orchestrator.interval_seconds","source":"default","value":30},"max_chain_depth":{"default":3,"path":"orchestrator.max_chain_depth","source":"default","value":3},"max_launches":{"default":3,"path":"orchestrator.max_launches","source":"default","value":3},"max_runs":{"default":1,"path":"orchestrator.max_runs","source":"file","value":1},"resume":{"default":["queued","decided","granted","unreachable"],"path":"orchestrator.resume","source":"file","value":["decided","granted"]}},"plasticity":{"consolidate_above":{"default":10,"path":"plasticity.consolidate_above","source":"file","value":10},"failure_rate":{"default":0.1,"path":"plasticity.failure_rate","source":"file","value":0.1},"frozen":{"default":false,"path":"plasticity.frozen","source":"file","value":true},"half_life_days":{"default":30,"path":"plasticity.half_life_days","source":"file","value":30},"initial_weight":{"default":0.2,"path":"plasticity.initial_weight","source":"file","value":0.2},"max_learned_links":{"default":50,"path":"plasticity.max_learned_links","source":"file","value":50},"max_new_pairs":{"default":5,"path":"plasticity.max_new_pairs","source":"file","value":5},"observed_rate":{"default":0.2,"path":"plasticity.observed_rate","source":"file","value":0.2},"prune_below":{"default":0.02,"path":"plasticity.prune_below","source":"file","value":0.02},"reported_rate":{"default":0.05,"path":"plasticity.reported_rate","source":"file","value":0.05}},"profiles":{"lfm3-1.7b-fast.card_cap":{"default":null,"path":"profiles.lfm3-1.7b-fast.card_cap","source":"file","value":4000},"lfm3-1.7b-fast.default_preset":{"default":null,"path":"profiles.lfm3-1.7b-fast.default_preset","source":"file","value":"general"},"lfm3-1.7b-fast.keep_reasoning":{"default":null,"path":"profiles.lfm3-1.7b-fast.keep_reasoning","source":"default","value":false},"lfm3-1.7b-fast.key_entry":{"default":null,"path":"profiles.lfm3-1.7b-fast.key_entry","source":"file","value":{"entry":"MNEMO_LLM_API_KEY","status":"configured"}},"lfm3-1.7b-fast.kind":{"default":null,"path":"profiles.lfm3-1.7b-fast.kind","source":"default","value":"chat"},"lfm3-1.7b-fast.model":{"default":null,"path":"profiles.lfm3-1.7b-fast.model","source":"file","value":"montech/LFM3-1.7B-Q8_0"},"lfm3-1.7b-fast.no_fallback":{"default":null,"path":"profiles.lfm3-1.7b-fast.no_fallback","source":"file","value":true},"lfm3-1.7b-fast.overhead":{"default":null,"path":"profiles.lfm3-1.7b-fast.overhead","source":"default","value":600},"lfm3-1.7b-fast.presets.general.temperature":{"default":null,"path":"profiles.lfm3-1.7b-fast.presets.general.temperature","source":"file","value":0.1},"lfm3-1.7b-fast.request_size":{"default":null,"path":"profiles.lfm3-1.7b-fast.request_size","source":"file","value":65536},"lfm3-1.7b-fast.reserved_output":{"default":null,"path":"profiles.lfm3-1.7b-fast.reserved_output","source":"file","value":4096},"lfm3-1.7b-fast.slots":{"default":null,"path":"profiles.lfm3-1.7b-fast.slots","source":"file","value":2},"lfm3-1.7b-fast.thinking":{"default":null,"path":"profiles.lfm3-1.7b-fast.thinking","source":"file","value":false},"lfm3-1.7b-fast.url_entry":{"default":null,"path":"profiles.lfm3-1.7b-fast.url_entry","source":"file","value":{"entry":"MNEMO_LLM_URL","status":"configured"}},"ornith-1.5-9b.card_cap":{"default":null,"path":"profiles.ornith-1.5-9b.card_cap","source":"file","value":4000},"ornith-1.5-9b.default_preset":{"default":null,"path":"profiles.ornith-1.5-9b.default_preset","source":"file","value":"agentic"},"ornith-1.5-9b.keep_reasoning":{"default":null,"path":"profiles.ornith-1.5-9b.keep_reasoning","source":"file","value":false},"ornith-1.5-9b.key_entry":{"default":null,"path":"profiles.ornith-1.5-9b.key_entry","source":"file","value":{"entry":"MNEMO_LLM_API_KEY","status":"configured"}},"ornith-1.5-9b.kind":{"default":null,"path":"profiles.ornith-1.5-9b.kind","source":"default","value":"chat"},"ornith-1.5-9b.model":{"default":null,"path":"profiles.ornith-1.5-9b.model","source":"file","value":"montech/Ornith-1.5-9B-Q8_0"},"ornith-1.5-9b.no_fallback":{"default":null,"path":"profiles.ornith-1.5-9b.no_fallback","source":"file","value":true},"ornith-1.5-9b.overhead":{"default":null,"path":"profiles.ornith-1.5-9b.overhead","source":"default","value":600},"ornith-1.5-9b.presets.agentic.temperature":{"default":null,"path":"profiles.ornith-1.5-9b.presets.agentic.temperature","source":"file","value":0.1},"ornith-1.5-9b.presets.math.temperature":{"default":null,"path":"profiles.ornith-1.5-9b.presets.math.temperature","source":"file","value":1.0},"ornith-1.5-9b.presets.math.top_p":{"default":null,"path":"profiles.ornith-1.5-9b.presets.math.top_p","source":"file","value":0.95},"ornith-1.5-9b.request_size":{"default":null,"path":"profiles.ornith-1.5-9b.request_size","source":"file","value":65536},"ornith-1.5-9b.reserved_output":{"default":null,"path":"profiles.ornith-1.5-9b.reserved_output","source":"file","value":8192},"ornith-1.5-9b.slots":{"default":null,"path":"profiles.ornith-1.5-9b.slots","source":"file","value":2},"ornith-1.5-9b.thinking":{"default":null,"path":"profiles.ornith-1.5-9b.thinking","source":"file","value":true},"ornith-1.5-9b.url_entry":{"default":null,"path":"profiles.ornith-1.5-9b.url_entry","source":"file","value":{"entry":"MNEMO_LLM_URL","status":"configured"}}},"sources":{"0.name":{"default":null,"path":"sources.0.name","source":"file","value":"code"},"0.password_entry":{"default":null,"path":"sources.0.password_entry","source":"file","value":{"entry":"MNEMO_CODE_NEO4J_PASSWORD","status":"configured"}},"0.projects":{"default":[],"path":"sources.0.projects","source":"file","value":["graphos-studio","Graphos","poc-graphos"]},"0.url":{"default":null,"path":"sources.0.url","source":"file","value":"http://localhost:7474"}},"space":{"default":null,"path":"space","source":"file","value":"graphos-studio"},"tool_manifests":{"default":[],"path":"tool_manifests","source":"file","value":["tools.yaml"]},"trace":{"max_bytes_per_call":{"default":262144,"path":"trace.max_bytes_per_call","source":"file","value":262144},"max_bytes_per_step":{"default":2097152,"path":"trace.max_bytes_per_step","source":"file","value":2097152},"mode":{"default":"sizes","path":"trace.mode","source":"file","value":"content"},"retain_days":{"default":7,"path":"trace.retain_days","source":"file","value":90}},"walk":{"about_factor":{"default":0.5,"path":"walk.about_factor","source":"file","value":0.5},"depth":{"default":2,"path":"walk.depth","source":"file","value":2},"floor":{"default":0.05,"path":"walk.floor","source":"file","value":0.05},"import_factor":{"default":0.5,"path":"walk.import_factor","source":"file","value":0.5}}}
+"""
+
+
+{-| The answer of `POST /api/config/preview` for `trace.retain_days`: derived from `configPlanJson` (poc-graphos has no file); the diff is a small hand-made unified diff in the encoder's format.
+-}
+configPreviewJson : String
+configPreviewJson =
+    """
+{"changed":["trace.retain_days"],"diff":"--- /srv/mnemo/config.yaml\\n+++ /srv/mnemo/config.yaml (proposed)\\n@@ -10,7 +10,7 @@\\n trace:\\n   mode: content\\n   max_bytes_per_call: 262144\\n-  retain_days: 90\\n+  retain_days: 91\\n concurrency: 1\\n","errors":[],"restart":["console"],"warnings":[],"yaml":"trace:\\n  retain_days: 91\\n"}
+"""
+
+
+{-| A preview whose changed paths need both a console and an orchestrator restart (`restart` holds both), derived from `configPlanJson`.
+-}
+configPreviewTwoScopesJson : String
+configPreviewTwoScopesJson =
+    """
+{"changed":["console.spaces","delegates.studio-agent.slots"],"diff":"--- /srv/mnemo/config.yaml\\n+++ /srv/mnemo/config.yaml (proposed)\\n@@ -10,7 +10,7 @@\\n trace:\\n   mode: content\\n   max_bytes_per_call: 262144\\n-  retain_days: 90\\n+  retain_days: 91\\n concurrency: 1\\n","errors":[],"restart":["console","orchestrators"],"warnings":[],"yaml":"console:\\n  spaces:\\n  - graphos-studio\\n  - homelab\\n"}
+"""
+
+
+{-| A preview `validateConfig` refuses: `errors` is not empty and the diff is still answered (status 200), derived from `configPlanJson`.
+-}
+configPreviewInvalidJson : String
+configPreviewInvalidJson =
+    """
+{"changed":["trace.retain_days"],"diff":"--- /srv/mnemo/config.yaml\\n+++ /srv/mnemo/config.yaml (proposed)\\n@@ -10,7 +10,7 @@\\n trace:\\n   mode: content\\n   max_bytes_per_call: 262144\\n-  retain_days: 90\\n+  retain_days: 0\\n concurrency: 1\\n","errors":["trace: retain_days must be at least 1"],"restart":["console"],"warnings":[],"yaml":"trace:\\n  retain_days: 0\\n"}
+"""
+
+
+{-| A preview whose changed fields no running process reads: `restart` is `["none"]`, derived from `configPlanJson`.
+-}
+configPreviewRestartNoneJson : String
+configPreviewRestartNoneJson =
+    """
+{"changed":["linear.token_entry"],"diff":"--- /srv/mnemo/config.yaml\\n+++ /srv/mnemo/config.yaml (proposed)\\n@@ -10,7 +10,7 @@\\n trace:\\n   mode: content\\n   max_bytes_per_call: 262144\\n-  retain_days: 90\\n+  retain_days: 91\\n concurrency: 1\\n","errors":[],"restart":["none"],"warnings":[],"yaml":"trace:\\n  retain_days: 91\\n"}
+"""
+
+
+{-| The answer of `POST /api/config/apply`: the same plan as a preview, derived from `configPlanJson`.
+-}
+configApplyJson : String
+configApplyJson =
+    """
+{"changed":["trace.retain_days"],"diff":"--- /srv/mnemo/config.yaml\\n+++ /srv/mnemo/config.yaml (proposed)\\n@@ -10,7 +10,7 @@\\n trace:\\n   mode: content\\n   max_bytes_per_call: 262144\\n-  retain_days: 90\\n+  retain_days: 91\\n concurrency: 1\\n","errors":[],"restart":["console"],"warnings":[],"yaml":"trace:\\n  retain_days: 91\\n"}
+"""
+
+
+{-| A `422` of apply (and of the console's refusals of an invalid document): `error` and `errors`, as `respondConfigEdit` writes them.
+-}
+configRefusalInvalidJson : String
+configRefusalInvalidJson =
+    """
+{"error":"trace: retain_days must be at least 1","errors":["trace: retain_days must be at least 1"]}
+"""
+
+
+{-| A `400` of preview or apply: a path the leaf table does not name; the body is `jsonError`'s, copied from a running console.
+-}
+configRefusalUnknownPathJson : String
+configRefusalUnknownPathJson =
+    """
+{"error":"not a configuration leaf: nope.path"}
+"""
+
+
+{-| A `503` of apply on a console that has no write environment (`withWrite`); derived from the handler's message.
+-}
+configApplyReadOnlyJson : String
+configApplyReadOnlyJson =
+    """
+{"error":"this console has no write environment"}
+"""
+
+
+{-| A `503` of apply after the file was written: the audit record failed (`configApply`); derived from the handler's message.
+-}
+configApplyWrittenNotRecordedJson : String
+configApplyWrittenNotRecordedJson =
+    """
+{"error":"the configuration was written, but the change cannot be recorded: the store refused the node"}
 """

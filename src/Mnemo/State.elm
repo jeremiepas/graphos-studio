@@ -28,6 +28,7 @@ import Dict
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.Chat as Chat exposing (Chat)
+import Mnemo.Config as Config
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.Spaces as Spaces
@@ -93,6 +94,7 @@ type alias Model =
     , thread : Thread.State
     , heartbeats : Heartbeats.Model
     , deliveries : Deliveries.Model
+    , config : Config.Model
     , spaces : Spaces.State
     , by : String
     , pendingHeldRun : Maybe String
@@ -132,6 +134,7 @@ initialModel =
     , heartbeats = Heartbeats.empty
     , runProposal = Proposal.Loading
     , deliveries = Deliveries.empty
+    , config = Config.empty
     , spaces = Spaces.initial
     , by = ""
     , pendingHeldRun = Nothing
@@ -193,6 +196,7 @@ type Msg
     | FetchDeliveries Time.Posix
     | GotDeliveries Time.Posix (Result Api.Error Decode.Deliveries)
     | SelectListView String
+    | ConfigMsg Config.Msg
     | SelectDeliveryFilter String
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
@@ -366,6 +370,9 @@ update msg model =
                 Just session ->
                     if session.space == name then
                         ( model, Cmd.none )
+
+                    else if Config.dirty model.config then
+                        ( guardConfig (Config.SwitchSpace name) model, Cmd.none )
 
                     else
                         ( { model | selectionNotice = Nothing }
@@ -1098,6 +1105,9 @@ update msg model =
             if next == model.listView then
                 ( model, Cmd.none )
 
+            else if model.listView == "config" && Config.dirty model.config then
+                ( guardConfig (Config.LeaveTo next) model, Cmd.none )
+
             else
                 let
                     updated =
@@ -1116,8 +1126,57 @@ update msg model =
                             Nothing ->
                                 ( updated, Cmd.none )
 
+                    "config" ->
+                        case model.session of
+                            Just _ ->
+                                if model.sessionExpired then
+                                    ( updated, Cmd.none )
+
+                                else
+                                    update (ConfigMsg Config.Reload) updated
+
+                            Nothing ->
+                                ( updated, Cmd.none )
+
                     _ ->
                         ( updated, Cmd.none )
+
+        ConfigMsg Config.DiscardEdits ->
+            let
+                pending =
+                    model.config.leaving
+
+                ( config, _ ) =
+                    Config.update (configContext model) Config.DiscardEdits model.config
+
+                discarded =
+                    { model | config = config }
+            in
+            case pending of
+                Just (Config.LeaveTo next) ->
+                    update (SelectListView next) discarded
+
+                Just (Config.SwitchSpace name) ->
+                    update (SelectSpace name) discarded
+
+                Nothing ->
+                    ( discarded, Cmd.none )
+
+        ConfigMsg configMsg ->
+            let
+                ( config, effect ) =
+                    Config.update (configContext model) configMsg model.config
+
+                next =
+                    { model | config = config }
+            in
+            ( if configUnauthorized configMsg then
+                { next | sessionExpired = True }
+
+              else
+                next
+            , configCommand model.session effect
+            )
 
         SelectDeliveryFilter key ->
             ( { model | deliveryFilter = key }, Cmd.none )
@@ -2722,6 +2781,76 @@ sends one write, so a control in flight cannot send again.
 canWrite : Model -> List Decode.AnswerField -> Dict.Dict String String -> Bool
 canWrite model fields draft =
     not (String.isEmpty model.proposal.by) && Thread.fieldsReady fields draft
+
+
+{-| The configuration editor's context: the session's CSRF token and the name
+typed for writes (shared with the other writes of the page).
+-}
+configContext : Model -> Config.Context
+configContext model =
+    { csrf = Maybe.map .csrf model.session
+    , by = model.by
+    }
+
+
+{-| A dirty form asks before the page leaves it.
+-}
+guardConfig : Config.Pending -> Model -> Model
+guardConfig pending model =
+    let
+        config =
+            model.config
+    in
+    { model | config = { config | leaving = Just pending } }
+
+
+configUnauthorized : Config.Msg -> Bool
+configUnauthorized msg =
+    case msg of
+        Config.GotView (Err Api.Unauthorized) ->
+            True
+
+        Config.GotPreview (Err Api.Unauthorized) ->
+            True
+
+        Config.GotRecheck (Err Api.Unauthorized) ->
+            True
+
+        Config.GotApply (Err Api.Unauthorized) ->
+            True
+
+        _ ->
+            False
+
+
+configCommand : Maybe Session -> Config.Effect -> Cmd Msg
+configCommand session effect =
+    case effect of
+        Config.NoEffect ->
+            Cmd.none
+
+        Config.Fetch ->
+            Api.getConfig (\result -> ConfigMsg (Config.GotView result))
+
+        Config.Recheck ->
+            Api.getConfig (\result -> ConfigMsg (Config.GotRecheck result))
+
+        Config.Send route body ->
+            case session of
+                Just known ->
+                    Api.postConfig { csrf = known.csrf, route = route, body = body }
+                        (\result ->
+                            ConfigMsg
+                                (if route == "apply" then
+                                    Config.GotApply result
+
+                                 else
+                                    Config.GotPreview result
+                                )
+                        )
+
+                Nothing ->
+                    Cmd.none
 
 
 {-| A decision the console recorded in this session: the rail offers Run once
