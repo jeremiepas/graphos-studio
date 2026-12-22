@@ -2,10 +2,12 @@ module Mnemo.ChatTest exposing (suite)
 
 {-| The chat of the selected node (`mnemo-node-chat`, groups 1 to 3): the turn
 decoder, the pure `merge` and `group`, the state and polling rules, and the
-view. The transcript fixtures are hand-made and provisional.
+view. The transcripts are the real poc-graphos files (`step-run-transcript` and
+`step-run-transcript-live`); only the `source: none` answer is hand-made.
 -}
 
 import Expect
+import Html.Attributes as A
 import Json.Decode as D
 import Mnemo.Api as Api
 import Mnemo.App as App
@@ -180,26 +182,37 @@ suite =
 decoding : Test
 decoding =
     describe "Decode.transcriptDecoder"
-        [ test "the finished fixture: every kind, in order, with its fields" <|
+        [ test "the real finished fixture: every turn, in order, with its fields" <|
             \_ ->
                 Expect.equal
-                    (List.map .kind (page Fixtures.transcriptFinishedJson).turns)
-                    [ UserTurn "Read a.md and summarize it."
+                    (List.map .kind (page Fixtures.transcriptJson).turns)
+                    [ StepTurn { phase = "start", tokens = Nothing, cost = Nothing }
+                    , ToolCallTurn { id = "yXTvo2mogrvdIbolfRrQjazq9USKvtv9", name = "read", arguments = "{\"path\":\"README.md\"}" }
+                    , ToolResultTurn { id = "yXTvo2mogrvdIbolfRrQjazq9USKvtv9", output = "Read file README.md, lines 1-3\n1: # Sample Project\n2: \n3: A tiny readme.", error = False }
+                    , StepTurn { phase = "finish", tokens = Just 15115, cost = Just 0 }
                     , StepTurn { phase = "start", tokens = Nothing, cost = Nothing }
-                    , ReasoningTurn "I should read the file first."
-                    , ToolCallTurn { id = "call_1", name = "read", arguments = "{\"filePath\":\"a.md\"}" }
-                    , ToolResultTurn { id = "call_1", output = "# A\nsome <b>text</b>", error = False }
-                    , AssistantTurn "a.md is a short note."
-                    , StepTurn { phase = "finish", tokens = Just 1840, cost = Just 0.0123 }
-                    , AssistantTurn "{\"summary\":\"done\"}"
+                    , AssistantTurn "The first line of `README.md` is:\n\n```\n# Sample Project\n```"
+                    ]
+        , test "tokens as an object are summed, a number and null are read as before" <|
+            \_ ->
+                let
+                    json =
+                        """{"key":"k","next":3,"turns":[{"index":0,"kind":"step","phase":"finish","tokens":{"input":10,"output":2,"reasoning":1,"cache":{"read":5,"write":0}}},
+                                                       {"index":1,"kind":"step","phase":"finish","tokens":7},
+                                                       {"index":2,"kind":"step","phase":"finish","tokens":null}]}"""
+                in
+                Expect.equal (List.map .kind (page json).turns)
+                    [ StepTurn { phase = "finish", tokens = Just 13, cost = Nothing }
+                    , StepTurn { phase = "finish", tokens = Just 7, cost = Nothing }
+                    , StepTurn { phase = "finish", tokens = Nothing, cost = Nothing }
                     ]
         , test "the answer's own fields" <|
             \_ ->
                 let
                     p =
-                        page Fixtures.transcriptLiveFirstJson
+                        page Fixtures.transcriptLiveJson
                 in
-                Expect.equal { a = ( p.live, p.next ), b = ( p.source, p.status ) } { a = ( True, 2 ), b = ( "delegate", "running" ) }
+                Expect.equal { a = ( p.live, p.next ), b = ( p.source, p.status ) } { a = ( True, 4 ), b = ( "delegate", "running" ) }
         , test "a source none answer carries its reason and no turn" <|
             \_ ->
                 let
@@ -331,6 +344,21 @@ grouping =
                 Expect.equal
                     ( Chat.prettyJson "{\"a\":1}", Chat.prettyJson "plain text", Chat.prettyJson "{not json" )
                     ( "{\n  \"a\": 1\n}", "plain text", "{not json" )
+        , test "stripAnsi removes the colour codes of opencode's output" <|
+            \_ ->
+                Expect.equal (Chat.stripAnsi "\u{001B}[0m→ \u{001B}[0mRead src/Mnemo") "→ Read src/Mnemo"
+        , test "stripAnsi removes CSI with parameters and intermediate bytes, and cursor codes" <|
+            \_ ->
+                Expect.equal (Chat.stripAnsi "\u{001B}[1;31mred\u{001B}[0m \u{001B}[2K\u{001B}[10;5Hend \u{001B}[?25l.") "red end ."
+        , test "stripAnsi removes OSC ended by BEL or by ESC backslash" <|
+            \_ ->
+                Expect.equal (Chat.stripAnsi "a\u{001B}]0;title\u{0007}b\u{001B}]8;;http://x\u{001B}\\c") "abc"
+        , test "stripAnsi removes other lone escape sequences, and a trailing ESC" <|
+            \_ ->
+                Expect.equal (Chat.stripAnsi "a\u{001B}7b\u{001B}=c\u{001B}") "abc"
+        , test "stripAnsi leaves plain text, newlines and unicode unchanged" <|
+            \_ ->
+                Expect.equal (Chat.stripAnsi "line one\n\ttab → café [0m") "line one\n\ttab → café [0m"
         ]
 
 
@@ -352,7 +380,7 @@ state =
                         open "s5" base
 
                     live =
-                        answer "s5" Fixtures.transcriptLiveFirstJson opened
+                        answer "s5" Fixtures.transcriptLiveJson opened
 
                     done =
                         answer "s5" """{"key":"steprun|poc|w-ins/s5/-/1","status":"passed","live":false,"source":"delegate","turns":[],"next":2}""" (State.update State.ChatToEnd live |> Tuple.first)
@@ -362,26 +390,26 @@ state =
             \_ ->
                 let
                     live =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
 
                     ( polling, _ ) =
                         State.update (State.PollChat (Time.millisToPosix 0)) live
                 in
-                Expect.equal ( State.chatPolling polling, Maybe.map .next polling.chat ) ( False, Just 2 )
-        , test "the second page appends 4 turns after the first 2, live" <|
+                Expect.equal ( State.chatPolling polling, Maybe.map .next polling.chat ) ( False, Just 4 )
+        , test "the finished page after the live one appends only the turns it did not have" <|
             \_ ->
                 let
                     model =
                         open "s5" base
-                            |> answer "s5" Fixtures.transcriptLiveFirstJson
-                            |> answer "s5" Fixtures.transcriptLiveSecondJson
+                            |> answer "s5" Fixtures.transcriptLiveJson
+                            |> answer "s5" Fixtures.transcriptJson
                 in
-                Expect.equal (Maybe.map (\c -> ( List.length c.turns, c.next, c.live )) model.chat) (Just ( 6, 6, True ))
+                Expect.equal (Maybe.map (\c -> ( List.map .index c.turns, c.next, c.live )) model.chat) (Just ( [ 2, 3, 4, 5 ], 6, False ))
         , test "CloseInspector, CloseRun and another node stop polling" <|
             \_ ->
                 let
                     live =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
 
                     closedInspector =
                         State.update State.CloseInspector live |> Tuple.first
@@ -402,7 +430,7 @@ state =
                         open "s5" base |> State.update State.CloseInspector |> Tuple.first
 
                     late =
-                        answer "s5" Fixtures.transcriptLiveFirstJson closed
+                        answer "s5" Fixtures.transcriptLiveJson closed
                 in
                 Expect.equal ( closed.chat, late.chat ) ( Nothing, Nothing )
         , test "an answer for the first node, after the second was opened, is dropped" <|
@@ -411,14 +439,14 @@ state =
                     model =
                         open "s5" base
                             |> open "s4"
-                            |> answer "s5" Fixtures.transcriptLiveFirstJson
+                            |> answer "s5" Fixtures.transcriptLiveJson
                 in
                 Expect.equal (Maybe.map (\c -> ( c.key, c.turns )) model.chat) (Just ( stepRunKey "s4", [] ))
         , test "a failed read shows a notice, stops polling, and Retry asks again" <|
             \_ ->
                 let
                     live =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
 
                     failed =
                         State.update (State.GotTranscript (stepRunKey "s5") (Err Api.Network)) live |> Tuple.first
@@ -437,9 +465,9 @@ state =
                 let
                     model =
                         open "s5" base
-                            |> answer "s5" Fixtures.transcriptLiveFirstJson
+                            |> answer "s5" Fixtures.transcriptLiveJson
                             |> (\m -> State.update (State.ChatScrolled False) m |> Tuple.first)
-                            |> answer "s5" """{"key":"steprun|poc|w-ins/s5/-/1","status":"running","live":true,"source":"delegate","next":5,"turns":[{"index":2,"kind":"output","text":"a"},{"index":3,"kind":"output","text":"b"},{"index":4,"kind":"output","text":"c"}]}"""
+                            |> answer "s5" """{"key":"steprun|poc|w-ins/s5/-/1","status":"running","live":true,"source":"delegate","next":7,"turns":[{"index":4,"kind":"output","text":"a"},{"index":5,"kind":"output","text":"b"},{"index":6,"kind":"output","text":"c"}]}"""
 
                     cleared =
                         State.update State.ChatToEnd model |> Tuple.first
@@ -450,8 +478,8 @@ state =
                 let
                     model =
                         open "s5" base
-                            |> answer "s5" Fixtures.transcriptLiveFirstJson
-                            |> answer "s5" Fixtures.transcriptLiveSecondJson
+                            |> answer "s5" Fixtures.transcriptLiveJson
+                            |> answer "s5" Fixtures.transcriptJson
                 in
                 Expect.equal (Maybe.map .unseen model.chat) (Just 0)
         ]
@@ -463,23 +491,33 @@ views =
         [ test "no node open, no chat section" <|
             \_ ->
                 html base |> Query.hasNot [ Selector.class "mnemo-chat" ]
-        , test "a finished agent: bubbles, thinking, a read card with its result folded, in order" <|
+        , test "a finished agent: a read card with its result folded, the answer, the step markers, in order" <|
             \_ ->
                 let
                     model =
-                        open "s4" base |> withDetail "s4" "passed" Nothing |> answer "s4" Fixtures.transcriptFinishedJson
+                        open "s4" base |> withDetail "s4" "passed" Nothing |> answer "s4" Fixtures.transcriptJson
                 in
                 Expect.all
-                    [ \m -> html m |> Query.find [ Selector.class "mnemo-chat" ] |> Query.has [ Selector.text "Read a.md and summarize it.", Selector.text "a.md is a short note.", Selector.text "Thinking", Selector.text "8 turns" ]
+                    [ \m -> html m |> Query.find [ Selector.class "mnemo-chat" ] |> Query.has [ Selector.text "The first line of", Selector.text "6 turns", Selector.text "15115 tokens" ]
                     , \m -> html m |> Query.findAll [ Selector.class "mnemo-chat-card" ] |> Query.count (Expect.equal 1)
                     , \m ->
                         html m
                             |> Query.find [ Selector.class "mnemo-chat-card" ]
-                            |> Query.has [ Selector.text "read", Selector.text "\"filePath\": \"a.md\"", Selector.tag "details", Selector.text "# A" ]
-                    , \m -> html m |> Query.findAll [ Selector.class "mnemo-chat-bubble" ] |> Query.count (Expect.equal 3)
+                            |> Query.has [ Selector.text "read", Selector.text "\"path\": \"README.md\"", Selector.tag "details", Selector.text "# Sample Project" ]
+                    , \m -> html m |> Query.findAll [ Selector.class "mnemo-chat-bubble" ] |> Query.count (Expect.equal 1)
                     , \m -> html m |> Query.find [ Selector.class "mnemo-chat" ] |> Query.hasNot [ Selector.class "mnemo-chat-live" ]
                     ]
                     model
+        , test "a hand-made answer with a user message and reasoning shows them" <|
+            \_ ->
+                let
+                    model =
+                        open "s4" base
+                            |> answer "s4" """{"key":"steprun|poc|w-ins/s4/-/1","status":"passed","live":false,"source":"delegate","next":2,"turns":[{"index":0,"kind":"user","text":"Read a.md."},{"index":1,"kind":"reasoning","text":"I should read the file first."}]}"""
+                in
+                html model
+                    |> Query.find [ Selector.class "mnemo-chat" ]
+                    |> Query.has [ Selector.text "Read a.md.", Selector.text "Thinking", Selector.text "I should read the file first." ]
         , test "markup in a result is shown as text, no element is made from it" <|
             \_ ->
                 let
@@ -504,7 +542,7 @@ views =
             \_ ->
                 let
                     model =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
                 in
                 html model |> Query.find [ Selector.class "mnemo-chat-live" ] |> Query.has [ Selector.text "live" ]
         , test "scrolled up with 3 unseen turns: the 3 new turns control, which sends ChatToEnd" <|
@@ -512,9 +550,9 @@ views =
                 let
                     model =
                         open "s5" base
-                            |> answer "s5" Fixtures.transcriptLiveFirstJson
+                            |> answer "s5" Fixtures.transcriptLiveJson
                             |> (\m -> State.update (State.ChatScrolled False) m |> Tuple.first)
-                            |> answer "s5" """{"key":"steprun|poc|w-ins/s5/-/1","status":"running","live":true,"source":"delegate","next":5,"turns":[{"index":2,"kind":"output","text":"a"},{"index":3,"kind":"output","text":"b"},{"index":4,"kind":"output","text":"c"}]}"""
+                            |> answer "s5" """{"key":"steprun|poc|w-ins/s5/-/1","status":"running","live":true,"source":"delegate","next":7,"turns":[{"index":4,"kind":"output","text":"a"},{"index":5,"kind":"output","text":"b"},{"index":6,"kind":"output","text":"c"}]}"""
                 in
                 html model
                     |> Query.find [ Selector.class "mnemo-chat-new" ]
@@ -526,14 +564,14 @@ views =
             \_ ->
                 let
                     model =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
                 in
                 html model |> Query.hasNot [ Selector.class "mnemo-chat-new" ]
         , test "the chat is a scrolling region with the id Browser.Dom measures" <|
             \_ ->
                 let
                     model =
-                        open "s5" base |> answer "s5" Fixtures.transcriptLiveFirstJson
+                        open "s5" base |> answer "s5" Fixtures.transcriptLiveJson
                 in
                 html model |> Query.has [ Selector.id "mnemo-chat" ]
         , test "source none: the reason, the note on what a chat needs, and the log under its note" <|
@@ -553,6 +591,22 @@ views =
                         , Selector.text "trace.mode: content"
                         , Selector.text "built 3 files"
                         , Selector.text "warning: skipped"
+                        ]
+        , test "the raw log is shown without colour codes, and its copy button copies the cleaned text" <|
+            \_ ->
+                let
+                    log =
+                        Just { stdout = "\u{001B}[0m→ \u{001B}[0mRead src/Mnemo\n", stderr = "", stdoutTruncated = False, stderrTruncated = False }
+
+                    model =
+                        open "s4" base |> withDetail "s4" "passed" log |> answer "s4" Fixtures.transcriptNoneJson
+                in
+                html model
+                    |> Query.find [ Selector.class "mnemo-chat-log" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.text "→ Read src/Mnemo" ]
+                        , Query.hasNot [ Selector.text "\u{001B}" ]
+                        , Query.find [ Selector.attribute (A.attribute "aria-label" "Copy the standard output") ] >> Event.simulate Event.click >> Event.expect (State.CopyDetail "→ Read src/Mnemo\n")
                         ]
         , test "source none with no log shows the reason alone" <|
             \_ ->

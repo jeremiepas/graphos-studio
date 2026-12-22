@@ -1048,7 +1048,7 @@ turnKindDecoder kind =
         "step" ->
             D.map3 (\phase tokens cost -> StepTurn { phase = phase, tokens = tokens, cost = cost })
                 (D.oneOf [ D.field "phase" D.string, D.succeed "" ])
-                (D.oneOf [ D.field "tokens" (D.nullable D.int), D.succeed Nothing ])
+                (D.oneOf [ D.field "tokens" stepTokens, D.succeed Nothing ])
                 (D.oneOf [ D.field "cost" (D.nullable D.float), D.succeed Nothing ])
 
         "output" ->
@@ -1059,6 +1059,28 @@ turnKindDecoder kind =
 
         other ->
             D.map (Generic other) text
+
+
+{-| The tokens of a `step` finish marker. The console sends an object
+(`input`, `output`, `reasoning` and a `cache` object); the marker shows one
+number, the sum of input, output and reasoning tokens. A plain number (the
+earlier hand-made fixtures) and `null` are accepted too.
+-}
+stepTokens : Decoder (Maybe Int)
+stepTokens =
+    D.oneOf
+        [ D.null Nothing
+        , D.map Just D.int
+        , D.map3 (\i o r -> Just (i + o + r))
+            (tokenCount "input")
+            (tokenCount "output")
+            (tokenCount "reasoning")
+        ]
+
+
+tokenCount : String -> Decoder Int
+tokenCount name =
+    D.oneOf [ D.field name D.int, D.succeed 0 ]
 
 
 {-| A value that is text when it is a string and its compact JSON otherwise
