@@ -73,7 +73,7 @@ names =
 session : Session
 session =
     D.decodeString Decode.sessionDecoder Fixtures.sessionJson
-        |> Result.withDefault { space = "console", spaces = [], poll = 2, csrf = "" }
+        |> Result.withDefault { space = "console", spaces = [], poll = 2, csrf = "", apiVersion = Nothing }
 
 
 at : Time.Posix

@@ -62,8 +62,26 @@ suite =
                             , spaces = [ "console", "graphos-studio" ]
                             , poll = 2
                             , csrf = "csrf-token-of-the-session"
+                            , apiVersion = Nothing
                             }
                             session
+        , test "session: the console's api_version is read when it is there and optional when it is not" <|
+            \_ ->
+                Expect.equal
+                    [ Ok (Just 1), Ok Nothing ]
+                    [ decode Decode.sessionDecoder """{"api_version":1,"csrf":"<csrf>","digest":"<digest>","poll_interval":2,"space":"poc","spaces":["poc"]}"""
+                        |> Result.map .apiVersion
+                    , decode Decode.sessionDecoder Fixtures.sessionJson
+                        |> Result.map .apiVersion
+                    ]
+        , test "api version: a console on another version is named, the expected one and a silent one are not" <|
+            \_ ->
+                Expect.equal
+                    [ Just ("console API v" ++ String.fromInt (Decode.expectedApiVersion + 1) ++ ", the studio expects v" ++ String.fromInt Decode.expectedApiVersion), Nothing, Nothing ]
+                    [ Decode.apiVersionMismatch (Just (Decode.expectedApiVersion + 1))
+                    , Decode.apiVersionMismatch (Just Decode.expectedApiVersion)
+                    , Decode.apiVersionMismatch Nothing
+                    ]
         , test "runs: three runs, the first with its token totals" <|
             \_ ->
                 case runsRecord Fixtures.runsJson of

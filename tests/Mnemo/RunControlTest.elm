@@ -23,7 +23,7 @@ import Test.Html.Selector as Selector
 
 session : Decode.Session
 session =
-    { space = "poc", spaces = [ "poc" ], poll = 5, csrf = "csrf-token" }
+    { space = "poc", spaces = [ "poc" ], poll = 5, csrf = "csrf-token", apiVersion = Nothing }
 
 
 {-| The run of the rerun fixture, its steps `a` to `d`, with the status given.

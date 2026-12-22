@@ -26,7 +26,7 @@ import Time
 session : Session
 session =
     D.decodeString Decode.sessionDecoder Fixtures.sessionJson
-        |> Result.withDefault (Session "console" [ "console" ] 2 "csrf")
+        |> Result.withDefault (Session "console" [ "console" ] 2 "csrf" Nothing)
 
 
 runsFixture : List Run

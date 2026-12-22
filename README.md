@@ -57,9 +57,18 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `7b100d40aa1fa829de4226e1098fc4d33c2a285b` (mnemo 0.1.0.24, with
-  `console-delivery-links-spaces` and `console-step-run-links`), built once from `mnemo/` with the
+  `ffe6c9d22a8df34862fb68712510d6f1aa891dd8` (mnemo 0.1.0.24, console API v1: the versioned console API
+  fixtures and manifest of `console-api-fixtures`, #129), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
+
+`dev-stack/console-api-manifest.json` is a byte copy of poc-graphos
+`mnemo/test/fixtures/console-api/manifest.json` at that revision (its `api_version` and the sha256 of every
+published fixture). `.scripts/fixture-drift-check.sh` checks each studio copy in `tests/Mnemo/fixtures/` of
+a published file against it, and the copy against `git show <pin>:...` when a poc-graphos checkout is at hand
+(`POC_GRAPHOS_DIR` or a sibling). poc-graphos is private and has no release tarball yet, so CI reads the recorded
+copy. When you bump the pin, copy the manifest again, refresh the copies that changed and move
+`Mnemo.Decode.expectedApiVersion` with the manifest's `api_version`: the check fails until all three agree.
+The Mnemo page shows a muted "console API vN, the studio expects vM" when `GET /api/session` says another version.
 
 Bump a pin by editing `dev-stack/pins.json` and running
 `devenv tasks run dev-stack:fetch`. An already verified artifact is reused and
@@ -229,7 +238,7 @@ delegates:
   `MNEMO_STUDIO_MODEL` any more.
 
 The workflows need a mnemo built from the pin (`dev-stack/pins.json`, revision
-`33029fd` or later): an older build refuses `cwd` at import.
+`33029fd` or later, `ffe6c9d` today): an older build refuses `cwd` at import.
 
 #### Migrating an existing space
 
@@ -693,7 +702,7 @@ keeps the last rows and the last board, names the route and offers a retry. A
 `404` of a board says the space no longer holds that delivery and clears the
 selection. The view never records a step, raises or resolves a problem, changes
 a gate, resumes a run, or reads the delivery canvas. The pinned console
-(`7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
+(`ffe6c9d`, which holds `7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
 (`deliveries.json`, `delivery.json`, `delivery-approve.json`,
 `delivery-approve-given.json`, `delivery-approve-unknown.json` in
 `tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits

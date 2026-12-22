@@ -26,7 +26,7 @@ import Test.Html.Selector as Selector
 
 session : Session
 session =
-    { space = "poc", spaces = [ "poc" ], poll = 2, csrf = "csrf-poc" }
+    { space = "poc", spaces = [ "poc" ], poll = 2, csrf = "csrf-poc", apiVersion = Nothing }
 
 
 models : Data.ModelList

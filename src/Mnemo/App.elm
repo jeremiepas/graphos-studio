@@ -18,6 +18,7 @@ import Json.Decode as D
 import Mnemo.ApprovalsView as ApprovalsView
 import Mnemo.BacklogView as BacklogView
 import Mnemo.ConfigView as ConfigView
+import Mnemo.Decode as Decode
 import Mnemo.Deliveries as Deliveries
 import Mnemo.GraphView exposing (viewDetail)
 import Mnemo.Heartbeats as Heartbeats
@@ -149,6 +150,15 @@ viewHeader model =
                     Just _ ->
                         [ span [ A.class "muted", A.id "orchestrator-state" ]
                             [ text (" · " ++ Orchestrator.stateText model.orchestrator) ]
+                        ]
+
+                    Nothing ->
+                        []
+               )
+            ++ (case Maybe.andThen (\session -> Decode.apiVersionMismatch session.apiVersion) model.session of
+                    Just line ->
+                        [ span [ A.class "muted", A.id "api-version-mismatch" ]
+                            [ text (" · " ++ line) ]
                         ]
 
                     Nothing ->

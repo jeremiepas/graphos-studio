@@ -31,7 +31,7 @@ at =
 session : Session
 session =
     D.decodeString Decode.sessionDecoder Fixtures.sessionJson
-        |> Result.withDefault (Session "console" [ "console", "graphos-studio" ] 2 "")
+        |> Result.withDefault (Session "console" [ "console", "graphos-studio" ] 2 "" Nothing)
 
 
 linkedList : Deliveries

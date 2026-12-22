@@ -30,7 +30,7 @@ decode fallback decoder raw =
 
 session : Session
 session =
-    decode (Session "console" [] 2 "") Decode.sessionDecoder Fixtures.sessionJson
+    decode (Session "console" [] 2 "" Nothing) Decode.sessionDecoder Fixtures.sessionJson
 
 
 otherSession : Session
