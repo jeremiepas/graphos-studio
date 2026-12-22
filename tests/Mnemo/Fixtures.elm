@@ -1,8 +1,7 @@
 module Mnemo.Fixtures exposing
     ( graphJson
-    , transcriptFinishedJson
-    , transcriptLiveFirstJson
-    , transcriptLiveSecondJson
+    , transcriptJson
+    , transcriptLiveJson
     , transcriptNoneJson
     , orchestratorsLiveAndDeadJson
     , orchestratorsNoneConfiguredJson
@@ -954,69 +953,21 @@ spacesJson =
     """{"digest":"bdcf96759c40e24dda5d5a7461e9ae92","error":null,"spaces":[{"counts":{"deliveries":0,"failed":0,"last_activity":"2026-12-01T09:00:00Z","nodes":2,"runs":2,"waiting":1},"hint":null,"selected":true,"served":true,"space":"console"},{"counts":{"deliveries":0,"failed":0,"last_activity":null,"nodes":0,"runs":0,"waiting":0},"hint":null,"selected":false,"served":true,"space":"graphos-studio"},{"counts":{"deliveries":0,"failed":1,"last_activity":"2026-11-29T08:00:00Z","nodes":1,"runs":1,"waiting":0},"hint":"not served by this console: add homelab to console.spaces in the configuration","selected":false,"served":false,"space":"homelab"}]}"""
 
 
-transcriptFinishedJson : String
-transcriptFinishedJson =
-    """
-{
-  "key": "steprun|poc|w-ins/s4/-/1",
-  "status": "passed",
-  "live": false,
-  "source": "delegate",
-  "turns": [
-    { "index": 0, "kind": "user", "text": "Read a.md and summarize it." },
-    { "index": 1, "kind": "step", "phase": "start", "tokens": null, "cost": null },
-    { "index": 2, "kind": "reasoning", "text": "I should read the file first." },
-    { "index": 3, "kind": "tool_call", "id": "call_1", "name": "read", "arguments": { "filePath": "a.md" } },
-    { "index": 4, "kind": "tool_result", "id": "call_1", "output": "# A\\nsome <b>text</b>", "error": false },
-    { "index": 5, "kind": "assistant", "text": "a.md is a short note." },
-    { "index": 6, "kind": "step", "phase": "finish", "tokens": 1840, "cost": 0.0123 },
-    { "index": 7, "kind": "assistant", "text": "{\\"summary\\":\\"done\\"}" }
-  ],
-  "next": 8,
-  "truncated": false,
-  "unavailable": null
-}
-"""
+{-| Copy of the poc-graphos file `mnemo/test/fixtures/console-api/step-run-transcript.json`
+(`delegate-live-transcript`), in `tests/Mnemo/fixtures/step-run-transcript.json`: a
+finished step run read from the start.
+-}
+transcriptJson : String
+transcriptJson =
+    """{"digest":"5ab1508ce1e401b595804720db665fda","key":"steprun|poc|passed-1/a/-/1","live":false,"next":6,"source":"delegate","status":"passed","truncated":false,"turns":[{"index":0,"kind":"step","phase":"start"},{"arguments":{"path":"README.md"},"id":"yXTvo2mogrvdIbolfRrQjazq9USKvtv9","index":1,"kind":"tool_call","name":"read"},{"error":false,"id":"yXTvo2mogrvdIbolfRrQjazq9USKvtv9","index":2,"kind":"tool_result","output":"Read file README.md, lines 1-3\\n1: # Sample Project\\n2: \\n3: A tiny readme."},{"cost":0,"index":3,"kind":"step","phase":"finish","tokens":{"cache":{"read":0,"write":0},"input":15004,"output":21,"reasoning":90}},{"index":4,"kind":"step","phase":"start"},{"index":5,"kind":"assistant","text":"The first line of `README.md` is:\\n\\n```\\n# Sample Project\\n```"}],"unavailable":null}"""
 
 
-transcriptLiveFirstJson : String
-transcriptLiveFirstJson =
-    """
-{
-  "key": "steprun|poc|w-ins/s5/-/1",
-  "status": "running",
-  "live": true,
-  "source": "delegate",
-  "turns": [
-    { "index": 0, "kind": "user", "text": "Run the checks." },
-    { "index": 1, "kind": "tool_call", "id": "call_9", "name": "bash", "arguments": { "command": "just check" } }
-  ],
-  "next": 2,
-  "truncated": false,
-  "unavailable": null
-}
-"""
-
-
-transcriptLiveSecondJson : String
-transcriptLiveSecondJson =
-    """
-{
-  "key": "steprun|poc|w-ins/s5/-/1",
-  "status": "running",
-  "live": true,
-  "source": "delegate",
-  "turns": [
-    { "index": 2, "kind": "tool_result", "id": "call_9", "output": "ok", "error": false },
-    { "index": 3, "kind": "output", "text": "line one" },
-    { "index": 4, "kind": "output", "text": "line two" },
-    { "index": 5, "kind": "assistant", "text": "Checks pass." }
-  ],
-  "next": 6,
-  "truncated": false,
-  "unavailable": null
-}
-"""
+{-| Copy of `step-run-transcript-live.json`: a running step run read
+`after=2`, so its first turn has index 2.
+-}
+transcriptLiveJson : String
+transcriptLiveJson =
+    """{"digest":"1f0236e3a32f762d3376674fab27d6ba","key":"steprun|poc|running-1/a/-/1","live":true,"next":4,"source":"delegate","status":"running","truncated":false,"turns":[{"error":false,"id":"yXTvo2mogrvdIbolfRrQjazq9USKvtv9","index":2,"kind":"tool_result","output":"Read file README.md, lines 1-3\\n1: # Sample Project\\n2: \\n3: A tiny readme."},{"cost":0,"index":3,"kind":"step","phase":"finish","tokens":{"cache":{"read":0,"write":0},"input":15004,"output":21,"reasoning":90}}],"unavailable":null}"""
 
 
 transcriptNoneJson : String

@@ -9,6 +9,7 @@ module Mnemo.Chat exposing
     , group
     , merge
     , prettyJson
+    , stripAnsi
     , view
     )
 
@@ -232,6 +233,77 @@ prettyJson raw =
         raw
 
 
+{-| Text without terminal escape sequences, for the raw log of an agent that
+colours its output. Removed: CSI (`ESC [`, parameters, a final byte from `@`
+to `~`), OSC (`ESC ]` up to BEL or `ESC \`) and any other `ESC` with the one
+character after it. An unterminated CSI or OSC drops the rest of the text;
+plain text is returned as it is.
+-}
+stripAnsi : String -> String
+stripAnsi raw =
+    if String.contains "\u{001B}" raw then
+        String.fromList (stripChars (String.toList raw))
+
+    else
+        raw
+
+
+stripChars : List Char -> List Char
+stripChars chars =
+    case chars of
+        [] ->
+            []
+
+        '\u{001B}' :: '[' :: rest ->
+            stripChars (dropWhileNotFinal rest)
+
+        '\u{001B}' :: ']' :: rest ->
+            stripChars (dropOsc rest)
+
+        '\u{001B}' :: _ :: rest ->
+            stripChars rest
+
+        '\u{001B}' :: [] ->
+            []
+
+        c :: rest ->
+            c :: stripChars rest
+
+
+{-| What follows a CSI: parameter and intermediate bytes, then the final byte.
+-}
+dropWhileNotFinal : List Char -> List Char
+dropWhileNotFinal chars =
+    case chars of
+        [] ->
+            []
+
+        c :: rest ->
+            if Char.toCode c >= 0x40 && Char.toCode c <= 0x7E then
+                rest
+
+            else
+                dropWhileNotFinal rest
+
+
+{-| What follows an OSC: up to and including BEL or `ESC \`.
+-}
+dropOsc : List Char -> List Char
+dropOsc chars =
+    case chars of
+        [] ->
+            []
+
+        '\u{0007}' :: rest ->
+            rest
+
+        '\u{001B}' :: '\\' :: rest ->
+            rest
+
+        _ :: rest ->
+            dropOsc rest
+
+
 
 -- VIEW
 
@@ -340,7 +412,7 @@ viewBody config context maybeChat =
                             [ div [ A.class "muted mnemo-chat-note" ] [ text "Loading the chat…" ] ]
 
                         else if chat.source == "none" then
-                            viewNone context chat
+                            viewNone config context chat
 
                         else
                             [ viewTurns config chat ]
@@ -349,8 +421,8 @@ viewBody config context maybeChat =
 {-| `source: none`: the reason the route gives, then the step run's raw log
 when it has one, with what a structured chat needs.
 -}
-viewNone : Context -> Chat -> List (Html msg)
-viewNone context chat =
+viewNone : Config msg -> Context -> Chat -> List (Html msg)
+viewNone config context chat =
     (if chat.unserved then
         [ div [ A.class "mnemo-chat-note", A.attribute "role" "status" ]
             [ text "This console serves no transcript yet; showing the step run's raw output" ]
@@ -367,8 +439,8 @@ viewNone context chat =
                 Just log ->
                     [ div [ A.class "mnemo-chat-note" ]
                         [ text "Raw output of a step run recorded before transcripts, from its log:" ]
-                    , logBlock "standard output" log.stdout log.stdoutTruncated
-                    , logBlock "standard error" log.stderr log.stderrTruncated
+                    , logBlock config "standard output" log.stdout log.stdoutTruncated
+                    , logBlock config "standard error" log.stderr log.stderrTruncated
                     ]
 
                 Nothing ->
@@ -380,8 +452,12 @@ viewNone context chat =
            )
 
 
-logBlock : String -> String -> Bool -> Html msg
-logBlock name body cut =
+logBlock : Config msg -> String -> String -> Bool -> Html msg
+logBlock config name raw cut =
+    let
+        body =
+            stripAnsi raw
+    in
     if body == "" then
         text ""
 
@@ -399,6 +475,7 @@ logBlock name body cut =
                                )
                         )
                     ]
+                , copy config ("Copy the " ++ name) body
                 ]
             , pre [ A.class "mnemo-chat-pre", A.tabindex 0 ] [ text body ]
             ]
@@ -555,7 +632,7 @@ viewItem config item =
         OutputBlock _ lines ->
             let
                 body =
-                    String.join "\n" lines
+                    stripAnsi (String.join "\n" lines)
             in
             div [ A.class "mnemo-chat-log" ]
                 [ div [ A.class "mnemo-step-output-head" ] [ copy config "Copy the output" body ]

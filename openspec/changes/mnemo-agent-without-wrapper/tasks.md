@@ -1,12 +1,12 @@
 ## 1. Chat leftovers (no mnemo dependency)
 
-- [ ] 1.1 Write failing tests for a pure ANSI stripper in `Mnemo.Chat`:
+- [x] 1.1 Write failing tests for a pure ANSI stripper in `Mnemo.Chat`:
       - CSI colour codes are removed;
       - OSC sequences are removed;
       - plain text is unchanged;
       - the copy value is the cleaned text.
       Then implement it and use it in the log fallback. Verify: tests pass.
-- [ ] 1.2 Copy `step-run-transcript.json` and `step-run-transcript-live.json` byte for byte from
+- [x] 1.2 Copy `step-run-transcript.json` and `step-run-transcript-live.json` byte for byte from
       poc-graphos `main` (`mnemo/test/fixtures/console-api/`) into `tests/Mnemo/fixtures/`, list
       them in `.scripts/mnemo-fixture-check.sh`, and replace the provisional fixtures in the decoder
       and chat tests. Verify: the tests pass on the real fixtures and the fixture check passes.

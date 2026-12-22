@@ -122,12 +122,12 @@ mnemo = [
     # `console-delivery-links-spaces` emits, merged as poc-graphos #70.
     ("delivery-pending", "deliveryPendingJson"),
     ("spaces", "spacesJson"),
-    # `mnemo-node-chat`: hand-made, provisional until poc-graphos
-    # `delegate-live-transcript` emits the real files (group 4).
-    ("provisional/step-run-transcript/finished", "transcriptFinishedJson"),
-    ("provisional/step-run-transcript/live-first", "transcriptLiveFirstJson"),
-    ("provisional/step-run-transcript/live-second", "transcriptLiveSecondJson"),
-    ("provisional/step-run-transcript/none", "transcriptNoneJson"),
+    # `mnemo-node-chat`: the real files of poc-graphos `delegate-live-transcript`
+    # (`mnemo-agent-without-wrapper`), and one hand-made answer, the `source:
+    # none` one, that the console has no file for.
+    ("step-run-transcript", "transcriptJson"),
+    ("step-run-transcript-live", "transcriptLiveJson"),
+    ("provisional/step-run-transcript-none", "transcriptNoneJson"),
 ]
 
 mnemo_text = open(MNEMO_FIXTURES).read()

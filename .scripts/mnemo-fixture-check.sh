@@ -58,6 +58,11 @@ COPIED=(
   # given, names the source file when it is named otherwise.
   "delivery-pending.json:merged"
   "spaces.json:merged"
+  # mnemo-agent-without-wrapper 1.2: the real transcript answers of
+  # `delegate-live-transcript` (poc-graphos #106).
+  "step-run-transcript.json:merged"
+  "step-run-transcript-live.json:merged"
+  "provisional/step-run-transcript-none.json:written-here"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

@@ -453,9 +453,10 @@ their names through `.scripts/provisional-fixtures.sh`, so a hand-written shape
 is never taken for an emitted one; group 9 of the change replaces them when the
 console serves the route.
 
-The transcript fixtures of `mnemo-node-chat` in
-`tests/Mnemo/fixtures/provisional/step-run-transcript/` are provisional too: written by hand from the
-`delegate-live-transcript` contract of poc-graphos, until part 2 of the change copies the files mnemo emits.
+The transcript fixtures of `mnemo-node-chat` are the real files of poc-graphos
+`delegate-live-transcript`, copied byte for byte (`tests/Mnemo/fixtures/step-run-transcript.json` and
+`step-run-transcript-live.json`). Only the `source: none` answer,
+`tests/Mnemo/fixtures/provisional/step-run-transcript-none.json`, is written by hand: the console has no file for it.
 
 ### Every space
 
