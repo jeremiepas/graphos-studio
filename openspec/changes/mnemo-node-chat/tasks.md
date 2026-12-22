@@ -46,14 +46,16 @@
 
 ## 4. Agent, fixtures and pin (after poc-graphos `delegate-live-transcript` is merged)
 
-- [ ] 4.1 Copy `step-run-transcript.json` and `step-run-transcript-live.json` byte for byte from
+- [x] 4.1 Copy `step-run-transcript.json` and `step-run-transcript-live.json` byte for byte from
       poc-graphos into `tests/Mnemo/fixtures/`, list them in `.scripts/mnemo-fixture-check.sh`, and
       replace the hand-made fixture of 1.2. Verify: the decoder tests pass on them and the script
       passes.
-- [ ] 4.2 `scripts/mnemo/agent.sh`: `opencode run --format json`. In the example configuration and
+- [x] 4.2 `scripts/mnemo/agent.sh`: `opencode run --format json`. In the example configuration and
       the README: `answer_from: assistant_text` for `studio-agent` and `studio-tweak-agent`. Bump
       `dev-stack/pins.json` mnemo to the merge commit. Verify: `devenv tasks run dev-stack:check`
       passes, and a `studio-tweak` run on the dev stack passes its develop step with an answer read.
+      Done by `mnemo-agent-without-wrapper` (no wrapper: `--format json` and `answer_from` are in the
+      README's delegate entries, the pin is bumped, 4.1 landed in its group 1; checked in a scratch space).
 - [ ] 4.3 Browser check on the dev stack, with screenshots for the PR:
       - follow a running delegate node live;
       - scroll up and see the "new turns" control;

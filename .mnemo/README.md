@@ -49,6 +49,7 @@ The first run's branch bootstraps `openspec/`, `.opencode/`, `.mnemo/` and
 when the checkout has none, so the commits of the run do not fail.
 
 The mechanical work is in `scripts/mnemo/openspec-release.sh`; the delegate
-target `studio-agent` (defined in the space configuration) runs
-`scripts/mnemo/agent.sh`, which enters the worktree recorded by the workflow and
-then runs `opencode run`.
+target `studio-agent` (defined in the space configuration, see the README,
+"Delegates of the space") runs `opencode`. The `develop` and `review` steps set
+`cwd: "${worktree.worktree}"`, so mnemo starts the agent in the worktree its own
+run created; no wrapper script chooses the directory.

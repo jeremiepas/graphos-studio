@@ -157,6 +157,7 @@ steps:
     executor: delegate
     target: studio-agent
     depends_on: [draft-pr]
+    cwd: "${worktree.worktree}"
     inputs:
       request: context
       worktree: worktree
@@ -204,8 +205,10 @@ steps:
     executor: delegate
     target: studio-agent
     depends_on: [develop]
+    cwd: "${worktree.worktree}"
     inputs:
       request: context
+      worktree: worktree
       pr: draft-pr
     timeout_seconds: 3600
     max_attempts: 3
@@ -217,9 +220,9 @@ steps:
         reviewed: {type: string}
     instruction: |
       You review one OpenSpec change on its draft pull request, and you post the review on
-      GitHub. The card carries two inputs: `request` is a JSON object whose `change` field
-      names the change; `pr` holds the pull request number. The current directory is the
-      worktree of the branch.
+      GitHub. The card carries three inputs: `request` is a JSON object whose `change` field
+      names the change; `worktree` holds the worktree path and branch; `pr` holds the pull
+      request number. The current directory is the worktree of the branch.
 
       1. Read `openspec/changes/<change>/proposal.md`, design.md, specs/** and tasks.md,
          then the whole diff: `gh pr diff <number>`.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Checks of the tweak lane (`studio-tweak-lane`): `scripts/mnemo/studio-tweak.sh`, the two modes of
-# `scripts/mnemo/agent.sh`, and the shape of the two workflow definitions.
+# Checks of the tweak lane (`studio-tweak-lane`): `scripts/mnemo/studio-tweak.sh`, and the shape of the
+# workflow definitions (the directory of each delegate step, no wrapper script, the README's delegates).
 #
 # Everything runs in a scratch git repository with a local bare `origin`, on a PATH that holds
 # neither `gh` nor `elm` nor a model: no network, no GitHub. What needs GitHub (`pr`, `gate`,
@@ -83,7 +83,7 @@ echo "<html></html>" >"${WORK}/public/index.html"
 echo "/* vendored */" >"${WORK}/public/vendor/lib.js"
 echo "# readme" >"${WORK}/README.md"
 echo "{ }" >"${WORK}/devenv.nix"
-cp "${REPO}/scripts/mnemo/lib.sh" "${REPO}/scripts/mnemo/studio-tweak.sh" "${REPO}/scripts/mnemo/agent.sh" "${WORK}/scripts/mnemo/"
+cp "${REPO}/scripts/mnemo/lib.sh" "${REPO}/scripts/mnemo/studio-tweak.sh" "${WORK}/scripts/mnemo/"
 cp "${REPO}/.mnemo/workflows/studio-tweak.yaml" "${REPO}/.mnemo/workflows/studio-release.yaml" "${WORK}/.mnemo/workflows/"
 git -C "${WORK}" add -A
 git -C "${WORK}" commit -q -m "chore: scratch"
@@ -218,33 +218,6 @@ done
 tweak preview nope
 expect "preview: no such tweak" 2 "no worktree exists for the tweak nope"
 
-# --- the two modes of agent.sh -----------------------------------------------------------------------------------
-agent() {
-  set +e
-  OUT="$(cd "${WORK}" && PATH="${BIN}" "${WORK}/scripts/mnemo/agent.sh" "$@" </dev/null 2>&1)"
-  CODE=$?
-  set -e
-}
-agent studio-tweak
-[[ "${CODE}" == 0 && "${OUT}" == "${TREE}" ]] || fail "agent.sh studio-tweak enters the worktree of the tweak" "exit ${CODE}: ${OUT}"
-ok "agent.sh studio-tweak enters the worktree of the tweak"
-agent
-[[ "${CODE}" == 0 && "${OUT}" == "${WORK}" ]] || fail "agent.sh with no argument ignores the tweak state" "exit ${CODE}: ${OUT}"
-ok "agent.sh with no argument ignores the tweak state"
-RELEASE_TREE="${TMP}/release-tree"
-mkdir -p "${RELEASE_TREE}"
-printf 'change=c\nworktree=%s\nbranch=openspec/c\n' "${RELEASE_TREE}" >"$(dirname "${STATE}")/openspec-release.state"
-agent
-[[ "${CODE}" == 0 && "${OUT}" == "${RELEASE_TREE}" ]] || fail "agent.sh with no argument enters the worktree of the release" "exit ${CODE}: ${OUT}"
-ok "agent.sh with no argument enters the worktree of the release"
-agent studio-tweak
-[[ "${CODE}" == 0 && "${OUT}" == "${TREE}" ]] || fail "a tweak beside a release run: the tweak's agent works in the tweak's worktree" "exit ${CODE}: ${OUT}"
-grep -qx "worktree=${RELEASE_TREE}" "$(dirname "${STATE}")/openspec-release.state" || fail "a tweak leaves the release state unchanged"
-ok "a tweak beside a release run: each agent enters its own worktree"
-agent bogus
-[[ "${CODE}" == 2 ]] || fail "agent.sh refuses an unknown state" "exit ${CODE}: ${OUT}"
-ok "agent.sh refuses an unknown state"
-
 # --- cleanup -----------------------------------------------------------------------------------------------------
 tweak cleanup t1
 expect "cleanup: removes the worktree, the branch and the state" 0 "removed"
@@ -336,5 +309,45 @@ ok "no command of studio-tweak writes an OpenSpec change, a tag or a release"
 [[ "$(ids "${RELEASE_YAML}")" == "pending approve release" ]] || fail "studio-release holds pending, approve, release" "$(ids "${RELEASE_YAML}")"
 [[ "$(grep -c '^    executor: human$' "${RELEASE_YAML}")" == 1 ]] || fail "studio-release has one human step"
 ok "studio-release holds pending, approve (human) and release"
+
+# --- the delegate steps work in the run's worktree, without a wrapper (mnemo-agent-delegates) -------------------
+RELEASE_FULL="${REPO}/.mnemo/workflows/openspec-release.yaml"
+# step_field FILE STEP : the lines of one step of a workflow file (from its `- id:` to the next one).
+step_block() {
+  awk -v id="$2" '/^  - id: /{on = ($3 == id)} on' "$1"
+}
+# Every delegate step that depends on `worktree`, directly or through another step, works in it.
+# `proposal` runs before the worktree exists and stays in the checkout.
+for def in "${TWEAK_YAML}" "${RELEASE_FULL}"; do
+  for step in $(ids "${def}"); do
+    block="$(step_block "${def}" "${step}")"
+    grep -q '^    executor: delegate$' <<<"${block}" || continue
+    [[ "${step}" == proposal ]] && continue
+    grep -qF 'cwd: "${worktree.worktree}"' <<<"${block}" \
+      || fail "the delegate step ${step} of $(basename "${def}") works in the run's worktree" "no cwd: \"\${worktree.worktree}\""
+    grep -qE '^      worktree: worktree$' <<<"${block}" \
+      || fail "the delegate step ${step} of $(basename "${def}") has the worktree among its inputs" "no 'worktree: worktree' input"
+  done
+done
+ok "every delegate step that works in a worktree has cwd and the worktree input"
+[[ "$(grep -c 'cwd: "\${worktree.worktree}"' "${TWEAK_YAML}" "${RELEASE_FULL}" | tr '\n' ' ')" == "${TWEAK_YAML}:1 ${RELEASE_FULL}:2 " ]] \
+  || fail "cwd is on develop of studio-tweak and on develop and review of openspec-release"
+ok "cwd is on develop of studio-tweak and on develop and review of openspec-release"
+! step_block "${RELEASE_FULL}" proposal | grep -q 'cwd:' || fail "the proposal step stays in the checkout" "it has a cwd"
+ok "the proposal step stays in the checkout"
+[[ ! -e "${REPO}/scripts/mnemo/agent.sh" ]] || fail "scripts/mnemo/agent.sh does not exist"
+ok "scripts/mnemo/agent.sh does not exist"
+if grep -rqF 'agent.sh' "${TWEAK_YAML}" "${RELEASE_FULL}" "${REPO}/README.md" "${REPO}/.mnemo/README.md"; then
+  fail "no workflow or README names agent.sh" "$(grep -rnF 'agent.sh' "${TWEAK_YAML}" "${RELEASE_FULL}" "${REPO}/README.md" "${REPO}/.mnemo/README.md")"
+fi
+ok "no workflow or README names agent.sh"
+for target in studio-agent studio-tweak-agent; do
+  snippet="$(awk -v t="  ${target}:" '$0 == t {on = 1; print; next} on && /^  [^ ]/ {on = 0} on && /^```/ {on = 0} on' "${REPO}/README.md")"
+  grep -qF 'argv: [opencode, run, --auto, --format, json, --model,' <<<"${snippet}" \
+    || fail "the README delegate ${target} runs opencode with --format json" "${snippet}"
+  grep -qF 'answer_from: assistant_text' <<<"${snippet}" \
+    || fail "the README delegate ${target} reads the assistant text" "${snippet}"
+done
+ok "the README delegates run opencode --format json and read answer_from: assistant_text"
 
 echo "OK: ${cases} cases of the tweak lane"
