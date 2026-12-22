@@ -631,8 +631,33 @@ views =
                 html model
                     |> Query.find [ Selector.class "mnemo-chat" ]
                     |> Expect.all
-                        [ Query.has [ Selector.text "This step has no agent" ]
+                        [ Query.has [ Selector.text "No agent runs this step: a person decides it" ]
                         , Query.hasNot [ Selector.class "mnemo-chat-bubble" ]
+                        ]
+        , test "a human gate with a pending question shows the question in the chat" <|
+            \_ ->
+                let
+                    asked =
+                        D.decodeString Decode.inboxDecoder Fixtures.inboxJson
+                            |> Result.withDefault []
+                            |> List.take 1
+                            |> List.map (\item -> { item | step = "gate", stepRun = stepRunKey "gate", prompt = "Ship it?" })
+
+                    opened =
+                        open "gate" base
+                            |> withDetail "gate" "waiting" Nothing
+
+                    thread =
+                        opened.thread
+
+                    model =
+                        { opened | thread = { thread | inbox = asked } }
+                in
+                html model
+                    |> Query.find [ Selector.class "mnemo-chat" ]
+                    |> Expect.all
+                        [ Query.has [ Selector.text "No agent runs this step: a person decides it" ]
+                        , Query.has [ Selector.text "Asked: Ship it?" ]
                         ]
         , test "a failed read shows a notice with Retry" <|
             \_ ->

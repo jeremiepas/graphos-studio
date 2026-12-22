@@ -97,6 +97,7 @@ view model =
                             ++ viewBody model
                         )
                     , viewRail model
+                    , viewWideRetry model
                     ]
                ]
         )
@@ -433,11 +434,22 @@ viewRailPanel model detail step =
         Just NodeActions.Negotiate ->
             viewSendBackPanel model detail step True
 
-        Just NodeActions.Retry ->
-            viewRetryPanel model detail step
-
         _ ->
             []
+
+
+{-| The retry panel spans the node view under the content and the rail: its
+failure reason and log tail are long, and the narrow rail column wrapped them
+into a tall strip.
+-}
+viewWideRetry : Model -> Html Msg
+viewWideRetry model =
+    case ( model.railOpen, model.runDetail, stepOfModel model ) of
+        ( Just NodeActions.Retry, Just detail, Just step ) ->
+            div [ A.class "mnemo-node-wide" ] (viewRetryPanel model detail step)
+
+        _ ->
+            text ""
 
 
 viewStopPanel : Model -> Decode.RunDetail -> List (Html Msg)

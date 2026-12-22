@@ -17,6 +17,7 @@ import Mnemo.RunControl as RunControl
 import Mnemo.State as State
 import Mnemo.Thread as Thread
 import Set
+import Studio.DesignSystem.Tokens as Tokens
 import Test exposing (Test, describe, test)
 import Test.Html.Query as Query
 import Test.Html.Selector as Selector
@@ -261,7 +262,23 @@ suite =
                         |> Query.has [ Selector.text "Reopens the step and the steps that depend on it, then launches the run." ]
             ]
         , describe "the attempts"
-            [ test "lists the attempts and marks the shown one" <|
+            [ test "the shown chip's status takes the chip's own text colour, readable on the accent" <|
+                \_ ->
+                    let
+                        light =
+                            Tokens.stylesheet Tokens.Light
+
+                        dark =
+                            Tokens.stylesheet Tokens.Dark
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal True (String.contains ".mnemo-attempt-shown .muted{color:inherit}" light)
+                        , \_ -> Expect.equal True (String.contains ".mnemo-attempt-shown .muted{color:inherit}" dark)
+                        , \_ -> Expect.equal True (String.contains ".mnemo-attempt-shown{border-color:#2563eb;background:#2563eb;color:#ffffff}" light)
+                        , \_ -> Expect.equal True (String.contains ".mnemo-attempt-shown{border-color:#5b8def;background:#5b8def;color:#0d1117}" dark)
+                        ]
+                        ()
+            , test "lists the attempts and marks the shown one" <|
                 \_ ->
                     let
                         state =
@@ -621,6 +638,23 @@ suite =
                             , Query.has [ Selector.tag "textarea" ]
                             , Query.has [ Selector.tag "button", Selector.text "Retry and resume" ]
                             , Query.has [ Selector.tag "button", Selector.disabled False, Selector.text "Retry and resume" ]
+                            ]
+            , test "the panel spans the node view, outside the narrow rail" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) base
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.find [ Selector.class "mnemo-node-wide" ]
+                                >> Query.has [ Selector.tag "button", Selector.text "Retry and resume" ]
+                            , Query.find [ Selector.class "mnemo-rail" ]
+                                >> Query.hasNot [ Selector.text "Retry the failed step with a note" ]
                             ]
             , test "without a name the retry is disabled and says why" <|
                 \_ ->

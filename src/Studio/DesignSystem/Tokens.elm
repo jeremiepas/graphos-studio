@@ -673,6 +673,7 @@ stylesheet theme =
             ("display:grid;grid-template-columns:minmax(0,1fr);gap:" ++ px t.s3 ++ ";align-items:start")
         , rule "@media (min-width: 1100px)" ".mnemo-node-layout{grid-template-columns:minmax(0,1fr) 11rem}"
         , rule ".mnemo-node-main" "min-width:0"
+        , rule ".mnemo-node-wide" "grid-column:1 / -1;min-width:0"
         , rule ".mnemo-run-subtitle" ("font-size:" ++ px t.fontXs ++ ";color:" ++ t.textMuted)
         , rule ".mnemo-attempts" ("display:flex;flex-wrap:wrap;gap:" ++ px t.s1 ++ ";margin:" ++ px t.s2 ++ " 0")
         , rule ".mnemo-attempt"
@@ -680,6 +681,7 @@ stylesheet theme =
         , rule ".mnemo-attempt:hover" ("border-color:" ++ t.accent)
         , rule ".mnemo-attempt:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:1px")
         , rule ".mnemo-attempt-shown" ("border-color:" ++ t.accent ++ ";background:" ++ t.accent ++ ";color:" ++ t.accentText)
+        , rule ".mnemo-attempt-shown .muted" "color:inherit"
         , rule ".mnemo-attempt-shown:hover" ("border-color:" ++ t.accent)
         , rule ".mnemo-attempt-marker" "font-weight:600"
         , rule ".mnemo-rail" ("display:flex;flex-direction:column;gap:" ++ px t.s2 ++ ";min-width:0")
