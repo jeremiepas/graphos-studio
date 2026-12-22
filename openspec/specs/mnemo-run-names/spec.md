@@ -55,7 +55,7 @@ workflow and the key.
 
 ### Requirement: The run links to its pull request
 
-When a settled step run of the selected run answered an output object with an integer `number` and a
+The run's detail SHALL link to its pull request. When a settled step run of the selected run answered an output object with an integer `number` and a
 string `url`, the run's detail SHALL show `#<number>` as a link to that url beside the name, from the
 latest such step run. A run with none SHALL show no link.
 

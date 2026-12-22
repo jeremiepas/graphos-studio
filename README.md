@@ -411,6 +411,55 @@ refused with `404`; the page shows that refusal with this explanation.
 The run filter offers **queued** for the runs stopped by `queued`, waiting for a
 worker or a slot; their badge reads `queued` with the warning tone.
 
+### Node inspector, Decision and node chat
+
+`mnemo-node-inspector`, `mnemo-inspector-decisions` and `mnemo-node-chat`. A
+selected run takes the page: the spaces and runs columns are hidden and the
+graph spans the full width, with the proposal and the conversation below it.
+"Close the run" in the graph header gives the run list back. Clicking a node (or
+Enter or Space on it) opens the node inspector for the step's latest step run
+(a right panel of `clamp(380px, 32vw, 520px)`, under the graph below 1100 px),
+with the step id, the status badge and "Close the node inspector". It shows, in
+this order:
+
+- **Decision**, only when the step run has a pending decision in the run's
+  inbox, directly under the header: for an approval gate the summary of what is
+  approved, the name field and *Approve*; for a question the answer form drawn
+  from the decision's schema, the name field and the answer control. One write
+  per press, to the console's own route with `X-CSRF-Token`; the decision is
+  shown as recorded only after a `200` (with its author and time), a `409` shows
+  the decision that won, a `422` keeps the typed answer next to the console's
+  message, a `401` says the session expired.
+- **Status**, with the attempt, the times, the duration (or the time running
+  so far) and the model and tool call counts of the trace summary.
+- **Progress**, from the run's board (passed, failed, running, waiting, not
+  started, "step 4 of 9"), which follows the poll without re-reading the trace.
+
+Escape closes the inspector first (focus returns to the node) and then the run;
+both close controls write nothing, keep the zoom and pan, and a late answer for
+a closed inspector or run is dropped.
+
+Under the graph, the **node chat** reads
+`/api/step-runs/<step-run>/transcript?after=<n>` and shows what the step run's
+agent said, thought and called: user and assistant messages as bubbles,
+reasoning folded under "Thinking", each tool call as a card with its result
+folded inside, step markers with tokens and cost, and consecutive output lines
+as one block. Every text is a text node, never run, and each message, argument
+and result has a copy action. While the answer says `live: true` the page asks
+again every 2 seconds with `after` set to the last `next` and appends only new
+turns; scrolled up, it keeps the position and offers a "N new turns" control.
+Polling stops on `live: false`, when another node or nothing is opened, or
+after a failed read (a notice with a retry).
+
+The transcript needs a delegate that prints JSON events: the studio's
+delegates run `opencode run --format json` with `answer_from: assistant_text`
+(see the delegate entries above), and the run needs `trace.mode: content`. For
+`source: none` the chat shows the console's reason and falls back to the step
+run's raw log (standard output and error) under a note that it was recorded
+before transcripts; a console that answers `404` to the route gets the same
+fallback without a retry, and a `human` node says it has no agent.
+
+
 ### Run names
 
 The page names a run once, with `Format.runName`, and shows that name as the

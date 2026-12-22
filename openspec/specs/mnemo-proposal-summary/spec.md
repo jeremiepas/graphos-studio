@@ -76,7 +76,7 @@ SHALL NOT show an error for the `404`, and SHALL keep the rest of the run view.
 
 ### Requirement: A missing or unreadable proposal shows the error
 
-When the proposal route answers `401`, or answers otherwise without a proposal the page can decode,
+The Mnemo page SHALL show an error: when the proposal route answers `401`, or answers otherwise without a proposal the page can decode,
 the Mnemo page SHALL show the console's error in place of the proposal section, with the message
 the console gave. The page SHALL NOT treat such an error as a `404`, and SHALL NOT show a partial
 section built from an answer that does not decode.

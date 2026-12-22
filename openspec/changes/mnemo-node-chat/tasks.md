@@ -56,11 +56,11 @@
       passes, and a `studio-tweak` run on the dev stack passes its develop step with an answer read.
       Done by `mnemo-agent-without-wrapper` (no wrapper: `--format json` and `answer_from` are in the
       README's delegate entries, the pin is bumped, 4.1 landed in its group 1; checked in a scratch space).
-- [ ] 4.3 Browser check on the dev stack, with screenshots for the PR:
+- [ ] 4.3 Browser check on the dev stack, with screenshots for the PR (live run pending: the log fallback was checked, the live-run screenshot is still to take):
       - follow a running delegate node live;
       - scroll up and see the "new turns" control;
       - let it finish;
       - open an old node and see the log fallback;
       - close.
-- [ ] 4.4 Update the README Mnemo section. All tests are green and
+- [x] 4.4 Update the README Mnemo section (done 2026-12-22, "Node inspector, Decision and node chat"). All tests are green and
       `openspec validate mnemo-node-chat --strict` passes.

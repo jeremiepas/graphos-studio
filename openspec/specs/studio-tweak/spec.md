@@ -2,9 +2,7 @@
 
 ## Purpose
 TBD - created by archiving change studio-tweak-lane. Update Purpose after archive.
-
 ## Requirements
-
 ### Requirement: A tweak runs through a short workflow
 
 The repository SHALL hold a mnemo workflow `studio-tweak` with the parameters `name` and `idea` and
@@ -161,11 +159,11 @@ the pull request as they are.
 
 A tweak SHALL record its name, worktree and branch in `<git directory>/mnemo/studio-tweak.state`,
 apart from the state of `openspec-release`, so that a tweak can run while a release run of the same
-checkout is in progress. `scripts/mnemo/agent.sh` SHALL enter the worktree of the state it is asked
-for: `agent.sh` (no argument) reads `openspec-release.state` as before, `agent.sh studio-tweak`
-reads `studio-tweak.state`. The `develop` step SHALL use the delegate target `studio-tweak-agent`.
-A second tweak started in a checkout whose tweak state names a worktree that still exists SHALL be
-refused by `prepare`, naming the tweak in progress.
+checkout is in progress. The tweak's `develop` step SHALL work in the tweak's worktree through
+`cwd: "${worktree.worktree}"` (`mnemo-agent-delegates`), not through a wrapper that reads a state
+file. The `develop` step SHALL use the delegate target `studio-tweak-agent`. A second tweak started
+in a checkout whose tweak state names a worktree that still exists SHALL be refused by `prepare`,
+naming the tweak in progress.
 
 #### Scenario: A tweak beside a release run
 
@@ -174,9 +172,8 @@ refused by `prepare`, naming the tweak in progress.
 
 #### Scenario: The release agent is unchanged
 
-- **WHEN** `agent.sh` is run with no argument while a tweak state exists
-- **THEN** it enters the worktree of `openspec-release.state`, or stays in the checkout when there
-  is none
+- **WHEN** a tweak state exists and an `openspec-release` run reaches `develop`
+- **THEN** the release's agent works in the worktree its own `worktree` step answered
 
 #### Scenario: Two tweaks in one checkout
 
@@ -224,3 +221,4 @@ the first case that fails. The task `studio:ci` and the workflow of GitHub SHALL
 
 - **WHEN** `scope` is changed to accept `.mnemo/`
 - **THEN** the check fails naming the case *A workflow file*
+

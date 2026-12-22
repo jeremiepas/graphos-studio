@@ -128,7 +128,7 @@ open and MUST NOT be stored anywhere else.
 
 ### Requirement: A decided run can be resumed from the page
 
-When an item is decided and its run waits for no other decision, and for every attention entry
+The view SHALL offer to resume a decided run: when an item is decided and its run waits for no other decision, and for every attention entry
 that offers a resume, the view SHALL offer to resume the run, and SHALL post the console's resume
 write for that run. After `200` the view SHALL show the run as resumed and the run list SHALL show
 its new status within two poll intervals. A refusal SHALL be shown with the console's message: a

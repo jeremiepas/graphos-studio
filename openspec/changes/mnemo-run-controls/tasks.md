@@ -1,18 +1,18 @@
 ## 1. Fixtures from mnemo
 
-- [ ] 1.1 Copy byte for byte from `poc-graphos` `origin/main:mnemo/test/fixtures/console-api/` (with
+- [x] 1.1 Copy byte for byte from `poc-graphos` `origin/main:mnemo/test/fixtures/console-api/` (with
   `git -C ~/Documents/perso/poc-graphos fetch` then `git show origin/main:<path>`, never the files of a
   checkout, which may be on another branch) `runs.json` (runs with `process`), `run-held.json` (a run held with its record), the step-run
   fixture with a log, the four control answers and one `409`
   refusal into `tests/Mnemo/fixtures/console-api/`, and remove `tests/Mnemo/fixtures/provisional/rerun-run/`.
   Verify: `jq . file` on each, and the source commit noted in the test that reads it.
-- [ ] 1.2 Add `DecoderTest` cases for `process` (held with a record, held without, not held, absent),
+- [x] 1.2 Add `DecoderTest` cases for `process` (held with a record, held without, not held, absent),
   the log (cut, pruned, none), the run answer with and without
   `launch`, and the refusal. Verify: they fail before 2.x.
 
 ## 2. Decoders and requests
 
-- [ ] 2.1 Decode the run's optional `process` (`held`, and `pid`, `host`, `since`, `what` when
+- [x] 2.1 Decode the run's optional `process` (`held`, and `pid`, `host`, `since`, `what` when
   present), `log`/`log_pruned`, `output` and `reason` of the step run, the control answer
   (`launch` optional) and the refusal in `Decode.elm`. Verify: 1.2 passes.
 - [ ] 2.2 Add the four POSTs to `Api.elm` with the CSRF header and a JSON body holding `by`, and point
@@ -21,9 +21,9 @@
 
 ## 3. The node panel
 
-- [ ] 3.1 Show output, reason and the log (decision 5) in the node panel, with the pruned and none
+- [x] 3.1 Show output, reason and the log (decision 5) in the node panel, with the pruned and none
   cases. Verify: `AppTest` cases for the three scenarios of *The node panel shows what the step run did*.
-- [ ] 3.2 Add *Rerun from here* with the reopened steps computed from the graph and a confirmation
+- [x] 3.2 Add *Rerun from here* with the reopened steps computed from the graph and a confirmation
   (decision 1). Verify: `AppTest` cases for *Rerun a passed node* and *A running node*.
 
 ## 4. The run controls
@@ -46,3 +46,22 @@
 - [ ] 5.2 Against a console built from mnemo `main` with both changes, open the Mnemo page: read a
   failed node's log, rerun a passed node, pause and resume a run. Verify: each shows the console's
   answer and the next poll shows the new status.
+
+## Status on main (2026-12-22)
+
+Ticked from main: 1.1 and 1.2 (the console fixtures `run-held.json`, `control-cancel.json`,
+`control-resume.json`, `control-rerun.json` are in `tests/Mnemo/fixtures/` and copied in
+`tests/Mnemo/Fixtures.elm`; `provisional/rerun-run/` is still present, see below); 2.1 (`Decode.elm`
+decodes `process.held`, `log`, `logPruned`, `output`, the control answer and refusal); 3.1 (output, reason
+and log in the node panel, `tests/Mnemo/RunControlTest.elm`); 3.2 (Rerun step with confirmation, in
+`mnemo-step-run-actions`, #25).
+
+Not implemented or different, so this change is not archived:
+
+- 2.2: only `rerun`, `cancel` and `resume` POSTs exist (`RunControl.controlRoute`); there is no Pause.
+- 4.0: the run header shows no process line; held runs are in a "Held runs" table of the run list
+  (`RunList.viewHeldRow`: pid, host, since, what), not on the run's own row or header.
+- 4.1 and 4.2: no `controlsFor`, no Pause; the run controls are Stop (cancel) and Run (resume) in the
+  node view's action rail (`Mnemo.NodeActions`) and Put back in queue in the run header.
+- 5.1 and 5.2: the gates and the live check against a console built from mnemo `main` were not recorded.
+- `tests/Mnemo/fixtures/provisional/rerun-run/` was to be removed by 1.1 and still exists.
