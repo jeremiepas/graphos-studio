@@ -427,171 +427,173 @@ suite =
                                         ()
             ]
         , describe "heartbeats"
-            [ test "the orchestrator list: one live and one dead on two spaces" <|
+            [ test "the console's list: four spaces, a held run, the digest" <|
                 \_ ->
-                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsLiveAndDeadJson of
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsJson of
                         Err err ->
                             Expect.fail err
 
                         Ok answer ->
                             case answer.cards of
-                                [ live, dead ] ->
+                                [ none, studio, graphos, homelab ] ->
                                     Expect.all
-                                        [ \_ -> Expect.equal (Just "a1b2c3d4") answer.digest
-                                        , \_ -> Expect.equal ( "console", "console" ) ( live.name, live.space )
+                                        [ \_ -> Expect.equal (Just "953d51939388ce311bdca92ac1d12c86") answer.digest
+                                        , \_ -> Expect.equal ( 0, Nothing ) ( answer.skipped, answer.firstError )
+                                        , \_ ->
+                                            Expect.equal ( ( "console", Nothing ), ( False, False ) )
+                                                ( ( none.space, none.name ), ( none.supervised, none.live ) )
+                                        , \_ -> Expect.equal ( Nothing, Nothing, Nothing ) ( none.heartbeat, none.holder, none.state )
+                                        , \_ ->
+                                            Expect.equal ( Just "studio", Just "/srv/studio", [ "devenv", "shell", "--" ] )
+                                                ( studio.name, studio.directory, studio.wrapper )
                                         , \_ ->
                                             Expect.equal
-                                                ( "/home/console/workspace/console", True )
-                                                ( live.directory, live.live )
+                                                (Just { pid = 4242, host = "desk", since = "2026-11-30T09:30:00Z", controls = [ "stop" ] })
+                                                studio.holder
                                         , \_ ->
                                             Expect.equal
-                                                ( Just 4242, Just "console.local", Just "2026-11-26T22:25:08Z" )
-                                                ( live.pid, live.host, live.lastHeartbeat )
-                                        , \_ -> Expect.equal ( Just 3, Just 2 ) ( live.sequence, live.held )
-                                        , \_ -> Expect.equal ( Just 1, Just 4 ) ( live.launched, live.leftToPerson )
-                                        , \_ -> Expect.equal [ "decided", "granted" ] live.causes
-                                        , \_ -> Expect.equal ( Just 0, Nothing ) ( live.restarts, live.lastExit )
-                                        , \_ -> Expect.equal (Just "/xdg-state/mnemo/orchestrator/console/console.log") live.log
-                                        , \_ -> Expect.equal [ "dev-plan", "release" ] live.workflows
-                                        , \_ -> Expect.equal { start = False, stop = True, beat = True } live.controls
+                                                (Just { at = "2026-11-30T10:07:00Z", sequence = 7, held = 1, launched = 2, leftToPerson = 0, causes = [ "decided" ] })
+                                                studio.heartbeat
+                                        , \_ -> Expect.equal ( Just "live", Just 0, True ) ( studio.state, studio.restarts, studio.supervised )
+                                        , \_ -> Expect.equal (Just "/state/console/orchestrators/studio.log") studio.log
+                                        , \_ ->
+                                            Expect.equal ( Just "mnemo-pinned", Just "console-pinned.yaml", Just 30 )
+                                                ( graphos.program, graphos.config, graphos.intervalSeconds )
+                                        , \_ -> Expect.equal ( Just "never_started", Nothing ) ( graphos.state, graphos.holder )
+                                        , \_ ->
+                                            Expect.equal ( Just "waiting", Just 2, Just "2026-11-30T10:01:00Z" )
+                                                ( homelab.state, homelab.restarts, homelab.nextStart )
+                                        , \_ ->
+                                            Expect.equal ( Just { code = 2, at = "2026-11-30T09:59:00Z" }, Just "2026-11-30T09:58:00Z" )
+                                                ( homelab.lastExit, homelab.lastStart )
                                         , \_ ->
                                             Expect.equal
-                                                [ { run = "run|console|r1"
-                                                  , workflow = "dev-plan"
-                                                  , space = "console"
-                                                  , pid = Just 4300
-                                                  , host = Just "console.local"
-                                                  , since = "2026-11-26T22:20:00Z"
-                                                  , what = "the cause decided moves it"
-                                                  }
-                                                , { run = "run|graphos-studio|r2"
-                                                  , workflow = "build"
-                                                  , space = "graphos-studio"
-                                                  , pid = Just 4301
-                                                  , host = Just "console.local"
-                                                  , since = "2026-11-26T22:10:00Z"
-                                                  , what = "the next heartbeat launches it"
-                                                  }
+                                                [ { run = "c0", workflow = "dev-x", space = "console", pid = Just 11, host = Just "desk", since = Just "2026-11-30T09:30:00Z", what = Just "start" }
+                                                , { run = "c1", workflow = "dev-x", space = "console", pid = Just 10, host = Just "desk", since = Just "2026-11-30T10:00:00Z", what = Just "start" }
+                                                , { run = "h1", workflow = "dev-x", space = "homelab", pid = Just 20, host = Just "desk", since = Just "2026-11-30T09:00:00Z", what = Just "start" }
                                                 ]
-                                                live.holding
-                                        , \_ -> Expect.equal ( "graphos-studio", "graphos-studio" ) ( dead.name, dead.space )
-                                        , \_ -> Expect.equal ( False, Just "2026-11-26T10:00:00Z" ) ( dead.live, dead.lastHeartbeat )
-                                        , \_ -> Expect.equal (Just "2026-11-26T21:00:00Z") dead.lastExit
+                                                answer.processes
                                         ]
                                         ()
+
                                 _ ->
-                                    Expect.fail "the list is not one live and one dead orchestrator"
-            , test "an orchestrator list with no orchestrator decodes empty" <|
+                                    Expect.fail "the list is not the four items of the fixture"
+            , test "the answer of a running console: a space with no entry, name null" <|
                 \_ ->
-                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsNoneConfiguredJson of
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsRealJson of
                         Err err ->
                             Expect.fail err
 
                         Ok answer ->
-                            Expect.equal ( Just "00000000", [] ) ( answer.digest, answer.cards )
-            , test "a renamed field of a card fails the decoder" <|
+                            case answer.cards of
+                                [ card ] ->
+                                    Expect.all
+                                        [ \_ -> Expect.equal ( "graphos-studio", Nothing, Nothing ) ( card.space, card.name, card.directory )
+                                        , \_ -> Expect.equal ( False, False, [] ) ( card.supervised, card.live, card.wrapper )
+                                        , \_ -> Expect.equal (Just 3397) (Maybe.map .sequence card.heartbeat)
+                                        , \_ -> Expect.equal [] answer.processes
+                                        ]
+                                        ()
+
+                                _ ->
+                                    Expect.fail "the list is not one item"
+            , test "the three cases: supervised, unsupervised live, unsupervised dead" <|
+                \_ ->
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsThreeCasesJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            Expect.equal
+                                [ ( Just "studio", True, True ), ( Nothing, False, True ), ( Nothing, False, False ) ]
+                                (List.map (\card -> ( card.name, card.supervised, card.live )) answer.cards)
+            , test "one item that does not decode is counted and the others are kept" <|
+                \_ ->
+                    case decode Decode.orchestratorsDecoder Fixtures.orchestratorsOneBadItemJson of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            Expect.all
+                                [ \_ -> Expect.equal 3 (List.length answer.cards)
+                                , \_ -> Expect.equal 1 answer.skipped
+                                , \_ -> Expect.equal (Just True) (Maybe.map (String.contains "name") answer.firstError)
+                                ]
+                                ()
+            , test "an answer with no orchestrator decodes empty" <|
+                \_ ->
+                    case decode Decode.orchestratorsDecoder "{\"digest\":\"x\",\"orchestrators\":[],\"processes\":[]}" of
+                        Err err ->
+                            Expect.fail err
+
+                        Ok answer ->
+                            Expect.equal ( ( Just "x", [] ), ( [], 0 ) ) ( ( answer.digest, answer.cards ), ( answer.processes, answer.skipped ) )
+            , test "a renamed field of an item is an item that could not be read" <|
                 \_ ->
                     let
                         renamed =
-                            String.replace "\"live\"" "\"alive\"" Fixtures.orchestratorsLiveAndDeadJson
+                            String.replace "\"live\"" "\"alive\"" Fixtures.orchestratorsJson
                     in
                     case decode Decode.orchestratorsDecoder renamed of
                         Err _ ->
-                            Expect.pass
+                            Expect.fail "the whole answer failed"
 
-                        Ok _ ->
-                            Expect.fail "a renamed live field still decoded"
-            , test "start's answer records the live orchestrator" <|
+                        Ok answer ->
+                            Expect.equal ( [], 4 ) ( answer.cards, answer.skipped )
+            , test "start's answer is the item the console now holds" <|
                 \_ ->
-                    case decode Decode.writeOutcomeDecoder Fixtures.writeStartSuccessJson of
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeStartJson of
                         Err err ->
                             Expect.fail err
 
-                        Ok outcome ->
-                            case outcome of
-                                Decode.Recorded card recorded ->
-                                    Expect.all
-                                        [ \_ -> Expect.equal "graphos-studio" card.name
-                                        , \_ -> Expect.equal True card.live
-                                        , \_ -> Expect.equal "The graphos-studio orchestrator is now live" recorded
-                                        ]
-                                        ()
+                        Ok (Decode.Recorded card recorded) ->
+                            Expect.all
+                                [ \_ -> Expect.equal ( Just "homelab", Just "starting", Just 3 ) ( card.name, card.state, card.restarts )
+                                , \_ -> Expect.equal "Recorded: homelab is starting" recorded
+                                ]
+                                ()
 
-                                Decode.Refused decision ->
-                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
-            , test "stop's answer records the stopped orchestrator" <|
+                        Ok (Decode.Refused decision) ->
+                            Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
+            , test "stop's answer is the item, still live until its orchestrator exits" <|
                 \_ ->
-                    case decode Decode.writeOutcomeDecoder Fixtures.writeStopSuccessJson of
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeStopJson of
                         Err err ->
                             Expect.fail err
 
-                        Ok outcome ->
-                            case outcome of
-                                Decode.Recorded card recorded ->
-                                    Expect.all
-                                        [ \_ -> Expect.equal False card.live
-                                        , \_ -> Expect.equal "The console orchestrator is stopped" recorded
-                                        ]
-                                        ()
+                        Ok (Decode.Recorded card _) ->
+                            Expect.equal ( True, Just "ana", Just [ "stop", "beat" ] )
+                                ( card.live, card.stoppedBy, Maybe.map .controls card.holder )
 
-                                Decode.Refused decision ->
-                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
-            , test "beat's answer records the refreshed heartbeat" <|
+                        Ok (Decode.Refused decision) ->
+                            Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
+            , test "a refused beat carries the console's reason" <|
                 \_ ->
-                    case decode Decode.writeOutcomeDecoder Fixtures.writeBeatSuccessJson of
+                    case decode Decode.writeOutcomeDecoder Fixtures.writeBeatRefusedJson of
                         Err err ->
                             Expect.fail err
 
-                        Ok outcome ->
-                            case outcome of
-                                Decode.Recorded card recorded ->
-                                    Expect.all
-                                        [ \_ -> Expect.equal (Just "2026-11-26T22:27:08Z") card.lastHeartbeat
-                                        , \_ -> Expect.equal (Just 4) card.sequence
-                                        , \_ -> Expect.equal "A beat is recorded for the console orchestrator" recorded
-                                        ]
-                                        ()
+                        Ok (Decode.Refused decision) ->
+                            Expect.equal "the orchestrator of graphos-studio does not answer beat (its controls: stop)" decision
 
-                                Decode.Refused decision ->
-                                    Expect.fail ("the 200 answer was read as a refusal: " ++ decision)
-            , test "a 401, 403, 409 and 422 answer carries the console's decision" <|
+                        Ok (Decode.Recorded _ recorded) ->
+                            Expect.fail ("a refusal was read as a record: " ++ recorded)
+            , test "a refusal with only an error text carries it" <|
                 \_ ->
-                    let
-                        decisions =
-                            [ ( Fixtures.writeUnauthorizedJson, "the session expired" )
-                            , ( Fixtures.writeForbiddenJson, "the console refuses to stop this orchestrator" )
-                            , ( Fixtures.writeConflictJson, "the orchestrator is already running" )
-                            , ( Fixtures.writeUnprocessableJson, "there is no run to start on this orchestrator" )
-                            ]
-                    in
-                    decisions
-                        |> List.map
-                            (\( raw, expected ) ->
-                                case decode Decode.writeOutcomeDecoder raw of
-                                    Err err ->
-                                        Expect.fail err
+                    case decode Decode.writeOutcomeDecoder "{\"error\":\"forbidden: a CSRF token bound to the session is required\"}" of
+                        Ok (Decode.Refused decision) ->
+                            Expect.equal "forbidden: a CSRF token bound to the session is required" decision
 
-                                    Ok outcome ->
-                                        case outcome of
-                                            Decode.Refused decision ->
-                                                Expect.equal expected decision
-
-                                            Decode.Recorded _ recorded ->
-                                                Expect.fail ("a refusal was read as a record: " ++ recorded)
-                            )
-                        |> (\expectations -> Expect.all (List.map (\expectation _ -> expectation) expectations) ())
+                        _ ->
+                            Expect.fail "the refusal was not read"
             , test "a renamed field of a write answer fails the decoder" <|
                 \_ ->
-                    let
-                        renamed =
-                            String.replace "\"recorded\"" "\"said\"" Fixtures.writeStartSuccessJson
-                    in
-                    case decode Decode.writeOutcomeDecoder renamed of
+                    case decode Decode.writeOutcomeDecoder (String.replace "\"supervised\"" "\"entry\"" Fixtures.writeStartJson) of
                         Err _ ->
                             Expect.pass
 
                         Ok _ ->
-                            Expect.fail "a renamed recorded field still decoded"
+                            Expect.fail "a renamed supervised field still decoded"
             ]
         , describe "proposal"
             [ test "a full proposal decodes to its summary, why, what changes and nested fields" <|

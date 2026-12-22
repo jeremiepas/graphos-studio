@@ -91,17 +91,17 @@ mnemo = [
     ("start-parameter-missing", "startParameterMissingJson"),
     ("inbox", "inboxJson"),
     ("provisional/step-run-proposal", "stepRunProposalJson"),
-    # `mnemo-heartbeats-view`: provisional until `console-orchestrators` is
-    # applied. `.scripts/provisional-fixtures.sh` prints their names.
-    ("provisional/orchestrators-list/live-and-dead", "orchestratorsLiveAndDeadJson"),
-    ("provisional/orchestrators-list/none-configured", "orchestratorsNoneConfiguredJson"),
-    ("provisional/writes/start-success", "writeStartSuccessJson"),
-    ("provisional/writes/stop-success", "writeStopSuccessJson"),
-    ("provisional/writes/beat-success", "writeBeatSuccessJson"),
-    ("provisional/writes/unauthorized", "writeUnauthorizedJson"),
-    ("provisional/writes/forbidden", "writeForbiddenJson"),
-    ("provisional/writes/conflict", "writeConflictJson"),
-    ("provisional/writes/unprocessable", "writeUnprocessableJson"),
+    # `console-orchestrators-pin`: the files `console-orchestrators` emits
+    # (`orchestrators`, `start`, `stop` and `beat-refused` are byte copies of
+    # poc-graphos `mnemo/test/fixtures/console-orchestrators/`; the other three
+    # are the answer of a running console and items built from its encoder).
+    ("console-orchestrators/orchestrators", "orchestratorsJson"),
+    ("console-orchestrators/orchestrators-real", "orchestratorsRealJson"),
+    ("console-orchestrators/orchestrators-three-cases", "orchestratorsThreeCasesJson"),
+    ("console-orchestrators/orchestrators-one-bad-item", "orchestratorsOneBadItemJson"),
+    ("console-orchestrators/start", "writeStartJson"),
+    ("console-orchestrators/stop", "writeStopJson"),
+    ("console-orchestrators/beat-refused", "writeBeatRefusedJson"),
     # `mnemo-deliveries`: copies of the files `console-delivery` emits, merged
     # in `poc-graphos` (`console-delivery-pin`). The scenario data of
     # tests/Mnemo/DeliveryScenarios.elm is written by hand and not checked here.
