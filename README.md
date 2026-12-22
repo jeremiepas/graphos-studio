@@ -265,6 +265,26 @@ It bumps the version of `openspec-view` to the next patch version through a
 pull request titled `release: v<version>`, tags `main` and creates the GitHub
 release with generated notes.
 
+## Release artifacts
+
+A `v*` tag (and a manual `workflow_dispatch`) runs `.github/workflows/release-bundles.yml`, which builds both bundles
+with the pinned Elm and packages them with `.scripts/package-bundles.sh`:
+
+- `studio-<tag>.tar.gz`: `public/studio.js`, `public/index.html`, `public/ports.js`, `public/vendor/`,
+  `public/mnemo/{mnemo.js,index.html,boot.js}`, `assets/`, a `manifest.json` (version, commit, nixpkgs rev, Elm
+  version, build time, file hashes) and a `SHA256SUMS` of every file inside.
+- `manifest.json` and `SHA256SUMS` (tarball and manifest) next to it.
+
+For a tag they are attached to the GitHub release of that tag (the release is created by the mnemo release
+workflows; the job waits for it and never creates one). A dispatch only uploads the workflow artifact
+`studio-bundles` (30 days). Both carry a build provenance attestation:
+
+```bash
+gh release download v0.1.13 -R jeremiepas/graphos-studio -p 'studio-*.tar.gz' -p SHA256SUMS
+sha256sum -c SHA256SUMS --ignore-missing
+gh attestation verify studio-v0.1.13.tar.gz -R jeremiepas/graphos-studio
+```
+
 ## Mnemo page
 
 `src/Mnemo/Main.elm` is a second Elm entry, the Mnemo page
