@@ -20,8 +20,10 @@ port module Mnemo.Api exposing
     , beginChat
     , chatEvents
     , copyString
+    , createIssueProposal
     , deliveryApproval
     , deliveryApprovalRoute
+    , discardIssueProposal
     , getApprovals
     , getBacklog
     , getChatModels
@@ -30,6 +32,7 @@ port module Mnemo.Api exposing
     , getDelivery
     , getGraph
     , getInbox
+    , getIssueProposalSimilar
     , getOrchestrator
     , getOrchestrators
     , getProposal
@@ -38,6 +41,7 @@ port module Mnemo.Api exposing
     , getSession
     , getSpaces
     , getStepRun
+    , getStepRunIssueProposals
     , getStepRunTranscript
     , getTrace
     , getTraceHealth
@@ -74,6 +78,7 @@ import Json.Encode as E
 import Mnemo.ApprovalData as ApprovalData
 import Mnemo.BacklogData as BacklogData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
+import Mnemo.IssueData as IssueData
 import Mnemo.RunControl as RunControl
 import Mnemo.SpaceChatData as SpaceChatData
 import Mnemo.TraceHealth as TraceHealth
@@ -119,6 +124,8 @@ writes =
     , "POST /api/runs/<run>/resume"
     , "POST /api/config/preview"
     , "POST /api/config/apply"
+    , "POST /api/issue-proposals/<id>/create"
+    , "POST /api/issue-proposals/<id>/discard"
     ]
 
 
@@ -1187,3 +1194,103 @@ expectBacklogStart toMsg =
 
                         Err err ->
                             Err (BadBody (D.errorToString err))
+
+
+{-| `GET /api/step-runs/<key>/issue-proposals` (console API v3): the proposals
+the step run's agent recorded. A console that does not serve it answers `404`.
+-}
+getStepRunIssueProposals : String -> (Result Error (List IssueData.Proposal) -> msg) -> Cmd msg
+getStepRunIssueProposals key toMsg =
+    Http.get
+        { url = "/api/step-runs/" ++ Url.percentEncode key ++ "/issue-proposals"
+        , expect = expectJson IssueData.stepRunProposalsDecoder toMsg
+        }
+
+
+{-| `GET /api/issue-proposals/<id>/similar`: the open issues of the target
+repository that look like the proposal. It creates nothing.
+-}
+getIssueProposalSimilar : String -> (Result Error (List IssueData.Similar) -> msg) -> Cmd msg
+getIssueProposalSimilar id toMsg =
+    Http.get
+        { url = issueProposalRoute id ++ "/similar"
+        , expect = expectJson IssueData.similarDecoder toMsg
+        }
+
+
+issueProposalRoute : String -> String
+issueProposalRoute id =
+    "/api/issue-proposals/" ++ Url.percentEncode id
+
+
+expectOutcome : (Result Error IssueData.Outcome -> msg) -> Http.Expect msg
+expectOutcome toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    case metadata.statusCode of
+                        401 ->
+                            Err Unauthorized
+
+                        code ->
+                            Ok (IssueData.outcomeFromResponse code body)
+
+                Http.GoodStatus_ _ body ->
+                    Ok (IssueData.outcomeFromResponse 200 body)
+
+
+issueWrite : String -> String -> String -> E.Value -> (Result Error IssueData.Outcome -> msg) -> Cmd msg
+issueWrite csrf id action body toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = issueProposalRoute id ++ "/" ++ action
+        , body = Http.jsonBody body
+        , expect = expectOutcome toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+{-| `POST /api/issue-proposals/<id>/create` with the session's CSRF token: it
+opens the issue on GitHub, so the page sends it only after a person pressed the
+button. `409` with similar issues creates nothing; `acknowledgeSimilar` says the
+person read them.
+-}
+createIssueProposal :
+    { csrf : String, id : String, by : String, acknowledgeSimilar : Bool }
+    -> (Result Error IssueData.Outcome -> msg)
+    -> Cmd msg
+createIssueProposal config toMsg =
+    issueWrite config.csrf
+        config.id
+        "create"
+        (IssueData.createBody { by = config.by, acknowledgeSimilar = config.acknowledgeSimilar })
+        toMsg
+
+
+{-| `POST /api/issue-proposals/<id>/discard` with the person's name and reason.
+-}
+discardIssueProposal :
+    { csrf : String, id : String, by : String, reason : String }
+    -> (Result Error IssueData.Outcome -> msg)
+    -> Cmd msg
+discardIssueProposal config toMsg =
+    issueWrite config.csrf
+        config.id
+        "discard"
+        (IssueData.discardBody { by = config.by, reason = config.reason })
+        toMsg

@@ -1,5 +1,6 @@
 module Mnemo.Fixtures exposing
-    ( approvalsJson
+    ( approvalsIssueProposalsJson
+    , approvalsJson
     , backlogJson
     , chatModelsJson
     , chatStreamText
@@ -30,6 +31,12 @@ module Mnemo.Fixtures exposing
     , deliveryPendingJson
     , graphJson
     , inboxJson
+    , issueProposalCreateSimilarJson
+    , issueProposalCreatedJson
+    , issueProposalDecidedJson
+    , issueProposalDiscardedJson
+    , issueProposalSimilarJson
+    , issueProposalsJson
     , orchestratorGoneJson
     , orchestratorLiveJson
     , orchestratorNeverJson
@@ -59,6 +66,7 @@ module Mnemo.Fixtures exposing
     , startNotImportedJson
     , startNotStartableJson
     , startParameterMissingJson
+    , stepRunIssueProposalsJson
     , stepRunJson
     , stepRunLinksJson
     , stepRunProposalJson
@@ -1121,4 +1129,68 @@ consoleTraceStepRunGrafanaJson =
 traceHealthJson : String
 traceHealthJson =
     """{"digest":"b500fdfd0a705380e3728319bc033853","dir":null,"grafana":{"configured":true},"max_bytes_per_call":262144,"max_bytes_per_step":2097152,"mode":"sizes","retain_days":7,"scope":"process","sinks":{"collector":{"configured":false,"last_failure":null,"last_success":null},"lens":{"configured":true,"last_failure":null,"last_success":null}}}
+"""
+
+
+{-| `console-issue-proposals/issue-proposals.json`.
+-}
+issueProposalsJson : String
+issueProposalsJson =
+    """{"counts":{"created":0,"discarded":0,"proposed":2},"digest":"01aa4403605745630b28330d4037ebf0","proposals":[{"body":"The build fails on GHC 9.8.","decided_at":null,"decided_by":null,"evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":null,"issue_url":null,"labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/lib","run":"r1","status":"proposed","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"},{"body":"The build fails on GHC 9.8.","decided_at":null,"decided_by":null,"evidence":["lib.hs:3"],"id":"p-abdcf25c82a1","issue_number":null,"issue_url":null,"labels":[],"mode":"create","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/auto","run":"r1","status":"proposed","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Missing export in the Prelude shim"}],"space":"poc","targets":[{"labels":["from-agent"],"mode":"propose","repo":"acme/lib"},{"labels":[],"mode":"create","repo":"acme/auto"}]}
+"""
+
+
+{-| `console-issue-proposals/step-run-issue-proposals.json`.
+-}
+stepRunIssueProposalsJson : String
+stepRunIssueProposalsJson =
+    """{"proposals":[{"body":"The build fails on GHC 9.8.","decided_at":null,"decided_by":null,"evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":null,"issue_url":null,"labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/lib","run":"r1","status":"proposed","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"}],"step_run":"steprun|poc|r1/think/-/1"}
+"""
+
+
+{-| `console-issue-proposals/issue-proposal-similar.json`.
+-}
+issueProposalSimilarJson : String
+issueProposalSimilarJson =
+    """{"proposal":"p-39f7f949135d","repo":"acme/lib","similar":[{"number":3,"title":"Build fails on GHC 9.8","url":"https://github.com/acme/lib/issues/3"}]}
+"""
+
+
+{-| `console-issue-proposals/issue-proposal-created.json`.
+-}
+issueProposalCreatedJson : String
+issueProposalCreatedJson =
+    """{"body":"The build fails on GHC 9.8.","decided_at":"2026-12-22T00:00:00Z","decided_by":"ana","evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":7,"issue_url":"https://github.com/acme/lib/issues/7","labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/lib","run":"r1","status":"created","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"}
+"""
+
+
+{-| `console-issue-proposals/issue-proposal-decided.json`.
+-}
+issueProposalDecidedJson : String
+issueProposalDecidedJson =
+    """{"error":"the proposal p-39f7f949135d is already created by ana: https://github.com/acme/lib/issues/7","proposal":{"body":"The build fails on GHC 9.8.","decided_at":"2026-12-22T00:00:00Z","decided_by":"ana","evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":7,"issue_url":"https://github.com/acme/lib/issues/7","labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/lib","run":"r1","status":"created","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"}}
+"""
+
+
+{-| `console-issue-proposals/issue-proposal-create-similar.json`.
+-}
+issueProposalCreateSimilarJson : String
+issueProposalCreateSimilarJson =
+    """{"error":"1 open issue(s) look like this proposal: #3 Build fails on GHC 9.8; nothing was created. Create it anyway only after reading them.","similar":[{"number":3,"title":"Build fails on GHC 9.8","url":"https://github.com/acme/lib/issues/3"}]}
+"""
+
+
+{-| `console-issue-proposals/issue-proposal-discarded.json`.
+-}
+issueProposalDiscardedJson : String
+issueProposalDiscardedJson =
+    """{"body":"The build fails on GHC 9.8.","decided_at":"2026-12-22T00:00:00Z","decided_by":"ana","evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":null,"issue_url":null,"labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":"known problem","repo":"acme/lib","run":"r1","status":"discarded","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"}
+"""
+
+
+{-| `console-issue-proposals/approvals-issue-proposals.json`.
+-}
+approvalsIssueProposalsJson : String
+approvalsIssueProposalsJson =
+    """{"approvals":[],"count":0,"digest":"2f4040a3491f9811742c00682152f802","issue_proposals":[{"body":"The build fails on GHC 9.8.","decided_at":null,"decided_by":null,"evidence":["lib.hs:3"],"id":"p-39f7f949135d","issue_number":null,"issue_url":null,"labels":["from-agent"],"mode":"propose","proposed_at":"2026-12-22T00:00:00Z","reason":null,"repo":"acme/lib","run":"r1","space":"poc","status":"proposed","step":"think","step_run":"steprun|poc|r1/think/-/1","title":"Build fails on GHC 9.8"}],"spaces":[{"count":0,"error":null,"space":"poc"}]}
 """

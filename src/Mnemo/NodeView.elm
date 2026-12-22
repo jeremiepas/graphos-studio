@@ -22,6 +22,7 @@ import Mnemo.Api as Api
 import Mnemo.Decode as Decode
 import Mnemo.Dependencies as Dependencies
 import Mnemo.Format as Format
+import Mnemo.IssueProposalsView as IssueProposalsView
 import Mnemo.NodeActions as NodeActions
 import Mnemo.Parts exposing (noticeText, statusBadge, viewNotice)
 import Mnemo.Proposal as Proposal
@@ -262,6 +263,7 @@ viewBody model =
                                 , viewStatus model detail
                                 , viewEvidenceChecks detail
                                 , viewChanges detail
+                                , Html.map IssueMsg (IssueProposalsView.stepRunSection detail.key model.issues)
                                 , viewGrants detail
                                 , viewProgress model model.selectedStep
                                 , viewOutput detail

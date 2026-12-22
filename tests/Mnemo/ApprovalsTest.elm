@@ -28,7 +28,7 @@ import Time
 
 empty : Approvals
 empty =
-    { count = 0, digest = Nothing, items = [], spaces = [] }
+    { count = 0, digest = Nothing, items = [], spaces = [], issueProposals = [] }
 
 
 answer : Approvals

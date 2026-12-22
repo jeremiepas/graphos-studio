@@ -36,6 +36,8 @@ import Mnemo.Config as Config
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Run, RunDetail, Session, StepRunDetail)
 import Mnemo.Deliveries as Deliveries
 import Mnemo.Heartbeats as Heartbeats
+import Mnemo.IssueData as IssueData
+import Mnemo.IssueProposals as IssueProposals
 import Mnemo.Layout as Layout
 import Mnemo.NewProposal as NewProposal
 import Mnemo.NodeActions as NodeActions
@@ -109,6 +111,7 @@ type alias Model =
     , pendingHeldRun : Maybe String
     , runControl : RunControl.State
     , spaceChat : SpaceChat.Model
+    , issues : IssueProposals.Model
     , pendingOpen : Maybe PendingOpen
     }
 
@@ -165,6 +168,7 @@ initialModel =
     , pendingHeldRun = Nothing
     , runControl = RunControl.initial
     , spaceChat = SpaceChat.empty
+    , issues = IssueProposals.empty
     , pendingOpen = Nothing
     , selectionNotice = Nothing
     , selectedRun = Nothing
@@ -241,6 +245,7 @@ type Msg
     | ReloadTraceHealth
     | GotTraceHealth (Result Api.Error TraceHealth.Health)
     | SpaceChatMsg SpaceChat.Msg
+    | IssueMsg IssueProposals.Msg
     | SelectDeliveryFilter String
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
@@ -489,6 +494,41 @@ updateModel msg model =
 
         SpaceChatMsg (SpaceChat.OpenProposal proposal) ->
             openFromChat (SpaceChat.proposalTarget proposal) model
+
+        IssueMsg issueMsg ->
+            let
+                ( issues, cmd ) =
+                    IssueProposals.update { csrf = Maybe.map .csrf model.session, by = model.proposal.by } issueMsg model.issues
+
+                decided =
+                    case issueMsg of
+                        IssueProposals.GotOutcome _ (Ok (IssueData.Decided _)) ->
+                            True
+
+                        IssueProposals.GotOutcome _ (Ok (IssueData.AlreadyDecided _ _)) ->
+                            True
+
+                        _ ->
+                            False
+
+                expired =
+                    case issueMsg of
+                        IssueProposals.GotOutcome _ (Err Api.Unauthorized) ->
+                            True
+
+                        _ ->
+                            False
+            in
+            ( { model | issues = issues, sessionExpired = model.sessionExpired || expired }
+            , Cmd.batch
+                [ Cmd.map IssueMsg cmd
+                , if decided then
+                    Task.perform FetchApprovals Time.now
+
+                  else
+                    Cmd.none
+                ]
+            )
 
         SpaceChatMsg chatMsg ->
             let
@@ -2058,8 +2098,12 @@ updateModel msg model =
 
         GotStepRun (Ok detail) ->
             if shownStepRunKey model == Just detail.key then
-                ( { model | stepRun = Just detail, stepRunNotice = Nothing }
-                , Cmd.none
+                let
+                    ( issues, issueCmd ) =
+                        IssueProposals.stepRunChanged detail.key model.issues
+                in
+                ( { model | stepRun = Just detail, stepRunNotice = Nothing, issues = issues }
+                , Cmd.map IssueMsg issueCmd
                 )
 
             else
