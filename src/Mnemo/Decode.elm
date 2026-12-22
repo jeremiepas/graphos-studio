@@ -4,6 +4,7 @@ module Mnemo.Decode exposing
     , Board
     , Card
     , CardItem
+    , Changes(..)
     , Decision
     , DecisionKind(..)
     , DeclaredApproval
@@ -11,6 +12,7 @@ module Mnemo.Decode exposing
     , Delivery
     , DeliveryEvent
     , DeliveryStep
+    , EvidenceCheck
     , Given
     , Grant
     , Graph
@@ -362,7 +364,30 @@ type alias StepRunDetail =
     , log : Maybe StepRunLog
     , logPruned : Bool
     , grants : List Grant
+    , evidenceChecks : List EvidenceCheck
+    , changes : Maybe Changes
     }
+
+
+{-| A check an evidence failure names (`evidence_checks` of a step run, console
+API v3): its name, whether a failure of it is `transient` or `permanent`, and the
+one remediation hint of a known check. An older console sends none; a bare string
+is a check with only a name.
+-}
+type alias EvidenceCheck =
+    { check : String
+    , class : Maybe String
+    , hint : Maybe String
+    }
+
+
+{-| What an interrupted attempt changed in the working tree (`changes` of a step
+run, console API v3): the paths and their total, or why the console does not
+know. `Nothing` on the step run means the attempt was not interrupted.
+-}
+type Changes
+    = ChangesKnown { paths : List String, total : Int }
+    | ChangesUnknown String
 
 
 {-| A grant the step run lists: who asked for the new attempt, when, and the
@@ -758,7 +783,7 @@ differ, so a manifest bump and this constant move together.
 -}
 expectedApiVersion : Int
 expectedApiVersion =
-    1
+    3
 
 
 {-| The muted line for a console whose `api_version` is not the one the studio expects.
@@ -937,9 +962,15 @@ graphDecoder =
 
 stepRunDetailDecoder : Decoder StepRunDetail
 stepRunDetailDecoder =
-    D.map2
-        (\detail ( traceId, spanId, grafanaUrl ) ->
-            { detail | traceId = traceId, spanId = spanId, grafanaUrl = grafanaUrl }
+    D.map3
+        (\detail ( traceId, spanId, grafanaUrl ) ( checks, changes ) ->
+            { detail
+                | traceId = traceId
+                , spanId = spanId
+                , grafanaUrl = grafanaUrl
+                , evidenceChecks = checks
+                , changes = changes
+            }
         )
         stepRunBaseDecoder
         (D.map3 (\a b c -> ( a, b, c ))
@@ -947,6 +978,41 @@ stepRunDetailDecoder =
             (optionalString "span_id")
             (optionalString "grafana_url")
         )
+        (D.map2 Tuple.pair
+            (D.oneOf [ D.field "evidence_checks" (D.list evidenceCheckDecoder), D.succeed [] ])
+            (D.oneOf [ D.field "changes" (D.nullable changesDecoder), D.succeed Nothing ])
+        )
+
+
+evidenceCheckDecoder : Decoder EvidenceCheck
+evidenceCheckDecoder =
+    D.oneOf
+        [ D.map (\name -> { check = name, class = Nothing, hint = Nothing }) D.string
+        , D.map3 EvidenceCheck
+            (D.field "check" D.string)
+            (optionalString "class")
+            (optionalString "hint")
+        ]
+
+
+{-| `{known: true, total, paths}` or `{known: false, reason}`. Tolerant: a missing
+`total` is the number of paths, a missing `reason` says so, and a shape that is
+neither is no changes at all.
+-}
+changesDecoder : Decoder Changes
+changesDecoder =
+    D.field "known" D.bool
+        |> D.andThen
+            (\known ->
+                if known then
+                    D.map2 (\paths total -> ChangesKnown { paths = paths, total = Maybe.withDefault (List.length paths) total })
+                        (D.oneOf [ D.field "paths" (D.list D.string), D.succeed [] ])
+                        (D.oneOf [ D.field "total" (D.nullable D.int), D.succeed Nothing ])
+
+                else
+                    D.map ChangesUnknown
+                        (D.oneOf [ D.field "reason" D.string, D.succeed "no reason given" ])
+            )
 
 
 optionalString : String -> Decoder (Maybe String)
@@ -980,6 +1046,8 @@ stepRunBaseDecoder =
                 , log = Nothing
                 , logPruned = False
                 , grants = []
+                , evidenceChecks = []
+                , changes = Nothing
                 }
             )
             (D.field "key" D.string)

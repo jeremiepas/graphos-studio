@@ -260,6 +260,8 @@ viewBody model =
                             Just detail ->
                                 [ viewDecisionSection model
                                 , viewStatus model detail
+                                , viewEvidenceChecks detail
+                                , viewChanges detail
                                 , viewGrants detail
                                 , viewProgress model model.selectedStep
                                 , viewOutput detail
@@ -1052,6 +1054,56 @@ viewGrants detail =
                             )
                     )
                     grants
+                )
+
+
+{-| The checks an evidence failure names (`evidence_checks`, console API v3): each
+check, whether a failure of it is transient or permanent, and the console's one
+hint for it. A step run that failed no check says nothing.
+-}
+viewEvidenceChecks : Decode.StepRunDetail -> Html Msg
+viewEvidenceChecks detail =
+    case detail.evidenceChecks of
+        [] ->
+            text ""
+
+        checks ->
+            sectionOf "Failed checks"
+                (List.map
+                    (\check ->
+                        div [ A.class "mnemo-inspector-row mnemo-failed-check" ]
+                            [ span [ A.class "muted" ]
+                                [ text (check.check ++ Maybe.withDefault "" (Maybe.map (\c -> " (" ++ c ++ ")") check.class)) ]
+                            , span [] [ text (Maybe.withDefault "" check.hint) ]
+                            ]
+                    )
+                    checks
+                )
+
+
+{-| What an interrupted attempt changed (`changes`, console API v3): the paths
+and their total, or "unknown" with the reason. A step run that was not
+interrupted says nothing.
+-}
+viewChanges : Decode.StepRunDetail -> Html Msg
+viewChanges detail =
+    case detail.changes of
+        Nothing ->
+            text ""
+
+        Just (Decode.ChangesUnknown why) ->
+            sectionOf "Interrupted attempt" [ row "changes" ("unknown: " ++ why) ]
+
+        Just (Decode.ChangesKnown known) ->
+            sectionOf "Interrupted attempt"
+                (row "changes" (plural known.total "changed path")
+                    :: List.map (\path -> div [ A.class "mnemo-inspector-row mnemo-changed-path" ] [ span [] [ text path ] ]) known.paths
+                    ++ (if known.total > List.length known.paths then
+                            [ row "not listed" (String.fromInt (known.total - List.length known.paths)) ]
+
+                        else
+                            []
+                       )
                 )
 
 

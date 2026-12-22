@@ -163,6 +163,8 @@ detailOf id _ =
     , spanId = Nothing
     , grafanaUrl = Nothing
     , logPruned = False
+    , evidenceChecks = []
+    , changes = Nothing
     , grants = []
     }
 

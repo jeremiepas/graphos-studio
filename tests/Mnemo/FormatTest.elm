@@ -33,6 +33,8 @@ prStep key status output =
     , spanId = Nothing
     , grafanaUrl = Nothing
     , logPruned = False
+    , evidenceChecks = []
+    , changes = Nothing
     , grants = []
     }
 

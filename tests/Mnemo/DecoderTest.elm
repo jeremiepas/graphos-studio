@@ -62,13 +62,13 @@ suite =
                             , spaces = [ "console", "graphos-studio" ]
                             , poll = 2
                             , csrf = "csrf-token-of-the-session"
-                            , apiVersion = Nothing
+                            , apiVersion = Just 3
                             }
                             session
-        , test "session: the console's api_version is read when it is there and optional when it is not" <|
+        , test "session: the console's api_version is read when it is there and read from the fixture" <|
             \_ ->
                 Expect.equal
-                    [ Ok (Just 1), Ok Nothing ]
+                    [ Ok (Just 1), Ok (Just 3) ]
                     [ decode Decode.sessionDecoder """{"api_version":1,"csrf":"<csrf>","digest":"<digest>","poll_interval":2,"space":"poc","spaces":["poc"]}"""
                         |> Result.map .apiVersion
                     , decode Decode.sessionDecoder Fixtures.sessionJson
@@ -886,6 +886,46 @@ suite =
 
                         Err err ->
                             Expect.fail err
+            , test "a step run of console API v3 with no failed check and no changes decodes as none" <|
+                \_ ->
+                    case decode Decode.stepRunDetailDecoder Fixtures.consoleTraceStepRunJson of
+                        Ok detail ->
+                            Expect.equal ( detail.evidenceChecks, detail.changes ) ( [], Nothing )
+
+                        Err err ->
+                            Expect.fail err
+            , test "evidence_checks: name, class and hint, a bare name, and none when absent" <|
+                \_ ->
+                    let
+                        names json =
+                            decode Decode.stepRunDetailDecoder json |> Result.map .evidenceChecks
+                    in
+                    Expect.equal
+                        [ Ok [ { check = "git_ref_exists", class = Just "transient", hint = Just "fetch" } ]
+                        , Ok [ { check = "tree-committed", class = Nothing, hint = Nothing } ]
+                        , Ok []
+                        ]
+                        [ names (withExtra "\"evidence_checks\":[{\"check\":\"git_ref_exists\",\"class\":\"transient\",\"hint\":\"fetch\"}]")
+                        , names (withExtra "\"evidence_checks\":[\"tree-committed\"]")
+                        , names (withExtra "\"reason\":null")
+                        ]
+            , test "changes: known paths and total, unknown with its reason, null, and a missing total" <|
+                \_ ->
+                    let
+                        changes json =
+                            decode Decode.stepRunDetailDecoder json |> Result.map .changes
+                    in
+                    Expect.equal
+                        [ Ok (Just (Decode.ChangesKnown { paths = [ "a", "b" ], total = 7 }))
+                        , Ok (Just (Decode.ChangesUnknown "no git"))
+                        , Ok Nothing
+                        , Ok (Just (Decode.ChangesKnown { paths = [ "a" ], total = 1 }))
+                        ]
+                        [ changes (withExtra "\"changes\":{\"known\":true,\"total\":7,\"paths\":[\"a\",\"b\"]}")
+                        , changes (withExtra "\"changes\":{\"known\":false,\"reason\":\"no git\"}")
+                        , changes (withExtra "\"changes\":null")
+                        , changes (withExtra "\"changes\":{\"known\":true,\"paths\":[\"a\"]}")
+                        ]
             , test "a step run with no grants lists none" <|
                 \_ ->
                     case decode Decode.stepRunDetailDecoder Fixtures.stepRunJson of
@@ -980,3 +1020,8 @@ suite =
                             Expect.fail "a renamed key field still decoded"
             ]
         ]
+
+
+withExtra : String -> String
+withExtra field =
+    "{\"key\":\"k\",\"status\":\"failed\",\"attempt\":1," ++ field ++ "}"

@@ -57,8 +57,9 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `ffe6c9d22a8df34862fb68712510d6f1aa891dd8` (mnemo 0.1.0.24, console API v1: the versioned console API
-  fixtures and manifest of `console-api-fixtures`, #129), built once from `mnemo/` with the
+  `0e01b5a0e3ffee8258c4fe8d7a78d70ec2e99b3e` (mnemo `0e01b5a`, console API v3: `evidence_checks` and `changes` on the
+  step run (`evidence-grouping`, #130), `issue_proposals` on `/api/approvals` and the issue-proposal routes
+  (`issue-proposals`, #131); the versioned console API fixtures and manifest are those of `console-api-fixtures`, #129), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
 
 `dev-stack/console-api-manifest.json` is a byte copy of poc-graphos
@@ -238,7 +239,7 @@ delegates:
   `MNEMO_STUDIO_MODEL` any more.
 
 The workflows need a mnemo built from the pin (`dev-stack/pins.json`, revision
-`33029fd` or later, `ffe6c9d` today): an older build refuses `cwd` at import.
+`33029fd` or later, `0e01b5a` today): an older build refuses `cwd` at import.
 
 #### Migrating an existing space
 
@@ -702,7 +703,7 @@ keeps the last rows and the last board, names the route and offers a retry. A
 `404` of a board says the space no longer holds that delivery and clears the
 selection. The view never records a step, raises or resolves a problem, changes
 a gate, resumes a run, or reads the delivery canvas. The pinned console
-(`ffe6c9d`, which holds `7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
+(`0e01b5a`, which holds `7b100d4`) serves the delivery routes and `GET /api/spaces`. Their fixtures
 (`deliveries.json`, `delivery.json`, `delivery-approve.json`,
 `delivery-approve-given.json`, `delivery-approve-unknown.json` in
 `tests/Mnemo/fixtures/`) are byte copies of the files `console-delivery` emits

@@ -111,6 +111,8 @@ detailOf step status ended =
     , spanId = Nothing
     , grafanaUrl = Nothing
     , logPruned = False
+    , evidenceChecks = []
+    , changes = Nothing
     , grants = []
     , trace = Just { mode = "content", modelCalls = 3, toolCalls = 5, content = True, unavailable = Nothing }
     }
