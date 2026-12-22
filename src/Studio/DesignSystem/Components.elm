@@ -14,6 +14,7 @@ module Studio.DesignSystem.Components exposing
     , segmented
     , selectInput
     , slider
+    , textArea
     , textInput
     , secretInput
     , toast
@@ -24,7 +25,7 @@ elements compose these, never raw styled HTML. All styling comes from the
 Tokens-generated stylesheet classes.
 -}
 
-import Html exposing (Html, button, code, div, input, label, option, select, span, text)
+import Html exposing (Html, button, code, div, input, label, option, select, span, text, textarea)
 import Html.Attributes as A
 import Html.Events as Ev
 import Json.Decode as D
@@ -90,6 +91,19 @@ textInput cfg =
     input
         [ A.class "input"
         , A.type_ "text"
+        , A.value cfg.value
+        , A.placeholder cfg.placeholder
+        , Ev.onInput cfg.onInput
+        ]
+        []
+
+
+{-| A multi-line text field, styled as `textInput`. -}
+textArea : { value : String, placeholder : String, rows : Int, onInput : String -> msg } -> Html msg
+textArea cfg =
+    textarea
+        [ A.class "input"
+        , A.rows cfg.rows
         , A.value cfg.value
         , A.placeholder cfg.placeholder
         , Ev.onInput cfg.onInput

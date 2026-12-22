@@ -423,6 +423,16 @@ reopened step or a requeued run no longer offers a second press), then reads
 the run, its graph, the run list and the step run again. Rerun step reads the
 step's status on the run's board, not the status of an older step run.
 
+A `failed` step of a `failed` run also offers **Retry with a note** in the node
+rail: the panel shows the failure reason and the last lines of the failed
+attempt's log, then asks for your name and a note for the agent (optional). It
+posts `by`, `step` and `note` to the console's `POST /runs/<run>/retry` form
+route, and, only once the retry is granted, `POST /api/runs/<run>/resume`, so
+the run continues from the failed step. A refusal (`409`) is shown inline and
+sends no resume; the note shows in the new attempt's grants. The note reaches
+`llm` steps as the previous note; command and delegate steps receive it once
+poc-graphos #93 lands.
+
 The console writes only the space it was started with (`mnemo web`'s configured
 space), whatever space the session selected for its reads, and `/api/session`
 does not say which one that is. A rerun of a run of another selected space is

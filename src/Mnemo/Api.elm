@@ -37,6 +37,7 @@ port module Mnemo.Api exposing
     , transcriptUrl
     , getWorkflows
     , rerun
+    , retryWithNote
     , saveNote
     , saveTheme
     , selectSpace
@@ -56,6 +57,7 @@ import Json.Decode as D
 import Json.Encode as E
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, WriteOutcome, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail)
 import Mnemo.RunControl as RunControl
+import Task
 import Url
 
 
@@ -93,6 +95,7 @@ writes =
     , "POST /api/orchestrators/<name>/beat"
     , "POST /api/deliveries/<issue>/approvals/<approval>"
     , "POST /api/runs/<run>/rerun"
+    , "POST /runs/<run>/retry"
     , "POST /api/runs/<run>/cancel"
     , "POST /api/runs/<run>/resume"
     ]
@@ -808,26 +811,108 @@ rerun run target config toMsg =
 
 expectRerun : (Result Error RunControl.Outcome -> msg) -> Http.Expect msg
 expectRerun toMsg =
-    Http.expectStringResponse toMsg <|
-        \response ->
-            case response of
-                Http.BadUrl_ _ ->
-                    Err Network
+    Http.expectStringResponse toMsg outcomeResponse
 
-                Http.Timeout_ ->
-                    Err Network
 
-                Http.NetworkError_ ->
-                    Err Network
+outcomeResponse : Http.Response String -> Result Error RunControl.Outcome
+outcomeResponse response =
+    case response of
+        Http.BadUrl_ _ ->
+            Err Network
 
-                Http.BadStatus_ metadata body ->
-                    if metadata.statusCode == 401 then
-                        Err Unauthorized
+        Http.Timeout_ ->
+            Err Network
 
-                    else
-                        RunControl.outcomeFrom metadata.statusCode body
-                            |> Result.mapError BadBody
+        Http.NetworkError_ ->
+            Err Network
 
-                Http.GoodStatus_ metadata body ->
-                    RunControl.outcomeFrom metadata.statusCode body
-                        |> Result.mapError BadBody
+        Http.BadStatus_ metadata body ->
+            if metadata.statusCode == 401 then
+                Err Unauthorized
+
+            else
+                RunControl.outcomeFrom metadata.statusCode body
+                    |> Result.mapError BadBody
+
+        Http.GoodStatus_ metadata body ->
+            RunControl.outcomeFrom metadata.statusCode body
+                |> Result.mapError BadBody
+
+
+{-| Retry a failed step with a note, then resume the run (`mnemo-retry-note`):
+`POST /runs/<run>/retry` (form fields `by`, `step`, `note`; the console has no
+`/api` retry yet) grants the step one more attempt that is told the note, then
+`POST /api/runs/<run>/resume` launches the run, which continues from the failed
+step. A refused retry stops there and writes nothing; a resume refused after a
+recorded retry says so. The answer is the resume's, like a rerun's.
+-}
+retryWithNote :
+    String
+    -> String
+    -> { csrf : String, by : String, note : String }
+    -> (Result Error RunControl.Outcome -> msg)
+    -> Cmd msg
+retryWithNote run step config toMsg =
+    let
+        request =
+            RunControl.retryRequest run step config
+
+        granted =
+            Http.task
+                { method = request.method
+                , headers = List.map (\( key, value ) -> Http.header key value) request.headers
+                , url = request.url
+                , body = Http.stringBody request.contentType request.body
+                , resolver = Http.stringResolver retryResponse
+                , timeout = Nothing
+                }
+
+        resume =
+            RunControl.rerunRequest run RunControl.ResumeRun { csrf = config.csrf, by = config.by, note = "" }
+                |> (\second ->
+                        Http.task
+                            { method = second.method
+                            , headers = List.map (\( key, value ) -> Http.header key value) second.headers
+                            , url = second.url
+                            , body = Http.jsonBody second.body
+                            , resolver = Http.stringResolver outcomeResponse
+                            , timeout = Nothing
+                            }
+                   )
+                |> Task.map markResumeRefusal
+    in
+    granted
+        |> Task.andThen
+            (\refusal ->
+                case refusal of
+                    Just outcome ->
+                        Task.succeed outcome
+
+                    Nothing ->
+                        resume
+            )
+        |> Task.attempt toMsg
+
+
+{-| A `2xx` retry is `Nothing`: the grant is recorded and the run is resumed
+next. Any other status is the console's refusal, shown as it is.
+-}
+retryResponse : Http.Response String -> Result Error (Maybe RunControl.Outcome)
+retryResponse response =
+    case response of
+        Http.GoodStatus_ _ _ ->
+            Ok Nothing
+
+        _ ->
+            Result.map Just (outcomeResponse response)
+
+
+markResumeRefusal : RunControl.Outcome -> RunControl.Outcome
+markResumeRefusal outcome =
+    case outcome of
+        RunControl.Refused refusal ->
+            RunControl.Refused
+                { refusal | message = "The retry is recorded, but resuming the run was refused: " ++ refusal.message }
+
+        accepted ->
+            accepted

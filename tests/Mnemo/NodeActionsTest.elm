@@ -101,9 +101,9 @@ suite =
                 \_ ->
                     Expect.equal [ Stop, Debug ]
                         (actions "running" "running" [ stepRunWith "steprun|poc|w/b/-/1" "running" ] [])
-            , test "a failed node offers Rerun, Negotiate and Debug" <|
+            , test "a failed node of a failed run offers Rerun, Retry, Negotiate and Debug" <|
                 \_ ->
-                    Expect.equal [ Rerun, Negotiate, Debug ]
+                    Expect.equal [ Rerun, Retry, Negotiate, Debug ]
                         (actions "failed" "failed" failedRun [])
             , test "a waiting approval offers Stop, Accept and Debug" <|
                 \_ ->
@@ -215,6 +215,20 @@ suite =
                         ]
                         (List.map (\action -> ( NodeActions.label action, NodeActions.help action ))
                             [ Stop, Run, Rerun, Accept, Answer, Negotiate, Debug ]
+                        )
+            , test "Retry has its label and a help text that says the run resumes" <|
+                \_ ->
+                    Expect.equal ( "Retry with a note", True )
+                        ( NodeActions.label Retry, String.contains "resumes the run" (NodeActions.help Retry) )
+            , test "Retry is offered on a failed step of a failed run only" <|
+                \_ ->
+                    Expect.equal [ False, True, False, False ]
+                        (List.map (List.member Retry)
+                            [ actions "failed" "passed" passedRun []
+                            , actions "failed" "failed" failedRun []
+                            , actions "running" "failed" failedRun []
+                            , actions "cancelled" "failed" failedRun []
+                            ]
                         )
             , test "the labels stay the fixed words" <|
                 \_ ->

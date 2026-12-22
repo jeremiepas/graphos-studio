@@ -567,6 +567,182 @@ suite =
                         ]
                         ()
             ]
+        , describe "Retry with a note (mnemo-retry-note)"
+            [ test "a failed node of a failed run offers Retry with a note, a passed node does not" <|
+                \_ ->
+                    let
+                        failed =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        passed =
+                            modelOn "join" (runOf "passed" False) "passed" [ stepRunWith "join" "passed" ] []
+                    in
+                    Expect.all
+                        [ \_ ->
+                            App.view failed
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.tag "button", Selector.text "Retry with a note" ]
+                        , \_ ->
+                            App.view passed
+                                |> Query.fromHtml
+                                |> Query.hasNot [ Selector.tag "button", Selector.text "Retry with a note" ]
+                        ]
+                        ()
+            , test "the panel shows the failure reason, the log tail, a name field and a note field" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        failedDetail =
+                            detailWith []
+
+                        shown =
+                            { base
+                                | stepRun =
+                                    Just
+                                        { failedDetail
+                                            | status = "failed"
+                                            , reason = Just "exit 2"
+                                            , log = Just { stdout = "", stderr = "line one\nboom: missing file\n", stdoutTruncated = False, stderrTruncated = False }
+                                        }
+                            }
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) shown
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Failure reason: exit 2" ]
+                            , Query.has [ Selector.text "boom: missing file" ]
+                            , Query.has [ Selector.tag "textarea" ]
+                            , Query.has [ Selector.tag "button", Selector.text "Retry and resume" ]
+                            , Query.has [ Selector.tag "button", Selector.disabled False, Selector.text "Retry and resume" ]
+                            ]
+            , test "without a name the retry is disabled and says why" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        proposal =
+                            base.proposal
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) { base | proposal = { proposal | by = "" } }
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Expect.all
+                            [ Query.has [ Selector.text "Type your name to retry: every write names who made it." ]
+                            , Query.has [ Selector.tag "button", Selector.disabled True, Selector.text "Retry and resume" ]
+                            ]
+            , test "a run another process holds disables the retry" <|
+                \_ ->
+                    let
+                        held =
+                            modelOn "join" (runOf "failed" True) "failed" [ stepRunWith "join" "failed" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) held
+                    in
+                    App.view opened
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "A process still holds this run: wait for it to stop, then retry." ]
+            , test "pressing Retry sends one pending control" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) base
+
+                        ( typed, _ ) =
+                            State.update (State.SetRerunNote "use the other file") opened
+
+                        ( sent, _ ) =
+                            State.update (State.RetryStep "join") typed
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal (RunControl.isSending sent.runControl) True
+                        , \_ ->
+                            Expect.equal
+                                (RunControl.phaseFor runKey (RunControl.RetryStep "join") sent.runControl)
+                                RunControl.Sending
+                        ]
+                        ()
+            , test "a 409 refusal is shown inline and the run is not changed" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) base
+
+                        ( sent, _ ) =
+                            State.update (State.RetryStep "join") opened
+
+                        refusal =
+                            RunControl.Refused { status = 409, message = "step join did not fail" }
+
+                        ( refused, _ ) =
+                            State.update (State.GotRerun runKey (RunControl.RetryStep "join") (Ok refusal)) sent
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal refused.runDetail sent.runDetail
+                        , \_ ->
+                            App.view refused
+                                |> Query.fromHtml
+                                |> Query.has [ Selector.text "The console refused the retry (HTTP 409): step join did not fail" ]
+                        ]
+                        ()
+            , test "the resume answer closes the panel and clears the note" <|
+                \_ ->
+                    let
+                        base =
+                            modelOn "join" (runOf "failed" False) "failed" [ stepRunWith "join" "failed" ] []
+
+                        ( opened, _ ) =
+                            State.update (State.RailAction NodeActions.Retry) base
+
+                        ( typed, _ ) =
+                            State.update (State.SetRerunNote "use the other file") opened
+
+                        ( sent, _ ) =
+                            State.update (State.RetryStep "join") typed
+
+                        answer =
+                            RunControl.outcomeFrom 200 Fixtures.controlRerunJson
+                                |> Result.withDefault (RunControl.Refused { status = 0, message = "the fixture did not decode" })
+
+                        ( done, _ ) =
+                            State.update (State.GotRerun runKey (RunControl.RetryStep "join") (Ok answer)) sent
+                    in
+                    Expect.all
+                        [ \_ -> Expect.equal done.railOpen Nothing
+                        , \_ -> Expect.equal done.runControl.note ""
+                        , \_ -> Expect.equal (RunControl.isSending done.runControl) False
+                        ]
+                        ()
+            , test "a grant note stays visible in the step run" <|
+                \_ ->
+                    let
+                        state =
+                            modelOn "join" (runOf "running" False) "running" [ stepRunWith "join" "running" ] []
+
+                        shown =
+                            { state
+                                | stepRun =
+                                    Just (detailWith [ { by = "ana", at = "2026-11-22T00:02:00Z", note = Just "use the other file" } ])
+                            }
+                    in
+                    App.view shown
+                        |> Query.fromHtml
+                        |> Query.has [ Selector.text "ana at 2026-11-22T00:02:00Z · use the other file" ]
+            ]
         , describe "the grants of a step run"
             [ test "a grant shows who asked, when and the note" <|
                 \_ ->
