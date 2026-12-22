@@ -1,0 +1,28 @@
+# CI supply-chain policy: actions SHA-pinned, least-privilege permissions, no
+# pull_request_target, no github.event.* in run:, nixpkgs resolved from
+# devenv.yaml only. No path filter: a policy check that a path filter can skip
+# is not a check.
+
+name: Workflow policy
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+concurrency:
+  group: policy-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-pinning:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+
+      - name: Check workflow pinning
+        run: .scripts/check-workflow-pinning.sh
