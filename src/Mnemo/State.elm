@@ -1851,7 +1851,7 @@ updateModel msg model =
                     ( updated, Cmd.none )
 
         GotRun (Ok detail) ->
-            if model.selectedRun /= Just detail.run.key then
+            if not (selectedIs detail.run.key model) then
                 ( model, Cmd.none )
 
             else
@@ -1860,7 +1860,7 @@ updateModel msg model =
                         shownStepRunKey model
 
                     updated =
-                        { model | runDetail = Just detail, runDetailNotice = Nothing }
+                        { model | selectedRun = Just detail.run.key, runDetail = Just detail, runDetailNotice = Nothing }
 
                     after =
                         shownStepRunKey updated
@@ -1905,12 +1905,13 @@ updateModel msg model =
                 )
 
         GotGraph (Ok graph) ->
-            if model.selectedRun /= Just graph.run then
+            if not (selectedIs graph.run model) then
                 ( model, Cmd.none )
 
             else
                 ( { model
-                    | graph = Just graph
+                    | selectedRun = Just graph.run
+                    , graph = Just graph
                     , graphNotice = Nothing
                     , graphViewport = Nothing
                     , graphDrag = Nothing
@@ -2642,12 +2643,26 @@ runRowId key =
     "mnemo-run-" ++ key
 
 
+{-| Whether the selected run is the run of this key. A run opened from the
+orchestrator before the run list arrived is selected by its local name, while
+the server answers with the full key: both name the same run.
+-}
+selectedIs : String -> Model -> Bool
+selectedIs key model =
+    case model.selectedRun of
+        Just selected ->
+            selected == key || Orchestrator.localName selected == Orchestrator.localName key
+
+        Nothing ->
+            False
+
+
 {-| Select a run in the runs view and fetch what the detail needs. A graph the
 page already holds for the run is kept.
 -}
 selectRun : String -> Model -> ( Model, Cmd Msg )
 selectRun key model =
-    if model.selectedRun == Just key then
+    if selectedIs key model then
         ( model, Cmd.none )
 
     else
