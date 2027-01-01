@@ -554,6 +554,8 @@ suite =
                         , "POST /api/config/apply"
                         , "POST /api/issue-proposals/<id>/create"
                         , "POST /api/issue-proposals/<id>/discard"
+                        , "POST /api/library-proposals/<id>/approve"
+                        , "POST /api/library-proposals/<id>/refuse"
                         ]
                         Api.writes
             , test "a 403 refusal of a write keeps the last state and shows the decision" <|

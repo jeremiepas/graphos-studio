@@ -15,6 +15,7 @@ import Html.Attributes as A
 import Mnemo.Backlog as Backlog exposing (Outcome(..))
 import Mnemo.BacklogData as Data exposing (Item)
 import Mnemo.Format as Format
+import Mnemo.LibraryProposalsView as LibraryProposalsView
 import Mnemo.State exposing (Model, Msg(..))
 import Studio.DesignSystem.Components as UI
 
@@ -41,6 +42,12 @@ view model =
 
             Just _ ->
                 viewLoaded model
+        , case model.session of
+            Just _ ->
+                Html.map LibraryMsg (LibraryProposalsView.backlogSection model.libraries)
+
+            Nothing ->
+                text ""
         ]
 
 

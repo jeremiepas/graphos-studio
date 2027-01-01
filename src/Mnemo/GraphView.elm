@@ -226,6 +226,7 @@ viewGraph model graph =
                         }
                    ]
             )
+        , viewAbandoned model
         , viewRequeue model
         , div
             [ A.class
@@ -654,6 +655,109 @@ viewLegend theme =
                     [ span [] [ text "· fans out" ] ]
                ]
         )
+
+
+{-| The block of an abandoned run (`run-abandoned`, console API v5): the run is
+stored as running but no process holds it. It names the attempts its holder
+left running (interrupted, and not counted against `max_attempts`), and offers
+Resume, which starts them again without a retry, with the matching command.
+-}
+viewAbandoned : Model -> Html Msg
+viewAbandoned model =
+    case ( model.selectedRun, model.runDetail ) of
+        ( Just run, Just detail ) ->
+            if detail.run.status /= "abandoned" && isIdle (RunControl.phaseFor run RunControl.ResumeRun model.runControl) then
+                text ""
+
+            else
+                let
+                    phase =
+                        RunControl.phaseFor run RunControl.ResumeRun model.runControl
+
+                    availability =
+                        rerunAvailability RunControl.ResumeRun model
+
+                    sending =
+                        RunControl.isSending model.runControl
+
+                    attempts predicate =
+                        List.concatMap
+                            (\step ->
+                                List.filter predicate step.stepRuns
+                                    |> List.map (\stepRun -> step.id ++ " attempt " ++ String.fromInt stepRun.attempt)
+                            )
+                            detail.steps
+
+                    interrupted =
+                        attempts (\stepRun -> stepRun.status == "running")
+
+                    voided =
+                        attempts (\stepRun -> stepRun.reason == Just "interrupted")
+                in
+                div [ A.class "mnemo-run-controls mnemo-abandoned", A.id "run-abandoned" ]
+                    ((if detail.run.status == "abandoned" then
+                        [ div [ A.class "mnemo-notice", A.attribute "role" "status" ]
+                            [ span [] [ text "abandoned / interrupted: no process holds this run." ] ]
+                        , div [ A.class "mnemo-run-meta" ]
+                            [ text
+                                (if List.isEmpty interrupted then
+                                    "No attempt was left running."
+
+                                 else
+                                    "interrupted: " ++ String.join ", " interrupted ++ " (a resume starts them again without a retry)"
+                                )
+                            ]
+                        , if List.isEmpty voided then
+                            text ""
+
+                          else
+                            div [ A.class "muted" ] [ text ("not counted, their holder went away: " ++ String.join ", " voided) ]
+                        , UI.field "Your name"
+                            (UI.textInput
+                                { value = model.proposal.by
+                                , placeholder = "who resumes"
+                                , onInput = SetBy
+                                }
+                            )
+                        , div [ A.class "mnemo-thread-action" ]
+                            [ UI.btnPrimary
+                                { label =
+                                    if phase == RunControl.Sending then
+                                        "Sending…"
+
+                                    else
+                                        "Resume"
+                                , enabled = availability == RunControl.Offered && not sending
+                                , onPress = ResumeAbandoned
+                                }
+                            ]
+                        , case availability of
+                            RunControl.Disabled why ->
+                                div [ A.class "muted" ] [ text why ]
+
+                            _ ->
+                                text ""
+                        , div [ A.class "muted" ] [ text "or: ", code [] [ text ("mnemo run --resume " ++ run) ] ]
+                        ]
+
+                      else
+                        []
+                     )
+                        ++ viewRerunPhase phase
+                    )
+
+        _ ->
+            text ""
+
+
+isIdle : RunControl.Phase -> Bool
+isIdle phase =
+    case phase of
+        RunControl.Idle ->
+            True
+
+        _ ->
+            False
 
 
 {-| Put back in queue, in the header of a failed run, with what it does said

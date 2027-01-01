@@ -39,6 +39,8 @@ import Mnemo.Heartbeats as Heartbeats
 import Mnemo.IssueData as IssueData
 import Mnemo.IssueProposals as IssueProposals
 import Mnemo.Layout as Layout
+import Mnemo.LibraryData as LibraryData
+import Mnemo.LibraryProposals as LibraryProposals
 import Mnemo.NewProposal as NewProposal
 import Mnemo.NodeActions as NodeActions
 import Mnemo.Orchestrator as Orchestrator
@@ -112,6 +114,7 @@ type alias Model =
     , runControl : RunControl.State
     , spaceChat : SpaceChat.Model
     , issues : IssueProposals.Model
+    , libraries : LibraryProposals.Model
     , pendingOpen : Maybe PendingOpen
     }
 
@@ -169,6 +172,7 @@ initialModel =
     , runControl = RunControl.initial
     , spaceChat = SpaceChat.empty
     , issues = IssueProposals.empty
+    , libraries = LibraryProposals.empty
     , pendingOpen = Nothing
     , selectionNotice = Nothing
     , selectedRun = Nothing
@@ -246,6 +250,8 @@ type Msg
     | GotTraceHealth (Result Api.Error TraceHealth.Health)
     | SpaceChatMsg SpaceChat.Msg
     | IssueMsg IssueProposals.Msg
+    | LibraryMsg LibraryProposals.Msg
+    | ResumeAbandoned
     | SelectDeliveryFilter String
     | SelectDelivery String
     | GotDelivery String (Result Api.Error Decode.Board)
@@ -495,6 +501,50 @@ updateModel msg model =
         SpaceChatMsg (SpaceChat.OpenProposal proposal) ->
             openFromChat (SpaceChat.proposalTarget proposal) model
 
+        LibraryMsg libraryMsg ->
+            let
+                ( libraries, cmd ) =
+                    LibraryProposals.update { csrf = Maybe.map .csrf model.session, by = model.proposal.by } libraryMsg model.libraries
+
+                decided =
+                    case libraryMsg of
+                        LibraryProposals.GotOutcome _ (Ok (LibraryData.Decided _)) ->
+                            True
+
+                        LibraryProposals.GotOutcome _ (Ok (LibraryData.AlreadyDecided _ _)) ->
+                            True
+
+                        LibraryProposals.GotOutcome _ (Ok (LibraryData.StartFailed _ _)) ->
+                            True
+
+                        _ ->
+                            False
+
+                expired =
+                    case libraryMsg of
+                        LibraryProposals.GotOutcome _ (Err Api.Unauthorized) ->
+                            True
+
+                        LibraryProposals.GotListing (Err Api.Unauthorized) ->
+                            True
+
+                        _ ->
+                            False
+            in
+            ( { model | libraries = libraries, sessionExpired = model.sessionExpired || expired }
+            , Cmd.batch
+                [ Cmd.map LibraryMsg cmd
+                , if decided then
+                    Cmd.batch [ Task.perform FetchApprovals Time.now, Task.perform FetchBacklog Time.now ]
+
+                  else
+                    Cmd.none
+                ]
+            )
+
+        ResumeAbandoned ->
+            sendControl RunControl.ResumeRun "" model
+
         IssueMsg issueMsg ->
             let
                 ( issues, cmd ) =
@@ -625,6 +675,7 @@ updateModel msg model =
                         , runProposal = Proposal.Loading
                         , deliveries = Deliveries.empty
                         , backlog = Backlog.reset model.backlog
+                        , libraries = LibraryProposals.empty
                         , pendingHeldRun = Nothing
                     }
 
@@ -1449,8 +1500,15 @@ updateModel msg model =
             ( model, Cmd.none )
 
         FetchBacklog posix ->
-            ( { model | now = posix }
-            , Api.getBacklog (GotBacklog posix)
+            let
+                ( libraries, libraryCmd ) =
+                    LibraryProposals.fetch model.libraries
+            in
+            ( { model | now = posix, libraries = libraries }
+            , Cmd.batch
+                [ Api.getBacklog (GotBacklog posix)
+                , Cmd.map LibraryMsg libraryCmd
+                ]
             )
 
         GotBacklog readAt (Ok answer) ->

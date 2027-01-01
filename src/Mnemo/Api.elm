@@ -15,6 +15,7 @@ port module Mnemo.Api exposing
     , approveBody
     , approveDelivery
     , approveGate
+    , approveLibraryProposal
     , approveRoute
     , beatOrchestrator
     , beginChat
@@ -33,6 +34,7 @@ port module Mnemo.Api exposing
     , getGraph
     , getInbox
     , getIssueProposalSimilar
+    , getLibraryProposals
     , getOrchestrator
     , getOrchestrators
     , getProposal
@@ -49,6 +51,7 @@ port module Mnemo.Api exposing
     , orchestratorWrite
     , postConfig
     , queueBody
+    , refuseLibraryProposal
     , rerun
     , retryWithNote
     , saveNote
@@ -79,6 +82,7 @@ import Mnemo.ApprovalData as ApprovalData
 import Mnemo.BacklogData as BacklogData
 import Mnemo.Decode as Decode exposing (Graph, Orchestrator, Orchestrators, Proposal, Run, RunDetail, SavedNote, Session, StepRunDetail, WriteOutcome)
 import Mnemo.IssueData as IssueData
+import Mnemo.LibraryData as LibraryData
 import Mnemo.RunControl as RunControl
 import Mnemo.SpaceChatData as SpaceChatData
 import Mnemo.TraceHealth as TraceHealth
@@ -126,6 +130,8 @@ writes =
     , "POST /api/config/apply"
     , "POST /api/issue-proposals/<id>/create"
     , "POST /api/issue-proposals/<id>/discard"
+    , "POST /api/library-proposals/<id>/approve"
+    , "POST /api/library-proposals/<id>/refuse"
     ]
 
 
@@ -1299,4 +1305,89 @@ discardIssueProposal config toMsg =
         config.id
         "discard"
         (IssueData.discardBody { by = config.by, reason = config.reason })
+        toMsg
+
+
+{-| `GET /api/library-proposals` (console API v6, `library-refactor-proposals`):
+the libraries the selected space watches, the count per status and every
+proposal. A console that does not serve it answers `404`.
+-}
+getLibraryProposals : (Result Error LibraryData.Listing -> msg) -> Cmd msg
+getLibraryProposals toMsg =
+    Http.get
+        { url = "/api/library-proposals"
+        , expect = expectJson LibraryData.listingDecoder toMsg
+        }
+
+
+libraryProposalRoute : String -> String
+libraryProposalRoute id =
+    "/api/library-proposals/" ++ Url.percentEncode id
+
+
+expectLibraryOutcome : (Result Error LibraryData.Outcome -> msg) -> Http.Expect msg
+expectLibraryOutcome toMsg =
+    Http.expectStringResponse toMsg <|
+        \response ->
+            case response of
+                Http.BadUrl_ _ ->
+                    Err Network
+
+                Http.Timeout_ ->
+                    Err Network
+
+                Http.NetworkError_ ->
+                    Err Network
+
+                Http.BadStatus_ metadata body ->
+                    case metadata.statusCode of
+                        401 ->
+                            Err Unauthorized
+
+                        code ->
+                            Ok (LibraryData.outcomeFromResponse code body)
+
+                Http.GoodStatus_ _ body ->
+                    Ok (LibraryData.outcomeFromResponse 200 body)
+
+
+libraryWrite : String -> String -> String -> E.Value -> (Result Error LibraryData.Outcome -> msg) -> Cmd msg
+libraryWrite csrf id action body toMsg =
+    Http.request
+        { method = "POST"
+        , headers =
+            [ Http.header "X-CSRF-Token" csrf
+            , Http.header "Accept" "application/json"
+            ]
+        , url = libraryProposalRoute id ++ "/" ++ action
+        , body = Http.jsonBody body
+        , expect = expectLibraryOutcome toMsg
+        , timeout = Nothing
+        , tracker = Nothing
+        }
+
+
+{-| `POST /api/library-proposals/<id>/approve` with the session's CSRF token:
+the console records the approval, then starts the generated dev workflow, so
+the page sends it only after a person pressed the button.
+-}
+approveLibraryProposal :
+    { csrf : String, id : String, by : String }
+    -> (Result Error LibraryData.Outcome -> msg)
+    -> Cmd msg
+approveLibraryProposal config toMsg =
+    libraryWrite config.csrf config.id "approve" (LibraryData.approveBody { by = config.by }) toMsg
+
+
+{-| `POST /api/library-proposals/<id>/refuse` with the person's name and reason.
+-}
+refuseLibraryProposal :
+    { csrf : String, id : String, by : String, reason : String }
+    -> (Result Error LibraryData.Outcome -> msg)
+    -> Cmd msg
+refuseLibraryProposal config toMsg =
+    libraryWrite config.csrf
+        config.id
+        "refuse"
+        (LibraryData.refuseBody { by = config.by, reason = config.reason })
         toMsg

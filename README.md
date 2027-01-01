@@ -57,7 +57,7 @@ run use `devenv processes start`, and `devenv processes down` to stop it.
 - **graphos**: GitHub release `v0.3.0`, asset `graphos-linux-x86_64`, verified
   against the published `.sha256`.
 - **mnemo**: source pin `jeremiepas/poc-graphos` at
-  `8cf9cce484bb7ab74468ccde8825d561522f892b` (mnemo `8cf9cce`, console API v4: `GET /api/config?space=S` and `space` on preview and apply (`console-space-config`, #133); v3 added `evidence_checks` and `changes` on the
+  `dad4ec26569dc9f359652a58214d8c5c9301d61a` (mnemo `dad4ec2`, console API v6: `library_proposals` on `/api/approvals` and the library-proposal routes (`library-refactor-proposals`, #141); v5 added the `abandoned` run with its interrupted attempts and `orchestrator.abandoned_grace_seconds` (`run-abandoned`, #139); v4 added `GET /api/config?space=S` and `space` on preview and apply (`console-space-config`, #133); v3 added `evidence_checks` and `changes` on the
   step run (`evidence-grouping`, #130), `issue_proposals` on `/api/approvals` and the issue-proposal routes
   (`issue-proposals`, #131); the versioned console API fixtures and manifest are those of `console-api-fixtures`, #129), built once from `mnemo/` with the
   shell's GHC, then verified against a recorded sidecar hash.
