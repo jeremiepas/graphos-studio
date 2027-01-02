@@ -555,4 +555,4 @@ suite =
 
 emptyAnswer : () -> ApprovalData.Approvals
 emptyAnswer () =
-    { count = 0, digest = Nothing, items = [], spaces = [], issueProposals = [] }
+    { count = 0, digest = Nothing, items = [], spaces = [], issueProposals = [], libraryProposals = [] }

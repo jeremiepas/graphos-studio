@@ -161,6 +161,12 @@ mnemo = [
     ("console-issue-proposals/issue-proposal-create-similar", "issueProposalCreateSimilarJson"),
     ("console-issue-proposals/issue-proposal-discarded", "issueProposalDiscardedJson"),
     ("console-issue-proposals/approvals-issue-proposals", "approvalsIssueProposalsJson"),
+    # `mnemo-library-proposals`: byte copies of poc-graphos `library-refactor-proposals` (#141).
+    ("console-library-proposals/library-proposals", "libraryProposalsJson"),
+    ("console-library-proposals/library-proposal-approved", "libraryProposalApprovedJson"),
+    ("console-library-proposals/library-proposal-decided", "libraryProposalDecidedJson"),
+    ("console-library-proposals/library-proposal-refused", "libraryProposalRefusedJson"),
+    ("console-library-proposals/approvals-library-proposals", "approvalsLibraryProposalsJson"),
     ("console-config/config", "consoleConfigJson"),
     ("console-config/config-preview", "configPreviewJson"),
     ("console-config/config-apply", "configApplyJson"),

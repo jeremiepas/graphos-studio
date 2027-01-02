@@ -79,6 +79,12 @@ COPIED=(
   "console-issue-proposals/issue-proposal-create-similar.json:merged:issue-proposal-create-similar.json"
   "console-issue-proposals/issue-proposal-discarded.json:merged:issue-proposal-discarded.json"
   "console-issue-proposals/approvals-issue-proposals.json:merged:approvals-issue-proposals.json"
+  # mnemo-library-proposals: library-refactor-proposals (poc-graphos #141).
+  "console-library-proposals/library-proposals.json:merged:library-proposals.json"
+  "console-library-proposals/library-proposal-approved.json:merged:library-proposal-approved.json"
+  "console-library-proposals/library-proposal-decided.json:merged:library-proposal-decided.json"
+  "console-library-proposals/library-proposal-refused.json:merged:library-proposal-refused.json"
+  "console-library-proposals/approvals-library-proposals.json:merged:approvals-library-proposals.json"
 )
 
 source_dir="${POC_GRAPHOS_DIR:-}"

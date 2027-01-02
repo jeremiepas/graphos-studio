@@ -457,6 +457,14 @@ stylesheet theme =
             ("text-align:left;padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border ++ ";color:" ++ t.textMuted ++ ";font-weight:600")
         , rule ".mnemo-held-table td"
             ("padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border)
+        , rule ".mnemo-backlog-libraries" ("margin-top:" ++ px t.s4)
+        , rule ".mnemo-library-candidates-scroll" "overflow:auto"
+        , rule ".mnemo-library-candidates"
+            ("width:100%;border-collapse:collapse;font-size:" ++ px t.fontXs ++ ";color:" ++ t.text)
+        , rule ".mnemo-library-candidates th"
+            ("text-align:left;padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border ++ ";color:" ++ t.textMuted ++ ";font-weight:600")
+        , rule ".mnemo-library-candidates td"
+            ("vertical-align:top;overflow-wrap:anywhere;padding:" ++ px t.s1 ++ " " ++ px t.s2 ++ ";border-bottom:1px solid " ++ t.border)
         , rule ".mnemo-held-row" "cursor:pointer"
         , rule ".mnemo-held-row:hover" ("background:" ++ t.surfaceAlt)
         , rule ".mnemo-held-row:focus-visible" ("outline:2px solid " ++ t.focus ++ ";outline-offset:-1px")

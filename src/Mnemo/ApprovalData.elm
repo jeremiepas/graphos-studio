@@ -34,6 +34,7 @@ import Dict exposing (Dict)
 import Json.Decode as D exposing (Decoder)
 import Json.Encode as E
 import Mnemo.IssueData as IssueData
+import Mnemo.LibraryData as LibraryData
 import Url
 
 
@@ -48,6 +49,7 @@ type alias Approvals =
     , items : List Approval
     , spaces : List SpaceRead
     , issueProposals : List IssueData.Proposal
+    , libraryProposals : List LibraryData.Proposal
     }
 
 
@@ -157,12 +159,13 @@ type alias Route =
 
 approvalsDecoder : Decoder Approvals
 approvalsDecoder =
-    D.map5 Approvals
+    D.map6 Approvals
         (D.field "count" D.int)
         (D.maybe (D.field "digest" D.string))
         (D.field "approvals" (D.list approvalDecoder))
         (D.field "spaces" (D.list spaceReadDecoder))
         (D.oneOf [ D.field "issue_proposals" IssueData.lenientProposals, D.succeed [] ])
+        (D.oneOf [ D.field "library_proposals" LibraryData.lenientProposals, D.succeed [] ])
 
 
 spaceReadDecoder : Decoder SpaceRead

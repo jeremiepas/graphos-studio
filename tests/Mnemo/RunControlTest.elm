@@ -620,4 +620,83 @@ suite =
                 \_ ->
                     Expect.equal "retry:b" (RunControl.targetKey (RunControl.RetryStep "b"))
             ]
+        , describe "an abandoned run (run-abandoned, console API v5)"
+            [ test "the header names the interrupted attempts, the voided ones, and offers Resume with its command" <|
+                \_ ->
+                    abandonedView (abandonedModel False)
+                        |> Expect.all
+                            [ Query.has [ Selector.text "abandoned / interrupted: no process holds this run." ]
+                            , Query.has [ Selector.text "interrupted: b attempt 2 (a resume starts them again without a retry)" ]
+                            , Query.has [ Selector.text "not counted, their holder went away: b attempt 1" ]
+                            , Query.has [ Selector.tag "button", Selector.disabled False, Selector.containing [ Selector.text "Resume" ] ]
+                            , Query.has [ Selector.text "mnemo run --resume run|poc|w-ctl" ]
+                            ]
+            , test "a run a process still holds shows Resume disabled, with the reason" <|
+                \_ ->
+                    abandonedView (abandonedModel True)
+                        |> Expect.all
+                            [ Query.has [ Selector.tag "button", Selector.disabled True, Selector.containing [ Selector.text "Resume" ] ]
+                            , Query.has [ Selector.text "A process holds this run: wait for it to stop, then resume." ]
+                            ]
+            , test "a run that is not abandoned shows no such block" <|
+                \_ ->
+                    App.view (graphed (modelWith "ana" "failed" "failed"))
+                        |> Query.fromHtml
+                        |> Query.hasNot [ Selector.id "run-abandoned" ]
+            , test "Resume sends the resume of the run" <|
+                \_ ->
+                    App.update State.ResumeAbandoned (abandonedModel False)
+                        |> Tuple.first
+                        |> .runControl
+                        |> RunControl.isSending
+                        |> Expect.equal True
+            ]
         ]
+
+
+{-| The run `run|poc|w-ctl` abandoned: step `b` has a voided first attempt and
+a second one its holder left running.
+-}
+abandonedModel : Bool -> State.Model
+abandonedModel held =
+    let
+        model =
+            modelWith "ana" "abandoned" "running"
+
+        attempt n status reason =
+            { key = "steprun|poc|w-ctl/b/-/" ++ String.fromInt n
+            , item = Nothing
+            , attempt = n
+            , status = status
+            , reason = reason
+            , started = "2026-11-22T00:02:00Z"
+            , ended = Nothing
+            }
+
+        abandon detail =
+            let
+                run =
+                    detail.run
+            in
+            { detail
+                | run = { run | held = held }
+                , steps =
+                    List.map
+                        (\s ->
+                            if s.id == "b" then
+                                { s | stepRuns = [ attempt 1 "failed" (Just "interrupted"), attempt 2 "running" Nothing ] }
+
+                            else
+                                { s | stepRuns = List.filter (\r -> r.status /= "running") s.stepRuns }
+                        )
+                        detail.steps
+            }
+    in
+    graphed { model | runDetail = Maybe.map abandon model.runDetail }
+
+
+abandonedView : State.Model -> Query.Single State.Msg
+abandonedView model =
+    App.view model
+        |> Query.fromHtml
+        |> Query.find [ Selector.id "run-abandoned" ]
